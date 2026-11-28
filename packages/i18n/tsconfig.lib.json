@@ -1,0 +1,7 @@
+{
+  // The code that ships to every client and to the server. It is checked a
+  // second time without Node or browser types, so nothing platform-specific
+  // can slip into it.
+  "extends": "../../tsconfig.base.json",
+  "include": ["src"]
+}

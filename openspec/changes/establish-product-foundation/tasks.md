@@ -2,18 +2,18 @@
 
 ## 1. Workspace and tooling
 
-- [ ] 1.1 Create the pnpm workspace (root `package.json`, `pnpm-workspace.yaml`, shared TypeScript base config, Node 22.20 engine requirement, exact-version saving) and verify `pnpm install` succeeds from a clean clone
-- [ ] 1.2 Add shared ESLint and Prettier configuration with root `lint`, `typecheck` and `test` scripts, and verify all three run across the workspace and pass
-- [ ] 1.3 Prove Expo works inside the workspace: create a minimal `apps/member` and verify that its web export succeeds and one trivial Jest test passes. If this cannot be made to work, stop and report before continuing
-- [ ] 1.4 Extend `.gitignore` for the new build outputs and verify `git status` is clean after a full build and test run
+- [x] 1.1 Create the pnpm workspace (root `package.json`, `pnpm-workspace.yaml`, shared TypeScript base config, Node 22.20 engine requirement, exact-version saving) and verify `pnpm install` succeeds from a clean clone
+- [x] 1.2 Add shared ESLint and Prettier configuration with root `lint`, `typecheck` and `test` scripts, and verify all three run across the workspace and pass
+- [x] 1.3 Prove Expo works inside the workspace: create a minimal `apps/member` and verify that its web export succeeds and one trivial Jest test passes. If this cannot be made to work, stop and report before continuing
+- [x] 1.4 Extend `.gitignore` for the new build outputs and verify `git status` is clean after a full build and test run
 
 ## 2. Shared packages
 
-- [ ] 2.1 Build `packages/contract` with the error codes, error shape, health, configuration and client-identification schemas, and verify with unit tests that requests parse strictly and that client-side response parsing ignores unknown fields
-- [ ] 2.2 Add the OpenAPI generation script and commit the generated document as the baseline; verify that regenerating produces no difference and that identifier fields are typed as plain strings
-- [ ] 2.3 Build `packages/i18n` with the English catalogue and a lookup that falls back to English, and verify with unit tests for a present key, a missing translation and an unsupported locale
-- [ ] 2.4 Build `packages/api-client` so every request carries platform and version, times out after a fixed limit, and turns error responses into typed codes; verify with unit tests against a stubbed server for success, timeout, network failure and `update_required`
-- [ ] 2.5 Document each package's purpose and public entry points in its README and verify the examples compile
+- [x] 2.1 Build `packages/contract` with the error codes, error shape, health, configuration and client-identification schemas, and verify with unit tests that requests parse strictly and that client-side response parsing ignores unknown fields
+- [x] 2.2 Add the OpenAPI generation script and commit the generated document as the baseline; verify that regenerating produces no difference and that identifier fields are typed as plain strings
+- [x] 2.3 Build `packages/i18n` with the English catalogue and a lookup that falls back to English, and verify with unit tests for a present key, a missing translation and an unsupported locale
+- [x] 2.4 Build `packages/api-client` so every request carries platform and version, times out after a fixed limit, and turns error responses into typed codes; verify with unit tests against a stubbed server for success, timeout, network failure and `update_required`
+- [x] 2.5 Document each package's purpose and public entry points in its README and verify the examples compile
 
 ## 3. API
 

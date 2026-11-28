@@ -1,0 +1,31 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# Every dependency is pinned to an exact version (design decision 9).
+saveExact: true
+savePrefix: ''
+
+# Refuse to install on a Node version older than the root "engines" field.
+engineStrict: true
+
+# Dependencies may not run install scripts unless they are listed here as
+# true. An unlisted package with an install script fails the install, so each
+# one is a deliberate decision.
+allowBuilds:
+  # Ships prebuilt binaries; its script is only a compile-from-source fallback.
+  '@parcel/watcher': false
+
+# Peer dependencies are never installed implicitly. A package that needs a
+# peer lists it in its own package.json at an exact version, so nothing enters
+# a build at a version nobody chose.
+autoInstallPeers: false
+
+peerDependencyRules:
+  # Wanted only by the drawer navigator bundled inside expo-router, which the
+  # member app does not use. Add both to apps/member with `npx expo install`
+  # (and remove them from this list) if a screen ever needs gestures or
+  # animations.
+  ignoreMissing:
+    - react-native-gesture-handler
+    - react-native-reanimated

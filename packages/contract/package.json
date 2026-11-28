@@ -1,0 +1,28 @@
+{
+  "name": "@app/contract",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The API contract shared by the server and every client: schemas, error codes and the published OpenAPI document.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./openapi": "./src/openapi.ts",
+    "./openapi/v1.json": "./openapi/v1.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.lib.json",
+    "test": "vitest run",
+    "openapi:generate": "node scripts/generate-openapi.ts",
+    "openapi:check": "node scripts/generate-openapi.ts --check"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}
