@@ -1,0 +1,39 @@
+schema: spec-driven
+
+# Project context: constraints every OpenSpec artifact should respect.
+# Keep this to what an agent cannot infer by reading the code.
+context: |
+  Veo is one product delivered on two surfaces: a website and a companion mobile app.
+  Every requirement states which surface it applies to: web, mobile, or both.
+  The server is the source of truth; behavior enforced only in a client does not count as enforced.
+  Released mobile app versions stay in use for months, so API changes must keep older app versions working or say how they are retired.
+  The technology stack is recorded in CLAUDE.md. If CLAUDE.md says it is undecided, do not assume one.
+  Specialist personas in .claude/agents/ review changes; CLAUDE.md says which persona covers what.
+
+# Per-artifact rules.
+rules:
+  proposal:
+    - Name the user the change is for and how success will be measured.
+    - State which surfaces are affected (web, mobile, or both) and what is out of scope.
+    - Say whether the change touches personal data, authentication, payments, or user-facing legal text, so the right personas review it.
+  specs:
+    - Tag each requirement with the surface it applies to, and describe any intended difference between web and mobile.
+    - Include scenarios for failure cases a real user meets, such as no network, invalid input, and an expired session.
+    - When a requirement involves personal data, state what is collected, why, and how long it is kept.
+  design:
+    - Say where each piece of logic lives (server, shared code, web client, mobile client) and why.
+    - Describe how API or data model changes stay compatible with mobile app versions already released.
+    - End with a "## Review" section listing each persona that reviewed the change, what it raised, and the decision on each point. Leave unresolved blockers visible.
+  tasks:
+    - Keep web and mobile work as separate tasks so each can be checked on its own.
+    - Include tasks for tests, accessibility checks, and any policy or store-declaration updates the reviews called for.
+
+# Guidance for how apply and archive are carried out.
+operations:
+  apply:
+    guidance:
+      - Stop and report if the stack is undecided or a task contradicts the spec, instead of improvising a different design.
+      - State what was verified on each surface and what was not.
+  archive:
+    guidance:
+      - Before archiving, confirm that blockers recorded in the design's Review section are resolved or explicitly accepted by the user.
