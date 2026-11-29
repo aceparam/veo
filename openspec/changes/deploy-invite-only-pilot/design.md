@@ -301,6 +301,49 @@ the architect, security-engineer or privacy-specialist personas.
 | cto | Defer staging, infrastructure as code, a content delivery network, error tracking, log aggregation and a database standby. | Adopted under the proposal's out-of-scope list. |
 | cto | 10 December is feasible with no slack: two to three days of agent work, about four founder hours, six to nine days elapsed. The terms and privacy notice gate the date from outside this change. | Noted. |
 
+The privacy-specialist persona reviewed the written plan on 2026-11-29,
+checking the vendors' own pages that day. Nothing in it is a reason to drop
+or redesign the change.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| privacy-specialist | The email decision was framed as United States against India and left out what is kept. Resend keeps every email, with its text and the address, for 30 days on every plan; on the free plan this cannot be switched off and one person's records cannot be erased by us; bounced addresses stay on a suppression list until removed; 22 sub-processors, all in the United States. ZeptoMail registered in India keeps a 60-day log and stores message text only if switched on. | Decision 5 and the founder's decision rewritten with these facts side by side. The `email-delivery` spec states the vendor's period and what happens after an account is deleted. |
+| privacy-specialist | "Stored in India" is asserted, not verified: the host's terms do not commit to the chosen region, and its sub-processor list names other clouds for backups. | Founder task added: ask the host in writing where a Bangalore database's data, backups and recovery logs are kept. The requirement says "confirmed in writing by the host". |
+| privacy-specialist | Restoring a backup brings back accounts deleted since the restore point, with live sessions, and undoes suspensions. | Scenario and runbook section added: restore to the latest moment, stay closed until the purge has run, re-apply later deletions and suspensions. The drill happens before anyone but the founder has an account. |
+| privacy-specialist | Backups make every promised period about a week longer, and the delete screen says "straight away" and "one record". | Spec says "within 8 days". One sentence about backup copies and the email service's records is added to the delete screen. Backups are used only to restore the whole database. |
+| privacy-specialist | No operator command deletes an account; a suspended member's request would mean hand-written SQL. | `account:delete` added to this change's tasks. |
+| privacy-specialist | The contact mailbox is a third vendor holding the most free text of anything in the pilot, and nothing constrained it. | Task 1.5 now sets conditions: a new account used for nothing else, two-step sign-in, no forwarding, a named provider and region, and a deletion rule. |
+| privacy-specialist | The runbook had no rules for handling members' data, their requests, or a breach. | Three runbook sections added to the task. |
+| privacy-specialist | Running sign-up on draft document versions lets anyone with an invitation consent to a draft. | Rule added: no invitation for anyone but the founder until the privacy notice naming these vendors is published. |
+| privacy-specialist | Undeclared places data can land: the managed database's own server log (a uniqueness error prints the address), the web server's error log, the system journal, GitHub's workflow logs (kept 90 days), the status file, the host's web console. | Requirement added that no member data reaches GitHub; tasks added to check the database's logging, to prove the web server's error log holds no address or cookie, to limit the journal to 30 days, and to keep the status file to a time and pass or fail. |
+| privacy-specialist | Sender name: mail from a neutral domain that talks about a different name looks like phishing, and a third name arrives at the rename. Recommends one neutral pilot name, the same word as the holding domain, everywhere. | **Founder to decide**, as decision 7 below, now widened. |
+| privacy-specialist | Vendor settings: DNS records stay "DNS only" or Cloudflare would see everything; two-step sign-in on every account; the container image private. | Added to the checklist tasks and the uptime check. |
+| privacy-specialist | Notes: 30 days of logs is fine now but rules from May 2027 appear to require a year; if the repository is public, workflow logs link the holding domain to the codename. | Recorded. The log period is marked as a pilot decision to revisit before May 2027. |
+
+Briefing on the email decision, from the same review. Indian law does not
+stop a United States email service being used for this pilot, today or under
+the law as it comes in from May 2027, which allows transfers abroad except
+to countries the government names; commentary from late 2026 says none has
+been named. The real difference is what each service keeps. Resend keeps
+every sign-in email, text and address, for 30 days in the United States, and
+on the free plan that cannot be turned off. ZeptoMail keeps a 60-day log in
+India and no text unless asked to, but its account review takes days. Either
+is defensible for a handful of people the founder knows, if the privacy
+notice says plainly which, where and for how long, including after deletion.
+"Switch later in an hour" is true of the code only: it also needs an
+approved account, new DNS records, a new notice version and a message to
+members. The suggestion is to start the ZeptoMail review at once whichever
+service the pilot launches on.
+
+Added to the questions for a lawyer: whether a click-through data processing
+agreement accepted by an individual is a valid contract with a processor
+under the Act; whether the one-year log rule applies from May 2027 and
+conflicts with these periods; whether a 7-day backup tail and a 30 to 90 day
+vendor tail after deletion are compatible with the duty to erase; whether
+the founder as an individual is covered by CERT-In's six-hour reporting;
+whether the notice must publish the founder's own name and address; whether
+changing email vendor needs more than a new notice.
+
 Unresolved, visible until settled. These are the founder's decisions:
 
 1. Bangalore instead of Mumbai.
