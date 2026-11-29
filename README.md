@@ -2,23 +2,30 @@
 
 A website and its companion mobile app. "Veo" is a codename.
 
-This repository holds the foundation: an API, a member app for Android, iOS
-and the web, a public site, and the packages they share. It is a tested
-skeleton. There are no member features yet and nothing is deployed.
+This repository holds an API, a member app for Android, iOS and the web, a
+public site, the packages they share, and everything needed to put them on a
+server. Invited people can sign up and sign in with a code sent by email, see
+their account and delete it; there are no other member features yet.
+
+**Nothing is deployed**, except a preview of the public site on GitHub Pages
+that is kept out of search engines. The deployment is built and tested here
+and in CI and has never run on a real server; `deploy/README.md` says what
+exists and what is unproven.
 
 ## What is here
 
-| Path                  | What it is                                                               |
-| --------------------- | ------------------------------------------------------------------------ |
-| `apps/api`            | The API: Hono on Node, with Postgres. The only path to data.             |
-| `apps/member`         | The member app: one Expo (React Native) codebase for Android, iOS, web.  |
-| `apps/site`           | The public site: Next.js, statically rendered.                           |
-| `packages/contract`   | The API contract: schemas, error codes, the published OpenAPI document.  |
-| `packages/api-client` | The typed API client the member app and the site use.                    |
-| `packages/i18n`       | Message catalogues. All wording shown to people, and the product's name. |
-| `scripts/`            | The `dev` command, the dependency licence check and the secret scan.     |
-| `openspec/`           | Specs of how the product behaves, and planned changes.                   |
-| `.claude/`            | Project instructions for Claude Code and nine specialist personas.       |
+| Path                  | What it is                                                                                                                              |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`            | The API: Hono on Node, with Postgres. The only path to data.                                                                            |
+| `apps/member`         | The member app: one Expo (React Native) codebase for Android, iOS, web.                                                                 |
+| `apps/site`           | The public site: Next.js, statically rendered.                                                                                          |
+| `packages/contract`   | The API contract: schemas, error codes, the published OpenAPI document.                                                                 |
+| `packages/api-client` | The typed API client the member app and the site use.                                                                                   |
+| `packages/i18n`       | Message catalogues. All wording shown to people, and the product's name.                                                                |
+| `deploy/`             | The two container images, the web server's configuration, the scripts the server runs, monitoring, the founder's checklist and runbook. |
+| `scripts/`            | The `dev` command, the licence, migration and secret checks, and the tool tests.                                                        |
+| `openspec/`           | Specs of how the product behaves, and planned changes.                                                                                  |
+| `.claude/`            | Project instructions for Claude Code and nine specialist personas.                                                                      |
 
 Everything is TypeScript, in one [pnpm](https://pnpm.io) workspace. Each
 application and package has its own README with the details.
@@ -31,6 +38,8 @@ You need:
 - pnpm, at the version in the `packageManager` field of `package.json`.
 - A Postgres 16 server on this machine.
 - Go, to build two tools that are not published to npm.
+- Only for the checks of the deployment: a container daemon (Docker). See
+  `deploy/README.md`.
 
 Set up once, from the repository root:
 
@@ -72,24 +81,41 @@ phone or emulator is described in `apps/member/README.md`.
 
 ## Checks
 
-| Command                                      | What it does                                                                                    |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `pnpm lint`                                  | ESLint and the Prettier check. `pnpm format` rewrites files.                                    |
-| `pnpm typecheck`                             | Type-checks every workspace.                                                                    |
-| `pnpm test`                                  | Tool, package and member component tests, API tests against Postgres, the site's browser tests. |
-| `pnpm --filter @app/member test:e2e`         | Member web browser tests: every state of the shell, accessibility, keyboard, large text.        |
-| `pnpm --filter @app/member test:integration` | The member web app in a browser against the real API and Postgres.                              |
-| `pnpm --filter @app/site budget`             | The public site's performance budget.                                                           |
-| `pnpm --filter @app/api contract:check`      | Fails on a change to the API contract that would break an installed app.                        |
-| `pnpm check:licences`                        | Fails on a dependency whose licence is not allowed.                                             |
-| `pnpm check:secrets`                         | Scans every commit and the current files for credentials.                                       |
+| Command                                      | What it does                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm lint`                                  | ESLint and the Prettier check. `pnpm format` rewrites files.                                         |
+| `pnpm typecheck`                             | Type-checks every workspace.                                                                         |
+| `pnpm test`                                  | Tool, package and member component tests, API tests against Postgres, the site's browser tests.      |
+| `pnpm --filter @app/member test:e2e`         | Member web browser tests: every screen and journey, accessibility, keyboard, large text.             |
+| `pnpm --filter @app/member test:integration` | The member web app in a browser against the real API and Postgres.                                   |
+| `pnpm test:images`                           | The two container images as built. Needs a container daemon and both images.                         |
+| `pnpm test:arrangement`                      | The production arrangement, the server's scripts and the monitoring checks, with real containers.    |
+| `pnpm --filter @app/member test:one-origin`  | A person's whole journey in a browser through that arrangement, on one origin over HTTPS.            |
+| `pnpm check:migrations`                      | Fails when an applied database migration changed, or a new one removes or alters something unmarked. |
+| `pnpm --filter @app/site budget`             | The public site's performance budget.                                                                |
+| `pnpm --filter @app/api contract:check`      | Fails on a change to the API contract that would break an installed app.                             |
+| `pnpm check:licences`                        | Fails on a dependency whose licence is not allowed.                                                  |
+| `pnpm check:secrets`                         | Scans every commit and the current files for credentials.                                            |
 
-`.github/workflows/ci.yml` runs all of them on every pull request, and also
-compiles the Android debug package. `.github/workflows/pages.yml` publishes a
-preview of the public site to GitHub Pages when `main` changes; see
-`apps/site/README.md`. `pnpm --filter @app/member measure:web`
-measures the member web app against the web performance budget; it reports
-and never fails a build.
+`.github/workflows/ci.yml` runs all of them on every pull request and on
+every push to `main`: it builds the two container images and runs the three
+checks that need them in jobs of their own, runs the member web tests in
+WebKit at iPhone size as well, and compiles the Android debug package.
+`deploy/README.md` says what the three container checks need on your own
+machine. `pnpm --filter @app/member measure:web` measures the member web app
+against the web performance budget; it reports and never fails a build.
+
+Three more workflows:
+
+| Workflow                        | What it does                                                                                                                                                                       |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/pages.yml`   | Publishes a preview of the public site to GitHub Pages when `main` changes; see `apps/site/README.md`. It is the only thing that is deployed.                                      |
+| `.github/workflows/deploy.yml`  | Deploys the head of `main` to the server, started by hand and approved by the founder. **Has never run:** there is no server yet.                                                  |
+| `.github/workflows/monitor.yml` | Looks at the deployed service from outside every 15 minutes and opens an issue when something is wrong. Does nothing until it is switched on. **Has never run against a service.** |
+
+`deploy/PROVISIONING.md` is the founder's checklist for creating the server
+and everything around it, and `deploy/RUNBOOK.md` is the book for running it
+afterwards.
 
 ### Dependency licences
 

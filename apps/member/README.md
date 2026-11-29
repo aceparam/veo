@@ -180,33 +180,35 @@ each store's front page. Set them when the listings exist.
 
 Run from the repository root, after `pnpm install` and after creating `.env`.
 
-| Command                                              | What it does                                                                               |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `pnpm --filter @app/member web`                      | Starts the web app with live reload at http://localhost:8081.                              |
-| `pnpm --filter @app/member android`                  | Starts the development server and opens the app on a connected Android device or emulator. |
-| `pnpm --filter @app/member export:web`               | Builds the static web export into `apps/member/dist`.                                      |
-| `pnpm --filter @app/member serve:web`                | Serves the export in `dist` at http://localhost:8091.                                      |
-| `pnpm --filter @app/member test`                     | Runs the component tests, once as the Android app and once as the iOS app.                 |
-| `pnpm --filter @app/member test:e2e`                 | Builds the web export, then runs the browser tests against it, at desktop and phone size.  |
-| `pnpm --filter @app/member test:e2e --project phone` | The same, at phone size only. `--project chromium` is desktop size only.                   |
-| `pnpm --filter @app/member test:integration`         | Builds the web export, then runs it in a browser against the real API and Postgres.        |
-| `pnpm --filter @app/member measure:web`              | Measures the web export against the web performance budget. Reports; never fails on size.  |
-| `pnpm --filter @app/member typecheck`                | Type-checks the app and its tests.                                                         |
-| `pnpm exec eslint apps/member --max-warnings 0`      | Lints the app.                                                                             |
-| `pnpm exec prettier --check apps/member`             | Checks formatting.                                                                         |
+| Command                                              | What it does                                                                                                            |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @app/member web`                      | Starts the web app with live reload at http://localhost:8081.                                                           |
+| `pnpm --filter @app/member android`                  | Starts the development server and opens the app on a connected Android device or emulator.                              |
+| `pnpm --filter @app/member export:web`               | Builds the static web export into `apps/member/dist`.                                                                   |
+| `pnpm --filter @app/member serve:web`                | Serves the export in `dist` at http://localhost:8091.                                                                   |
+| `pnpm --filter @app/member test`                     | Runs the component tests, once as the Android app and once as the iOS app.                                              |
+| `pnpm --filter @app/member test:e2e`                 | Builds the web export, then runs the browser tests against it, at desktop and phone size.                               |
+| `pnpm --filter @app/member test:e2e --project phone` | The same, at phone size only. `--project chromium` is desktop size only.                                                |
+| `pnpm --filter @app/member test:integration`         | Builds the web export, then runs it in a browser against the real API and Postgres.                                     |
+| `pnpm --filter @app/member test:one-origin`          | Runs the same journey in a browser through the production arrangement: both container images, on one origin over HTTPS. |
+| `pnpm --filter @app/member measure:web`              | Measures the web export against the web performance budget. Reports; never fails on size.                               |
+| `pnpm --filter @app/member typecheck`                | Type-checks the app and its tests.                                                                                      |
+| `pnpm exec eslint apps/member --max-warnings 0`      | Lints the app.                                                                                                          |
+| `pnpm exec prettier --check apps/member`             | Checks formatting.                                                                                                      |
 
 What a command needs beyond `pnpm install` and the two `.env` files:
 
-| Command                               | Needs                                                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `web`                                 | Port 8081 free. The API running, for anything past the cannot-connect screen.                                                              |
-| `android`                             | The Android SDK and an emulator or a phone. See below: it has not been run.                                                                |
-| `serve:web`                           | An export in `dist` (`export:web` or `test:e2e` builds it) and port 8091 free.                                                             |
-| `test:e2e`                            | Playwright's Chromium, and port 8091 free or already serving this export.                                                                  |
-| `test:e2e --project webkit-iphone`    | Playwright's WebKit and `PLAYWRIGHT_WEBKIT=1`. A machine with only Chromium cannot run it; CI has a job for it.                            |
-| `test:integration`                    | Playwright's Chromium, the Postgres test database of `apps/api/README.md`, `pnpm` on the `PATH`, and ports 3002, 8092, 8093 and 8094 free. |
-| `measure:web`                         | Playwright's Chromium, or the browser `CHROME_PATH` names. The same test database, and ports 3002 and 8092 free.                           |
-| `test`, `typecheck`, eslint, prettier | Nothing more.                                                                                                                              |
+| Command                               | Needs                                                                                                                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web`                                 | Port 8081 free. The API running, for anything past the cannot-connect screen.                                                                                                                |
+| `android`                             | The Android SDK and an emulator or a phone. See below: it has not been run.                                                                                                                  |
+| `serve:web`                           | An export in `dist` (`export:web` or `test:e2e` builds it) and port 8091 free.                                                                                                               |
+| `test:e2e`                            | Playwright's Chromium, and port 8091 free or already serving this export.                                                                                                                    |
+| `test:e2e --project webkit-iphone`    | Playwright's WebKit and `PLAYWRIGHT_WEBKIT=1`. A machine with only Chromium cannot run it; CI has a job for it.                                                                              |
+| `test:integration`                    | Playwright's Chromium, the Postgres test database of `apps/api/README.md`, `pnpm` on the `PATH`, and ports 3002, 8092, 8093 and 8094 free.                                                   |
+| `test:one-origin`                     | A container daemon and the two container images, root or `sudo`, `psql`, `openssl` and `script`, Playwright's Chromium, and ports 80, 443 and 5010 free. `deploy/README.md` has the details. |
+| `measure:web`                         | Playwright's Chromium, or the browser `CHROME_PATH` names. The same test database, and ports 3002 and 8092 free.                                                                             |
+| `test`, `typecheck`, eslint, prettier | Nothing more.                                                                                                                                                                                |
 
 ### Running on the web
 
@@ -345,6 +347,33 @@ To take a picture of every screen at phone size, from the same stubbed states:
 ```bash
 SCREENSHOT_DIR=/tmp/member-screens pnpm --filter @app/member test:e2e screenshots --project phone
 ```
+
+### One-origin test (Playwright, the production arrangement)
+
+`pnpm --filter @app/member test:one-origin` runs `integration/one-origin.spec.mts`
+against the arrangement the server runs (`deploy/compose.yaml`): the two
+container images as they are deployed, started by the server's own deploy
+script, with the web server in front serving the app and the API on **one
+origin over HTTPS**, a database that accepts encrypted connections only, and
+the real email sender, whose requests arrive at a stand-in inside the
+containers' network. `scripts/one-origin.mts` brings the arrangement up,
+runs Playwright and takes it down again; `ONE_ORIGIN_KEEP=1` leaves it
+running to look at.
+
+The journey is the one the integration test below takes on two ports, built
+from the same steps (`integration/journey.mts`), at phone size only. What
+only this arrangement can show is tested around it: no preflight and no
+request to another origin, the account read with the cookie and no `Origin`
+header, the security headers in force without breaking the app, the session
+surviving a restart of the API, an email in flight still handed over when
+the API is stopped, and the app refusing to be framed.
+
+It needs the two images, named by `API_IMAGE` and `WEB_IMAGE` (by default
+`app-api:ci` and `app-web:ci`), with the web image built for the domain
+`localhost`; `deploy/README.md` says how to build them and what else the
+machine needs. In CI it runs in the `arrangement` job, and in WebKit at
+iPhone size in `arrangement-webkit` (`PLAYWRIGHT_WEBKIT=1` and
+`--project webkit-iphone`).
 
 ### Integration test (Playwright, real API)
 
@@ -557,8 +586,8 @@ anywhere.
 - Safari on an iPhone lays its keyboard over the page. Whether the main
   button of the code screen stays visible above it there has not been seen.
 - Safari does not keep a `Secure` cookie from `http://localhost`, so signing
-  in against a local development server does not work in Safari. The deployed
-  site uses HTTPS.
+  in against a local development server does not work in Safari. The
+  deployment serves HTTPS only; nothing is deployed yet.
 - On Android and iOS a message about a missing box at sign-up appears directly
   above the button that was pressed, but the screen is not scrolled to it.
 - Bringing a refused field into view was changed after the WebKit job showed

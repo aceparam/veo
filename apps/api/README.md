@@ -317,7 +317,11 @@ contract.
 Every request passes through the same steps, in this order:
 
 1. **Request identifier.** A new identifier is generated and returned in
-   `X-Request-Id`. One sent by the client is ignored.
+   `X-Request-Id`. One sent by the client is ignored. The client library
+   keeps it on the error it hands a screen, but no screen of the member app
+   shows it today, so a member cannot read one out; `deploy/RUNBOOK.md`
+   (section 10) says how the operator finds a request's log lines by time
+   instead.
 2. **Request log.** One JSON line per request: `requestId`, `method`, `route`,
    `status`, `durationMs`. `route` is the route as defined, or `unmatched`.
    Nothing else is logged about a request: no IP address, no user agent, no
@@ -698,6 +702,19 @@ command (`--import ./test/support/resend-stub-preload.ts`).
 
 Run from the repository root. They are the only way to create or revoke an
 invitation and to suspend an account: no route does either.
+
+**On the server they are run through a wrapper**, `sudo pilot-operator
+<command>` (`deploy/server/operator`), in a container that is removed
+afterwards and whose output is stored nowhere. `deploy/RUNBOOK.md` (sections
+8 and 9) is written for the person who types them there. The wrapper differs
+from the commands below in three ways: `--label` takes nothing after it and
+the label is asked for at a question, so that it is not typed after a
+command; `account:delete` asks for the word `DELETE` before it runs; and
+`invite:create` refuses to run unless its output is a terminal.
+
+There is no command that lists accounts, that ends every member's sessions at
+once, that produces a copy of what is held about one person, or that revokes
+an invitation by anything but its code.
 
 | Command                                                          | What it does                                                                                                                           |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |

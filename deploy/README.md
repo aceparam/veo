@@ -31,31 +31,31 @@ followed by anybody.
 
 ## What is here
 
-| Path                                | What it is                                                                                                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api.Dockerfile`                    | The API image: Node, the API's sources and migrations, the two shared packages it needs, its production dependencies. Runs as the user `node`.                             |
-| `web.Dockerfile`                    | The web image: Caddy, `Caddyfile`, the static exports of the member web app and the public site, and the API's settings, all made inside the build.                        |
-| `Caddyfile`                         | The web server's configuration: three names, `/v1` to the API, the two exports, headers, caching, compression, and what is never logged.                                   |
-| `compose.yaml`                      | The containers the server runs, and all that production uses: the web server, the API, and three one-off containers the scripts run.                                       |
-| `compose.ci.yaml`                   | Laid over it for the checks and for a run on your own machine: a database, a stand-in for the email service, images from a registry on this machine.                       |
-| `compose.no-journal.yaml`           | Laid over both on a machine with no system journal.                                                                                                                        |
-| `settings.example.env`              | The deployment's settings that are not secret, with example values.                                                                                                        |
-| `PROVISIONING.md`                   | The founder's checklist for setting everything up, once.                                                                                                                   |
-| `RUNBOOK.md`                        | The founder's book for running it afterwards.                                                                                                                              |
-| `server/`                           | The scripts on the server. See [The server](#the-server).                                                                                                                  |
-| `monitor/check.mjs`                 | The seven checks the monitoring workflow runs from outside every 15 minutes. See [Monitoring](#monitoring).                                                                |
-| `tools/settings.mjs`                | Reads and checks the settings, and derives from them what the member app is built with and everything the API is told that is not a secret.                                |
-| `tools/export-member.mjs`           | Builds the member web export from the settings and checks it. Runs inside the web image build.                                                                             |
-| `tools/export-site.mjs`             | Builds the public site's export as a preview (nothing indexable) and checks it. Runs inside the web image build.                                                           |
-| `tools/content-security-policy.mjs` | Makes the member app's content security policy from its export, and stops the build on an inline script it does not expect.                                                |
-| `tools/check-export.mjs`            | The checks the two export steps share: no development address, no `robots.txt`, every page marked not indexable.                                                           |
-| `test/images.test.mjs`              | Tests of the two images as built, with real containers. `test/stub-api.mjs` stands in for the API in most of them.                                                         |
+| Path                                | What it is                                                                                                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.Dockerfile`                    | The API image: Node, the API's sources and migrations, the two shared packages it needs, its production dependencies. Runs as the user `node`.                                   |
+| `web.Dockerfile`                    | The web image: Caddy, `Caddyfile`, the static exports of the member web app and the public site, and the API's settings, all made inside the build.                              |
+| `Caddyfile`                         | The web server's configuration: three names, `/v1` to the API, the two exports, headers, caching, compression, and what is never logged.                                         |
+| `compose.yaml`                      | The containers the server runs, and all that production uses: the web server, the API, and three one-off containers the scripts run.                                             |
+| `compose.ci.yaml`                   | Laid over it for the checks and for a run on your own machine: a database, a stand-in for the email service, images from a registry on this machine.                             |
+| `compose.no-journal.yaml`           | Laid over both on a machine with no system journal.                                                                                                                              |
+| `settings.example.env`              | The deployment's settings that are not secret, with example values.                                                                                                              |
+| `PROVISIONING.md`                   | The founder's checklist for setting everything up, once.                                                                                                                         |
+| `RUNBOOK.md`                        | The founder's book for running it afterwards.                                                                                                                                    |
+| `server/`                           | The scripts on the server. See [The server](#the-server).                                                                                                                        |
+| `monitor/check.mjs`                 | The seven checks the monitoring workflow runs from outside every 15 minutes. See [Monitoring](#monitoring).                                                                      |
+| `tools/settings.mjs`                | Reads and checks the settings, and derives from them what the member app is built with and everything the API is told that is not a secret.                                      |
+| `tools/export-member.mjs`           | Builds the member web export from the settings and checks it. Runs inside the web image build.                                                                                   |
+| `tools/export-site.mjs`             | Builds the public site's export as a preview (nothing indexable) and checks it. Runs inside the web image build.                                                                 |
+| `tools/content-security-policy.mjs` | Makes the member app's content security policy from its export, and stops the build on an inline script it does not expect.                                                      |
+| `tools/check-export.mjs`            | The checks the two export steps share: no development address, no `robots.txt`, every page marked not indexable.                                                                 |
+| `test/images.test.mjs`              | Tests of the two images as built, with real containers. `test/stub-api.mjs` stands in for the API in most of them.                                                               |
 | `test/arrangement.test.mjs`         | Tests of the arrangement and the server's scripts: what is published, the journal, the operator's tools, the caller's address, preparing the database, deploying and going back. |
-| `test/monitor.test.mjs`             | Tests that each monitoring check passes when all is well and fails when what it watches is broken.                                                                         |
-| `test/arrangement.mjs`              | The arrangement from the command line: `up`, `describe`, `down` and a few more. `test/lib/arrangement.mjs` is what all of the above share.                                 |
-| `test/as-root.mjs`                  | Runs test files as root, which the server's scripts need; puts `sudo` in front when it is not root already.                                                                |
-| `test/lib/certificates.mjs`         | Makes an authority and a certificate for one run, wherever a check gives the API a database or an email service whose certificate it must verify.                          |
-| `test/stub-email.mjs`               | The stand-in for the email delivery service. `test/ci/` holds the rules of the checks' database, and how its user for the service is made.                                 |
+| `test/monitor.test.mjs`             | Tests that each monitoring check passes when all is well and fails when what it watches is broken.                                                                               |
+| `test/arrangement.mjs`              | The arrangement from the command line: `up`, `describe`, `down` and a few more. `test/lib/arrangement.mjs` is what all of the above share.                                       |
+| `test/as-root.mjs`                  | Runs test files as root, which the server's scripts need; puts `sudo` in front when it is not root already.                                                                      |
+| `test/lib/certificates.mjs`         | Makes an authority and a certificate for one run, wherever a check gives the API a database or an email service whose certificate it must verify.                                |
+| `test/stub-email.mjs`               | The stand-in for the email delivery service. `test/ci/` holds the rules of the checks' database, and how its user for the service is made.                                       |
 
 The root `.dockerignore` belongs to both image builds. It lets nothing into a
 build unless the file or directory is named there.
@@ -121,10 +121,10 @@ The repository is public, so the real domain, the contact address and the
 server's address are written nowhere in it. They are held by two environments
 of the repository, which `PROVISIONING.md` (section G) has the founder create:
 
-| Environment      | Holds                                                                                                                                                                             | Used by                                                                 | Rules                                                                                    |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `pilot-settings` | Secrets `DOMAIN`, `CONTACT_EMAIL`, `SERVER_ADDRESS`. Variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE`, the three `DOCUMENT_` versions and, optionally, the two minimum versions. | The `build` job of `deploy.yml`, and `monitor.yml`.                     | Only the branch `main`. No reviewer: neither job can wait for a person.                  |
-| `production`     | Secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else.                                                                                                  | The `deploy` job of `deploy.yml`, and nothing else in any workflow.     | Only the branch `main`. The founder as the only required reviewer. No bypass for administrators. |
+| Environment      | Holds                                                                                                                                                                          | Used by                                                             | Rules                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `pilot-settings` | Secrets `DOMAIN`, `CONTACT_EMAIL`, `SERVER_ADDRESS`. Variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE`, the three `DOCUMENT_` versions and, optionally, the two minimum versions. | The `build` job of `deploy.yml`, and `monitor.yml`.                 | Only the branch `main`. No reviewer: neither job can wait for a person.                          |
+| `production`     | Secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else.                                                                                               | The `deploy` job of `deploy.yml`, and nothing else in any workflow. | Only the branch `main`. The founder as the only required reviewer. No bypass for administrators. |
 
 The job that builds, which checks out the repository and runs its code, is
 never inside the environment that holds the deploy key. No secret of the
@@ -160,12 +160,12 @@ docker build --file deploy/web.Dockerfile --tag app-web \
 month: change its tag and digest in every place that names it, and the note
 about it in `scripts/licence-policy.mjs` if what it contains changed.
 
-| Image    | Named in                                                                                                                                                       |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node     | `api.Dockerfile` (two `FROM` lines), `web.Dockerfile` (one `FROM` line), and `.node-version`, which must name the same version.                                |
-| Caddy    | `web.Dockerfile` (one `FROM` line), and the `caddy fmt` command at the end of this file.                                                                       |
+| Image    | Named in                                                                                                                                                        |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node     | `api.Dockerfile` (two `FROM` lines), `web.Dockerfile` (one `FROM` line), and `.node-version`, which must name the same version.                                 |
+| Caddy    | `web.Dockerfile` (one `FROM` line), and the `caddy fmt` command at the end of this file.                                                                        |
 | Postgres | For the checks only: `compose.ci.yaml`, `test/images.test.mjs`, and the `services` of two jobs in `.github/workflows/ci.yml`. Production's database is managed. |
-| Registry | For the checks only: `test/lib/arrangement.mjs`.                                                                                                               |
+| Registry | For the checks only: `test/lib/arrangement.mjs`.                                                                                                                |
 
 A pull request with green checks is the proof that the new bases work: the
 `images` job builds both images on them and the `arrangement` job runs the
@@ -384,34 +384,34 @@ Everything the server runs is in `server/`, installed to `/opt/pilot/bin` and
 put on the PATH as `pilot-<name>`. All of it runs as root. `RUNBOOK.md` is
 where each is explained to the person who types it.
 
-| Script             | On the server            | What it does                                                                                                                                                                                                                                                    |
-| ------------------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `start-up.sh`      | given as "user data"     | Sets a new server up, once. First of all: key-only login for two users, no root, no history of what is typed. Then updates, Docker and psql, IPv6 off, swap, no crash dumps, the journal's 30 days, automatic security updates, these files. **Has never run.** |
-| `deploy.sh`        | `pilot-deploy`           | Deploys two images by digest: pull (unless both are on the disk), migrate, start, wait until ready; goes back to the previous pair by itself if the new one is not. Prints one line.                                                                            |
-| `redeploy`         | `pilot-redeploy`         | `previous` goes back to the version before; `current` starts the running one again, which is how a replaced secret takes effect. Neither needs the registry.                                                                                                    |
-| `operator`         | `pilot-operator`         | Runs an operator command. It asks for the address, the invitation code or (with `--label`) an invitation's label, none of which is ever typed after the command, and asks again before deleting an account.                                                     |
-| `set-secret`       | `pilot-set-secret`       | Makes the signing key without showing it, and takes the database's connection string and the email credential at prompts that do not show them. Asks again when it refuses a value. Writes two files only root can read.                                        |
+| Script             | On the server            | What it does                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `start-up.sh`      | given as "user data"     | Sets a new server up, once. First of all: key-only login for two users, no root, no history of what is typed. Then updates, Docker and psql, IPv6 off, swap, no crash dumps, the journal's 30 days, automatic security updates, these files. **Has never run.**                                                          |
+| `deploy.sh`        | `pilot-deploy`           | Deploys two images by digest: pull (unless both are on the disk), migrate, start, wait until ready; goes back to the previous pair by itself if the new one is not. Prints one line.                                                                                                                                     |
+| `redeploy`         | `pilot-redeploy`         | `previous` goes back to the version before; `current` starts the running one again, which is how a replaced secret takes effect. Neither needs the registry.                                                                                                                                                             |
+| `operator`         | `pilot-operator`         | Runs an operator command. It asks for the address, the invitation code or (with `--label`) an invitation's label, none of which is ever typed after the command, and asks again before deleting an account.                                                                                                              |
+| `set-secret`       | `pilot-set-secret`       | Makes the signing key without showing it, and takes the database's connection string and the email credential at prompts that do not show them. Asks again when it refuses a value. Writes two files only root can read.                                                                                                 |
 | `prepare-database` | `pilot-prepare-database` | Once, before the first deploy: signs in as the database's administrator, whose password it asks for and keeps nowhere, and gives the service's user the two rights it needs to create its tables. Asks for nothing when they are there. Also prints three settings of the database's own log, for the founder to record. |
-| `diagnose`         | `pilot-diagnose`         | Prints what somebody helping needs: versions, containers, readiness, disk, four counts from the API's log, recent log lines. Never a setting or a secret. It is the only thing from the server that is ever shared.                                             |
-| `new-deploy-key`   | `pilot-new-deploy-key`   | Makes the key the deploy workflow logs in with, ties it to the deploy script alone, shows the private half once and removes it.                                                                                                                                 |
-| `deploy-gate`      | what that key runs       | Accepts two digests and hands them to `deploy.sh`; refuses anything else.                                                                                                                                                                                       |
-| `update-files`     | `pilot-update-files`     | Brings these files up to another commit, which must be on the main branch; lists what changes and asks before installing. A deploy changes the two images and nothing else, so a change to `compose.yaml` or to a script reaches the server this way.           |
-| `install.sh`       | run by the two above     | Copies `compose.yaml` and the scripts into place, and notes the commit they are from.                                                                                                                                                                           |
-| `lib.sh`           | read by the others       | Where things are on the server, the form of a digest, how a stored database address must end, and every setting a web image may hand the API.                                                                                                                   |
+| `diagnose`         | `pilot-diagnose`         | Prints what somebody helping needs: versions, containers, readiness, disk, four counts from the API's log, recent log lines. Never a setting or a secret. It is the only thing from the server that is ever shared.                                                                                                      |
+| `new-deploy-key`   | `pilot-new-deploy-key`   | Makes the key the deploy workflow logs in with, ties it to the deploy script alone, shows the private half once and removes it.                                                                                                                                                                                          |
+| `deploy-gate`      | what that key runs       | Accepts two digests and hands them to `deploy.sh`; refuses anything else.                                                                                                                                                                                                                                                |
+| `update-files`     | `pilot-update-files`     | Brings these files up to another commit, which must be on the main branch; lists what changes and asks before installing. A deploy changes the two images and nothing else, so a change to `compose.yaml` or to a script reaches the server this way.                                                                    |
+| `install.sh`       | run by the two above     | Copies `compose.yaml` and the scripts into place, and notes the commit they are from.                                                                                                                                                                                                                                    |
+| `lib.sh`           | read by the others       | Where things are on the server, the form of a digest, how a stored database address must end, and every setting a web image may hand the API.                                                                                                                                                                            |
 
 What is kept where on the server:
 
-| Path                                 | Holds                                                                                                                  | Readable by |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `/etc/pilot/api.env`                 | `SIGN_IN_CODE_KEY`, `RESEND_API_KEY`                                                                                   | root        |
-| `/etc/pilot/database.env`            | `DATABASE_URL`, always with `sslmode=verify-full` and the authority below                                              | root        |
+| Path                                 | Holds                                                                                                                    | Readable by |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| `/etc/pilot/api.env`                 | `SIGN_IN_CODE_KEY`, `RESEND_API_KEY`                                                                                     | root        |
+| `/etc/pilot/database.env`            | `DATABASE_URL`, always with `sslmode=verify-full` and the authority below                                                | root        |
 | `/etc/pilot/database-ca.crt`         | The database host's certificate authority. Not a secret. The API reads it again at every new connection to the database. | anyone      |
-| `/var/lib/pilot/api-settings.env`    | The API's settings, copied out of the running web image at each deploy                                                 | root        |
-| `/var/lib/pilot/current`, `previous` | The pair of digests that is running, and the one before                                                                | root        |
-| `/var/lib/pilot/deploy.log`          | What the last deploy did, in detail (`deploy.log.1`: the one before). The only place the detail is.                    | root        |
-| `/var/lib/pilot/start-up-finished`   | The time `start-up.sh` finished                                                                                        | root        |
-| `/opt/pilot/VERSION`                 | The commit the installed files are from                                                                                | anyone      |
-| `/root/.docker/config.json`          | The sign-in that lets the server fetch the private images (`docker login`)                                             | root        |
+| `/var/lib/pilot/api-settings.env`    | The API's settings, copied out of the running web image at each deploy                                                   | root        |
+| `/var/lib/pilot/current`, `previous` | The pair of digests that is running, and the one before                                                                  | root        |
+| `/var/lib/pilot/deploy.log`          | What the last deploy did, in detail (`deploy.log.1`: the one before). The only place the detail is.                      | root        |
+| `/var/lib/pilot/start-up-finished`   | The time `start-up.sh` finished                                                                                          | root        |
+| `/opt/pilot/VERSION`                 | The commit the installed files are from                                                                                  | anyone      |
+| `/root/.docker/config.json`          | The sign-in that lets the server fetch the private images (`docker login`)                                               | root        |
 
 `/etc/pilot` and `/var/lib/pilot` are directories only root can enter, so
 `sudo` is needed even to read a file in them that is not a secret.
@@ -448,14 +448,14 @@ once the repository variable `MONITORING` is `on`, with the domain and the
 server's address from `pilot-settings`. Seven checks, each one line, `ok` or
 `FAIL` with one of a fixed set of reasons:
 
-| Check         | Passes when                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------- |
-| `ready`       | The API says it is ready, which means it reaches its database.                                                |
-| `purge`       | The API's own purge last succeeded less than 26 hours ago.                                                    |
-| `certificate` | Each of the three names presents a certificate the runner trusts, more than seven days from its end.          |
-| `names`       | Each of the three names resolves to the server's address and nothing else, and has no IPv6 address.           |
-| `ports`       | 22, 80 and 443 answer, and none of a list of ports that must be closed does.                                  |
-| `redirect`    | Plain HTTP is answered with a redirect to HTTPS and nothing else.                                             |
+| Check         | Passes when                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------- |
+| `ready`       | The API says it is ready, which means it reaches its database.                                                  |
+| `purge`       | The API's own purge last succeeded less than 26 hours ago.                                                      |
+| `certificate` | Each of the three names presents a certificate the runner trusts, more than seven days from its end.            |
+| `names`       | Each of the three names resolves to the server's address and nothing else, and has no IPv6 address.             |
+| `ports`       | 22, 80 and 443 answer, and none of a list of ports that must be closed does.                                    |
+| `redirect`    | Plain HTTP is answered with a redirect to HTTPS and nothing else.                                               |
 | `headers`     | The protections the web server adds are on the member app's pages, on the API's answers and on the public site. |
 
 When one fails, the workflow opens an issue assigned to the founder, or
@@ -521,12 +521,12 @@ daemon.
 
 What each needs on the machine that runs it:
 
-| Command                                     | Needs                                                                                                                                                                                                                                                                                 |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:tools`                           | Node, and `git`. No container.                                                                                                                                                                                                                                                        |
-| `pnpm test:images`                          | A container daemon, on Linux. The two images. `openssl`.                                                                                                                                                                                                                              |
+| Command                                     | Needs                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:tools`                           | Node, and `git`. No container.                                                                                                                                                                                                                                                          |
+| `pnpm test:images`                          | A container daemon, on Linux. The two images. `openssl`.                                                                                                                                                                                                                                |
 | `pnpm test:arrangement`                     | The same, and root (it puts `sudo` in front when it is not), `script` from util-linux, `git`, and `psql` (the distribution's `postgresql-client`, as on the server). Port 5010 of this machine, for the registry. A system journal for two of its tests, which are skipped without one. |
-| `pnpm --filter @app/member test:one-origin` | Everything `test:arrangement` needs, Playwright's Chromium, and ports 80 and 443 of this machine.                                                                                                                                                                                     |
+| `pnpm --filter @app/member test:one-origin` | Everything `test:arrangement` needs, Playwright's Chromium, and ports 80 and 443 of this machine.                                                                                                                                                                                       |
 
 **The two images** are `app-api:ci` and `app-web:ci` unless `API_IMAGE` and
 `WEB_IMAGE` name other tags:

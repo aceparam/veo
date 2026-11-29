@@ -214,10 +214,10 @@ Run and check:
 | `pnpm --filter @app/api contract:check` | Fails on a breaking change to the API contract. CI adds `--baseline-ref origin/main`. |
 | `pnpm check:licences` | Fails on a dependency licence the policy in `scripts/licence-policy.mjs` does not allow. |
 | `pnpm check:secrets` | Scans the history and the current files for credentials. |
-| `pnpm check:migrations` | Fails when an existing migration file changed, or a new one removes or alters structure without being marked. CI compares with `main`. |
+| `pnpm check:migrations` | Fails when an existing migration file changed, or a new one removes or alters structure without a `-- cannot-be-undone:` line. CI adds `--baseline-ref origin/main`. |
 | `pnpm test:images` | Tests the two container images. Needs a container daemon and the images built first, named by `API_IMAGE` and `WEB_IMAGE`; `deploy/README.md` gives the build commands. |
 | `pnpm test:arrangement` | Runs the production arrangement in containers and tests it: the server's scripts, deploying and going back, the monitoring checks. Needs root, a container daemon, the two images and `psql`; two tests are skipped where there is no system journal. |
-| `pnpm --filter @app/member test:one-origin` | The sign-up, sign-in and delete-account journey in a browser against the production arrangement, over HTTPS on one origin, at phone size. Same needs as `test:arrangement`. CI also runs it in WebKit at iPhone size. |
+| `pnpm --filter @app/member test:one-origin` | The sign-up, sign-in and delete-account journey in a browser against the production arrangement, over HTTPS on one origin, at phone size. Same needs as `test:arrangement`, and ports 80 and 443 free. CI also runs it in WebKit at iPhone size. |
 | `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
 | `openspec validate --all --strict` | Validates the specs and changes. |
 | `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions` and `data:purge` are run the same way; `apps/api/README.md` describes each. |

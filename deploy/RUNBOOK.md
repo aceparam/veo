@@ -707,7 +707,7 @@ service's do-not-send list, your request list).
 ## 10. Find the log lines of one request
 
 Every answer the API gives carries a **request identifier**: 36 letters,
-digits and hyphens, such as `0b36b820-40ab-40de-8649-93536bfe6b7a` (a made-up
+digits and hyphens, such as `3f2a9c1e-7b4d-4e8a-9c55-0d1e2f3a4b5c` (a made-up
 one). The API writes the same identifier in its log lines for that request.
 The identifier names a request, not a person, and the lines hold no email
 address, network address, code or secret. They are kept for 30 days,
@@ -761,8 +761,8 @@ Good: one line or a few, the last of them the request itself. They look like
 this (a made-up example of a code that was not accepted):
 
 ```
-{"level":"info","time":"2026-12-10T08:41:07.874Z","event":"verification_failed","requestId":"0b36b820-40ab-40de-8649-93536bfe6b7a","code":"code_not_accepted"}
-{"level":"info","time":"2026-12-10T08:41:07.874Z","event":"request","requestId":"0b36b820-40ab-40de-8649-93536bfe6b7a","method":"POST","route":"/v1/sign-in/sessions","status":400,"durationMs":3.5}
+{"level":"info","time":"2026-12-10T08:41:07.874Z","event":"verification_failed","requestId":"3f2a9c1e-7b4d-4e8a-9c55-0d1e2f3a4b5c","code":"code_not_accepted"}
+{"level":"info","time":"2026-12-10T08:41:07.874Z","event":"request","requestId":"3f2a9c1e-7b4d-4e8a-9c55-0d1e2f3a4b5c","method":"POST","route":"/v1/sign-in/sessions","status":400,"durationMs":3.5}
 ```
 
 Nothing printed: the identifier was mistyped, or the request is older than
@@ -1099,7 +1099,8 @@ closed** until the steps below have put those right.
    server alone (12.2 step 2).
 5. Download the new cluster's CA certificate from its page and put it on the
    server as in checklist steps F.1 and F.2. (The service is closed, so this
-   interrupts nothing.) Store the new cluster's connection string (12.2 step 3) and check it (12.2 step 4): a line starting `ALREADY PREPARED:` is
+   interrupts nothing.) Store the new cluster's connection string and check
+   it, as in steps 3 and 4 of 12.2: a line starting `ALREADY PREPARED:` is
    good. If `pilot-prepare-database` asks for the administrator's password,
    give the new cluster's, and **reset it straight afterwards** as in 12.1.
 6. **Run the purge on the restored data,** while the service is closed. It
@@ -1150,7 +1151,8 @@ closed** until the steps below have put those right.
    If you restored in order to go back past a change marked
    `cannot-be-undone`, the moment you restored to is before that version was
    deployed, and here you type `sudo pilot-redeploy previous` instead, so
-   that the version from before the change runs.
+   that the version from before the change runs. Have `main` corrected
+   before the next deploy (section 4).
 
 10. In the host's control panel, check the new cluster makes backups of its
     own (its **Backups** page lists them, within a day). Check the three log

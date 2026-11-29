@@ -12,6 +12,10 @@ step says, the value to enter is what matters, not the name of the button.
 If a step fails, stop there and ask for help with the output of
 `sudo pilot-diagnose`; do not improvise around it.
 
+This list is done once. Everything that comes afterwards, from the next
+deploy to a restored database, is in the runbook, `RUNBOOK.md`, beside this
+file. Where a step below says "the runbook", that is the file it means.
+
 Whenever a step has you paste something on the server, look first that a
 question is waiting for it, ending in a colon. Never paste at the prompt that
 ends in `$`: what is pasted there is shown on the screen and run as a command.
@@ -161,11 +165,11 @@ turn. Step D checks it.
 2. A terminal opens in the browser. Type:
 
    ```
-   cat /var/lib/pilot/start-up-finished
+   sudo cat /var/lib/pilot/start-up-finished
    ```
 
    It prints a date and time. If it says "No such file", wait five minutes
-   and try again.
+   and try again. (`sudo` is needed: only root may look into that directory.)
 
 3. Select the line that was printed, copy it, and paste it into a note on
    your own computer. This shows that text can be taken out of the console,
@@ -190,7 +194,8 @@ turn. Step D checks it.
 > the Droplet, **Destroy**) and start again from step B. A server on which
 > the script stopped half way is never repaired by hand: nobody can say
 > which of its protections are in place. Nothing is lost; it holds nothing
-> yet.
+> yet. (Later, when it does hold something, the same rule stands: section 14
+> of the runbook, "Rebuild the server".)
 
 > **If the console cannot log in as `admin`,** stop. Nothing is on the
 > server yet. Say so, with the exact message; the way the founder reaches
@@ -292,7 +297,8 @@ can take an hour. And on your own computer open
 
    If it answers `ALREADY PREPARED` without asking for anything, that is
    fine too. If it answers `REFUSED` or `COULD NOT SIGN IN`, stop and share
-   that line; it holds no secret.
+   that line; it holds no secret. Section 12.1 of the runbook says what each
+   answer means, and when this step is done again.
 
 8. **Reset the administrator's password, now.** In the database's page,
    **Users & Databases**: the `…` menu beside `doadmin`, **Reset password**.
@@ -424,6 +430,9 @@ connection string, not the email credential, not the signing key.
     agent changed, and say what happened: what the agent may do in this
     repository has to be narrowed before anything else.
 
+    This check is not done once and for all. Section 7 of the runbook says
+    when it is repeated.
+
 ### H. Let the server fetch the images (15 minutes)
 
 The two images hold the domain, so they are kept private, and the server
@@ -435,7 +444,8 @@ needs a way to fetch them.
 2. Note: `pilot server, read images`. Expiration: **90 days** (put the date
    in your calendar: after it the server cannot fetch a **new** version
    until you make a new token and do step 3 again. The version that is
-   running, and going back to the one before, do not need it).
+   running, and going back to the one before, do not need it. Section 13.6
+   of the runbook is the renewal).
    Tick exactly one box: **read:packages**. Press **Generate token** and
    copy it.
 3. In the server's console type:
@@ -485,7 +495,9 @@ where it stopped:
   than this version needs (`sudo pilot-update-files`, in the table below).
 - `not-ready-…`: the new version did not start.
 
-Run `sudo pilot-diagnose` and share what it prints.
+Run `sudo pilot-diagnose` and share what it prints. Section 3.4 of the
+runbook lists every way a deploy can fail, whether the running version was
+touched, and what to do; section 3 is how every later deploy is done.
 
 ### J. Switch monitoring on (5 minutes)
 
@@ -496,6 +508,11 @@ Then **Actions** → **Monitor** → **Run workflow**. All seven lines say `ok`.
 From now on it runs every 15 minutes, and opens an issue assigned to you
 when a line says `FAIL`. It reads the domain and the server's address from
 `pilot-settings` (step G.9).
+
+Section 11 of the runbook says what each of the seven lines means when it
+fails, and has the drill that proves an issue really reaches you. Section 17
+lists what to look at once after this first deploy, and every week and month
+from now on.
 
 ---
 
@@ -510,7 +527,7 @@ repository.**
 | The server's address (step C.1)                           |            |
 | The contact mailbox                                       |            |
 | Working days to reply                                     |            |
-| The date the image token expires (step I.2)               |            |
+| The date the image token expires (step H.2)               |            |
 | What the database page says about its own logs (step A.8) |            |
 | `log_min_duration_statement` (step F.7; must be `-1`)     |            |
 | `log_statement` (step F.7)                                |            |
@@ -530,4 +547,8 @@ repository.**
 | Collect what to share when something is wrong | `sudo pilot-diagnose`                                                                                   |
 | Bring the server's own files up to a commit   | `sudo pilot-update-files <commit on main>`; it lists what changes and asks before installing            |
 
-The runbook, a later task of this change, explains each of these.
+The runbook, `RUNBOOK.md` beside this file, explains each of these: what a
+good answer looks like, what a bad one looks like, and what to do then. It
+also holds what this list does not: restoring the database, replacing each
+secret, rebuilding the server, the rules for members' data and their
+requests, and the first hour of a suspected breach. It opens with an index.
