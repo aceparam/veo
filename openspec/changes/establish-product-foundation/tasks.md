@@ -58,10 +58,10 @@
 
 ## 7. Continuous integration and repository documentation
 
-- [ ] 7.1 Add the GitHub Actions workflow running install, lint, typecheck, tests with a Postgres service, the contract check, Playwright with accessibility checks and the site budget; verify a run on the branch completes with every job green
+- [x] 7.1 Add the GitHub Actions workflow running install, lint, typecheck, tests with a Postgres service, the contract check, Playwright with accessibility checks and the site budget; verify a run on the branch completes with every job green
 - [x] 7.2 Add the dependency licence check allowing permissive licences and failing on GPL or AGPL; verify it passes on the current dependencies and fails for a disallowed licence in a test fixture
 - [x] 7.3 Add the secret scan; verify it passes on the repository and flags a planted fake credential in a test run that is not committed
-- [ ] 7.4 Mobile: add a CI job that builds the Android debug package and reports its size; verify the job succeeds on the branch
+- [x] 7.4 Mobile: add a CI job that builds the Android debug package and reports its size; verify the job succeeds on the branch
 - [x] 7.5 Add a root `dev` command that starts the API, the member web app and the site together; verify all three respond locally
 - [x] 7.6 Update `CLAUDE.md` (current state, stack, commands) and `README.md`; verify every documented command runs as written from a clean clone
 
