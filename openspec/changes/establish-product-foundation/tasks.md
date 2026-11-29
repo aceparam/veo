@@ -83,7 +83,7 @@
 - [x] 10.2 Web: mark preview builds so that no page is indexable; verify by browser test that the preview's landing page tells search engines not to index it, and that the existing test of the normal build still finds the landing page indexable
 - [x] 10.3 Web: add browser tests that serve the export as plain files under a prefix and check that every asset loads, the not-found page returns 404 and links back to the landing page, and the description is readable with scripts disabled; verify all pass and add them to CI
 - [x] 10.4 Document the preview in `apps/site/README.md`, `README.md` and `CLAUDE.md`, and verify the documented commands run as written
-- [ ] 10.5 Add the workflow that publishes the preview to GitHub Pages from `main`; verify a run deploys and the published address shows the landing page with its styles and a not-indexable instruction. Needs a repository administrator to set Pages to "GitHub Actions" and the work to be on `main`
+- [x] 10.5 Add the workflow that publishes the preview to GitHub Pages from `main`; verify a run deploys and the published address shows the landing page with its styles and a not-indexable instruction. Needs a repository administrator to set Pages to "GitHub Actions" and the work to be on `main`
 
 ## Workflow follow-up
 

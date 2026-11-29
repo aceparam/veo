@@ -363,9 +363,10 @@ Unresolved, visible until settled:
 - **Site preview on GitHub Pages.** Added after the persona reviews, at the
   founder's request; no persona has reviewed it. It makes the landing page's
   placeholder wording, including the phrase "a verified community", readable
-  by anyone with the address, though not indexable. The workflow has not run
-  yet: it needs Pages switched on in the repository settings and the work
-  merged to `main`.
+  by anyone with the address, though not indexable. The first deployment ran
+  on 2026-11-29 and the preview is live at <https://aceparam.github.io/veo/>:
+  the landing page returns 200 with its styles and scripts and a
+  not-indexable instruction, and an unknown address returns 404.
 - **Dependency licences.** The licence check passes, but only with decisions
   recorded in `scripts/licence-policy.mjs` that legal counsel has not seen and
   that are pending confirmation by a qualified lawyer:
