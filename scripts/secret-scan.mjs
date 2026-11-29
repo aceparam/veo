@@ -26,10 +26,25 @@ import { locateGitleaks, ToolError } from './lib/gitleaks.mjs';
 /** The exit status gitleaks is told to use for "found something". */
 const FOUND = 1;
 
+/**
+ * The rules: gitleaks' own, plus the credentials of the deployment's vendors.
+ * Always this file, never a `.gitleaks.toml` in whatever is being scanned.
+ */
+const RULES = path.join(import.meta.dirname, 'gitleaks.toml');
+
 function gitleaks(program, args, cwd) {
   const result = spawnSync(
     program,
-    [...args, '--no-banner', '--redact', '--verbose', '--exit-code', String(FOUND)],
+    [
+      ...args,
+      '--config',
+      RULES,
+      '--no-banner',
+      '--redact',
+      '--verbose',
+      '--exit-code',
+      String(FOUND),
+    ],
     { cwd, stdio: 'inherit' },
   );
   if (result.error) throw new ToolError(`gitleaks could not be run: ${result.error.message}`);

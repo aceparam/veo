@@ -1,0 +1,43 @@
+# The rules of the secret scan (scripts/secret-scan.mjs, `pnpm check:secrets`).
+#
+# Everything gitleaks looks for by default stays in force. The rules below add
+# the credentials of the two vendors the deployment uses, which the default
+# rules do not know (task 4.5 of deploy-invite-only-pilot). The scan always
+# uses this file, whatever repository it is pointed at, so a `.gitleaks.toml`
+# added somewhere else cannot switch a rule off.
+#
+# scripts/secret-scan.test.mjs plants an example of each form and fails if the
+# scan does not flag it.
+title = "Secret scan: the default rules, and the deployment's vendors"
+
+[extend]
+useDefault = true
+
+# Resend, the email delivery service. Its keys are "re_", eight letters or
+# digits, "_", and twenty-four more; that is the form of the example in its
+# own API reference (checked 2026-11-29). The lengths here are looser than
+# that, in case the form grows.
+[[rules]]
+id = "resend-api-key"
+description = "A Resend API key. Whoever holds it can send email as the product; revoke it in the Resend dashboard."
+regex = '''\b(re_[A-Za-z0-9]{6,}_[A-Za-z0-9]{20,})\b'''
+entropy = 3
+keywords = ["re_"]
+
+# DigitalOcean, the host. A managed database is reached with a connection
+# string that holds the role's password: postgresql://role:password@<cluster>.db.ondigitalocean.com:25060/...
+# A password written as a placeholder (<password>, ${PASSWORD}, ***) is not
+# matched, so that a checklist can show the form.
+[[rules]]
+id = "digitalocean-database-connection-string"
+description = "A connection string for a DigitalOcean managed database, with its password. Reset the role's password in the DigitalOcean control panel."
+regex = '''(?i)\bpostgres(?:ql)?://[^\s:@/'"<>]+:([^\s@/'"<>{}$*]{3,})@[a-z0-9.-]+\.db\.ondigitalocean\.com\b'''
+keywords = ["ondigitalocean.com"]
+
+# The same password on its own, as the control panel shows it: "AVNS_" and at
+# least sixteen more characters.
+[[rules]]
+id = "digitalocean-database-password"
+description = "A DigitalOcean managed database password. Reset it in the DigitalOcean control panel."
+regex = '''\b(AVNS_[A-Za-z0-9_-]{16,})'''
+keywords = ["AVNS_"]

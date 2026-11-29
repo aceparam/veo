@@ -1,0 +1,52 @@
+# What an image build may read (deploy/api.Dockerfile, deploy/web.Dockerfile).
+# Both builds use the repository root as their context.
+#
+# Nothing enters a build unless it is named here. A new file or directory is
+# left out until somebody adds it, so a local `.env`, a test, a build output or
+# the git history cannot reach an image by being forgotten.
+*
+
+# The workspace: what `pnpm install --frozen-lockfile` reads.
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+
+# The API: its sources and its migrations.
+!apps/api/package.json
+!apps/api/src
+!apps/api/drizzle
+
+# The shared packages, which export their TypeScript sources.
+!packages/*/package.json
+!packages/*/tsconfig.json
+!packages/*/tsconfig.lib.json
+!packages/*/src
+
+# The member app, for its web export.
+!apps/member/package.json
+!apps/member/app.json
+!apps/member/app.config.ts
+!apps/member/tsconfig.json
+!apps/member/src
+
+# The public site, for its static export.
+!apps/site/package.json
+!apps/site/next.config.ts
+!apps/site/tsconfig.json
+!apps/site/src
+
+# The web server's configuration and the steps that run while the web image
+# is built.
+!deploy/Caddyfile
+!deploy/tools
+
+# Left out even inside a directory named above. These lines come last, so they
+# win over every line before them.
+**/.env
+**/.env.*
+**/node_modules
+**/__tests__
+**/test-support
+**/*.test.*
+**/*.spec.*

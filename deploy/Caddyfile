@@ -1,0 +1,236 @@
+# The web server in front of everything (design decisions 2, 3 and 4).
+#
+# It answers three names, all made from one setting, DOMAIN:
+#
+#   app.DOMAIN   the member web app, and the API under /v1
+#   DOMAIN       the public site
+#   www.DOMAIN   a redirect to DOMAIN
+#
+# With a real domain Caddy obtains and renews certificates by itself. With a
+# name that ends in ".localhost" (CI, and a developer's machine) it signs
+# them with an authority of its own, so this same file runs in both places.
+#
+# Settings, read from the environment when Caddy starts:
+#
+#   DOMAIN          required. The web image sets it when it is built, to the
+#                   domain the member app was built for.
+#   HSTS_MAX_AGE    seconds a browser is told to use HTTPS only. Default one
+#                   day; raised once the first deployment is confirmed.
+#   API_UPSTREAM    where the API listens. Default api:3001, the API's
+#                   container on the containers' private network.
+#
+# This file is formatted with `caddy fmt`. scripts/caddyfile.test.mjs holds it
+# to the rules below that can be read from the text alone; the rest is proved
+# against the running image by deploy/test.
+{
+	# Nothing reconfigures a running server: a deploy replaces the container.
+	# So there is no administration endpoint, and no copy of the configuration
+	# is written to disk.
+	admin off
+	persist_config off
+
+	# HTTP/1.1 and HTTP/2 only. HTTP/3 needs UDP, which the firewall does not
+	# admit (design decision 3).
+	servers {
+		protocols h1 h2
+	}
+
+	# Inside a container there is no trust store worth installing the local
+	# authority into. This only matters for ".localhost" names.
+	skip_install_trust
+
+	# WHAT THIS SERVER WRITES DOWN (design decision 8).
+	#
+	# There is no access log: no site below has a `log` directive, and none may
+	# be added. That alone is not enough. When a request fails, Caddy writes
+	# the whole request to its error log (logger "http.log.error"): the
+	# caller's network address, the address they asked for and every header,
+	# the user agent included. A handler that gives up half way through an
+	# answer does the same under its own name ("http.handlers"), and the
+	# standard library's server reports a failed connection with the caller's
+	# address ("http.stdlib"). So the one log names what it accepts, and
+	# everything that speaks about a single request or connection is left out:
+	# what remains is start-up, shutdown and certificates.
+	#
+	# Never add `log_credentials`, and never lower the level to DEBUG: both
+	# put more of a request into the log, not less.
+	log default {
+		output stderr
+		format json
+		level INFO
+		exclude http.log http.handlers http.stdlib tls.handshake
+	}
+}
+
+# --- Response headers (design decision 4) ------------------------------------
+#
+# Each `header` below sets its field as soon as the request arrives, not when
+# the answer is written, so the fields are also on an answer Caddy makes up
+# itself, such as the 502 while the API is down. Do not add a line that
+# removes a field (`-Name`) or uses `defer` or `>` to these blocks: that
+# would delay the whole block, and Caddy's own errors would lose the headers.
+
+# On every answer from every name: use HTTPS only, do not guess content
+# types, and do not index. The pilot runs under a holding name and stays out
+# of search engines; a header reaches files and errors that a tag in a page
+# cannot. No robots.txt forbids crawling, or this would never be read.
+(headers_everywhere) {
+	header {
+		Strict-Transport-Security "max-age={$HSTS_MAX_AGE:86400}"
+		X-Content-Type-Options "nosniff"
+		X-Robots-Tag "noindex, nofollow"
+	}
+}
+
+# On the member app's pages and files. The content security policy is not
+# written here: it holds the hash of the export's one inline script, which is
+# computed from the export when the web image is built.
+(headers_member_app) {
+	header {
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+	}
+	import member-content-security-policy.caddy
+}
+
+# On the public site. Its pages carry inline scripts that differ from page to
+# page, so it gets no script policy.
+(headers_public_site) {
+	header Content-Security-Policy "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+}
+
+# --- A static export -----------------------------------------------------------
+#
+#   import static_export <directory> <files named by their content> <not-found page>
+#
+# - "/invitation" is answered from invitation.html, and "/" from index.html.
+# - An address that names nothing gets the export's own not-found page, with
+#   status 404.
+# - A file whose name changes with its content may be kept by the browser for
+#   a year. Only a file that exists is sent that way: a missing one is a plain
+#   404, so that a tab left open across a deploy is not told to remember that
+#   its script is gone.
+# - Everything else is checked with the server each time (`no-cache`), so a
+#   deploy, or a return to the previous version, shows on the next load.
+# - Text is compressed.
+(static_export) {
+	root * {args[0]}
+	encode zstd gzip
+
+	@named_by_content {
+		path {args[1]}
+		not path */.*
+		file
+	}
+	handle @named_by_content {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		header Cache-Control "no-cache"
+
+		@first_page path /
+		rewrite @first_page /index.html
+
+		@page {
+			not path */
+			file {path}.html
+		}
+		rewrite @page {path}.html
+
+		# A directory is not a page, and a file whose name starts with a dot
+		# is not for visitors.
+		@file {
+			not path */ */.*
+			file
+		}
+		handle @file {
+			file_server
+		}
+		handle {
+			rewrite * {args[2]}
+			file_server {
+				status 404
+			}
+		}
+	}
+}
+
+# --- The member app and the API, on one origin ---------------------------------
+app.{$DOMAIN} {
+	import headers_everywhere
+
+	# The API. Anything under /v1 goes to it, whether or not it is a route, so
+	# an unknown address there gets the API's own JSON error and never a page.
+	@api path /v1 /v1/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:api:3001} {
+			# THE CALLER'S NETWORK ADDRESS (design decision 3). The API counts
+			# its limits by this header and by nothing else
+			# (TRUSTED_PROXY_HEADER=X-Caller-Address).
+			#
+			# It is set from the connection itself, without the port, and
+			# replaces whatever the caller sent under that name. {remote_host}
+			# is the far end of the TCP connection. Do not use {client_ip}, and
+			# do not add `trusted_proxies`: both would let a caller's own
+			# X-Forwarded-For decide the value. With the port included, every
+			# new connection would be a caller of its own and the limits would
+			# stop nobody.
+			header_up X-Caller-Address {remote_host}
+
+			# The other names an address travels under are not passed on, so
+			# the API never holds a caller's address it did not ask for.
+			header_up -X-Forwarded-For
+			header_up -X-Real-IP
+			header_up -Forwarded
+
+			# The three fields `headers_everywhere` sets are this server's to
+			# set. Should the API ever send one too, the browser must not get
+			# it twice. Nothing else the API sends is touched: its
+			# `Cache-Control: no-store` arrives as it is.
+			header_down -Strict-Transport-Security
+			header_down -X-Content-Type-Options
+			header_down -X-Robots-Tag
+
+			# WHILE THE API RESTARTS (design decision 2). A request that finds
+			# nothing listening is held and tried again every quarter of a
+			# second for up to eight seconds, which is under the ten seconds
+			# the app waits. After that the answer is 502. Only a request that
+			# was never handed over is tried again, so nothing is sent twice.
+			lb_try_duration 8s
+			lb_try_interval 250ms
+
+			transport http {
+				# A new connection for every request. A connection kept open
+				# would be the one thing left pointing at an API that has just
+				# stopped, and a request written to it would fail instead of
+				# waiting. One private network hop makes the cost nothing.
+				keepalive off
+				dial_timeout 2s
+			}
+		}
+	}
+
+	# Everything else: the member web app's static export.
+	handle {
+		import headers_member_app
+		import static_export /srv/member /_expo/static/* /+not-found.html
+	}
+}
+
+# --- The public site -------------------------------------------------------------
+{$DOMAIN} {
+	import headers_everywhere
+	import headers_public_site
+	import static_export /srv/site /_next/static/* /404.html
+}
+
+# --- www ---------------------------------------------------------------------------
+www.{$DOMAIN} {
+	import headers_everywhere
+	redir https://{$DOMAIN}{uri} permanent
+}

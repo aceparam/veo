@@ -14,7 +14,9 @@
     "typecheck": "pnpm --recursive --if-present run typecheck",
     "test": "pnpm run test:tools && pnpm --recursive --if-present run test",
     "test:tools": "node --test \"scripts/*.test.mjs\"",
+    "test:images": "node --test deploy/test/images.test.mjs",
     "check:licences": "node scripts/licence-check.mjs",
+    "check:migrations": "node scripts/migration-check.mjs",
     "check:secrets": "node scripts/secret-scan.mjs",
     "secrets:install-tool": "node scripts/install-gitleaks.mjs"
   },
