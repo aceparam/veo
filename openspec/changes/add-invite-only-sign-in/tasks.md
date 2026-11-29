@@ -55,7 +55,7 @@
 - [x] 7.1 Web: add a phone-sized project (360 by 740, touch) to the member web browser tests and run every existing and new screen in it; verify there is no sideways scrolling and every control is usable
 - [x] 7.2 Web: add browser tests for the full sign-up, sign-in, sign-out and delete-account journeys with the API stubbed, in both sizes, with axe; verify no violations and that keyboard-only use works
 - [x] 7.3 Web: verify by browser test that the code field asks for a numeric keypad and stays visible with the continue control when focused at phone size
-- [ ] 7.5 Web: add a CI job that runs the member web browser tests in WebKit at iPhone size, since iPhone browsers all use that engine; verify the job is green on the branch. It cannot be run on the development machine, which has only Chromium
+- [x] 7.5 Web: add a CI job that runs the member web browser tests in WebKit at iPhone size, since iPhone browsers all use that engine; verify the job is green on the branch. It cannot be run on the development machine, which has only Chromium
 - [x] 7.4 Update `apps/member/README.md` for the new screens, settings and test commands, and verify the documented commands run as written
 
 ## 8. Integration checks
@@ -63,7 +63,7 @@
 - [x] 8.1 Serve the integration stack's page and API on the same host name, pass the new settings to the API it starts, and migrate its database; verify the existing integration tests still pass
 - [x] 8.2 Extend the real-API integration test: create an invitation with the command, sign up through the member web app at phone size reading the code from the API's output, reload and remain signed in, sign out, sign in again, and delete the account, using a random address per run; verify it passes against a real Postgres
 - [x] 8.3 Verify in the same test, against the real API, that page scripts cannot read the session and that a request from another origin carrying the cookie is refused
-- [ ] 8.4 Run the full check set (`pnpm lint`, `pnpm typecheck`, `pnpm test`, member browser and integration tests, contract check, licence check, secret scan, `openspec validate --all --strict`) and verify everything passes, then confirm a green CI run on the branch
+- [x] 8.4 Run the full check set (`pnpm lint`, `pnpm typecheck`, `pnpm test`, member browser and integration tests, contract check, licence check, secret scan, `openspec validate --all --strict`) and verify everything passes, then confirm a green CI run on the branch
 - [x] 8.5 Have the security-engineer persona review the finished code and the privacy-specialist persona check the stored data against the specs, record what they raise in the Review section of `design.md`, and resolve or record every blocker
 
 ## 9. Checks that need a person

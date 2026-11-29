@@ -671,6 +671,15 @@ while building them:
   Nothing is cut off. Shortening it is a question for the privacy notice
   change, which will hold the full text the short notice points to.
 
+CI run 26, on the commit with these fixes, passed all six jobs on
+2026-11-29: lint, types, licences and secrets; tests and the contract check;
+the member web browser tests and the real-API integration test in Chromium;
+the member web browser tests in WebKit at iPhone size; the site's
+performance budget; and the Android debug build. The first WebKit run, two
+pushes earlier, had failed 6 of 247 tests; this is the first green one.
+WebKit in CI is Safari's engine, not Safari on an iPhone, which task 9.1
+checks by hand.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on the founder. Decided on 2026-11-29: the plan is
