@@ -29,6 +29,14 @@ that code. The change's `design.md` records the decisions and, under
   the monetization model are still undecided. The privacy, legal and
   compliance personas depend on those answers, so ask the user rather than
   guessing when a question turns on them.
+- Decided by the user, for the later change that builds verification of
+  former employment: the team checks a document first and deletes it once the
+  decision is made; confirmation by a cohort's admin and vouching by verified
+  members come later. A badge says how the person was checked, never a bare
+  "Verified".
+- The member web app is known to be heavier than the web performance budget.
+  The user chose to keep one codebase for Android, iOS and web for now; the
+  measurement and the reasons are in the change's `design.md`.
 - "Veo" is a codename with a known trademark conflict. Its display name is
   written once, in the `product.name` entry of `packages/i18n`; never write it
   anywhere else in code. Internal packages use the neutral scope `@app/*`.

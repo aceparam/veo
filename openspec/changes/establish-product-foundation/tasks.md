@@ -54,7 +54,7 @@
 ## 6. Member web measurement
 
 - [x] 6.1 Measure the member web export under the mobile test profile (compressed first-load script, largest content time, blocking time) and record the numbers, the method and the date in the Review section of `design.md`
-- [ ] 6.2 Report the result against the budget to the user; if it is over budget, present both the single-codebase and separate-member-site positions and record the user's decision in `design.md`
+- [x] 6.2 Report the result against the budget to the user; if it is over budget, present both the single-codebase and separate-member-site positions and record the user's decision in `design.md`
 
 ## 7. Continuous integration and repository documentation
 

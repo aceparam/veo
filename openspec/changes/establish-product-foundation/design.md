@@ -317,9 +317,14 @@ ones that bear on this change.
 Unresolved, visible until settled:
 
 - **Member web weight.** Measured on 2026-11-29 (task 6.1). Three of the four
-  measurements are over budget. The user decides between the single codebase
-  and a separate Next.js member site (decision 10, task 6.2); that decision
-  has not been made yet.
+  measurements are over budget. Decided by the user on 2026-11-29 (task 6.2):
+  keep the single codebase and accept a slower member web app for now. The
+  reasons: only three shell screens exist, members are expected mainly on the
+  Android app, and moving the web experience to a separate site later costs
+  about the same as doing it now. What is given up: someone who opens the
+  member web app from a shared link on mobile data waits longer than the
+  budget allows. Revisit when the low-cost phone check (task 9.3) is done, or
+  if the web turns out to be where members arrive.
 
   | Measurement | Median of five runs | Range of the runs | Budget | Result |
   |---|---|---|---|---|
