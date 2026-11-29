@@ -1,0 +1,317 @@
+# Design
+
+## Context
+
+See `proposal.md` for why. The constraints that shape the approach:
+
+- The founder runs this alone with an agent's help, is not an operations
+  person, has no registered company, and has about USD 50 a month for
+  everything.
+- A handful of invited people will use the web app on phones. Load is
+  nothing; correctness of sign-in, privacy and being able to recover are
+  everything.
+- The session cookie is `__Host-`, `Secure`, `SameSite=Strict`. The sign-in
+  design prefers one origin for the member web app and the API.
+- The sign-in change's design lists what this change must satisfy under
+  "Requirements on the deployment change", and its security review added to
+  that list. Every item there is covered by a decision or a task here.
+- The product name is a codename with a trademark conflict, so the final
+  domain is unknown.
+- Facts about vendors below were checked on 2026-11-29 by the cto persona
+  from the vendors' own pages. Prices exclude 18 percent GST.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A person signs up and signs in on a phone at a real address, with the code
+  in their inbox.
+- Everything that protects sign-in is ours to configure and is tested in CI:
+  the proxy header, the security headers, the single origin.
+- The whole arrangement lives in the repository, so an agent can maintain it
+  and it can be moved to another host in a day.
+- The founder's own steps fit in about four hours over two sittings.
+
+**Non-Goals:**
+
+- Surviving the loss of the server without downtime. One server, restored by
+  hand, is accepted for the pilot.
+- Zero-downtime deploys. A few seconds of "cannot connect", which the app
+  already handles with a retry, is accepted.
+- Anything for Android or iOS.
+
+## Decisions
+
+### 1. One small server and a managed database, at DigitalOcean in Bangalore
+
+A 1 GB virtual server (USD 6 a month) runs the web server and the API in
+containers. A managed Postgres 16 database (USD 15 a month, daily backups
+with seven days of point-in-time recovery) sits beside it in the same region
+and accepts connections only from the server over the private network.
+
+Why a server and not a platform that hides it: the security review requires
+a network-address header "the host sets and clients cannot", security
+headers on the member app's address, and knowledge of what request logs
+hold. On our own web server each is one line we write and test. On the
+platforms compared, the header's trustworthiness is undocumented and static
+hosting cannot set response headers. Encrypted connections also end on our
+machine in India, so no third party sees request content.
+
+Why Bangalore and not Mumbai: of the simple hosts, only this one has an
+India region for both the server and managed Postgres, and it is Bangalore.
+
+Alternatives considered:
+
+- **The same design on AWS Lightsail in Mumbai** (USD 22): the fallback if
+  DigitalOcean refuses the founder's card. Its small database plan is listed
+  without encryption at rest.
+- **DigitalOcean App Platform** (USD 25): no server to look after, but the
+  header question above is unproven and a web server is needed anyway for
+  the headers.
+- **Fly.io, Railway, Render, Neon**: no India region today; data would sit
+  in Singapore.
+- **Supabase in Mumbai for Postgres**, which the foundation design named as
+  the intended provider: its free plan has no backups and pauses after a
+  week of inactivity; the paid plan is USD 25 against USD 15 here, and
+  sign-in was built in-house, so its other features are unused. This
+  reverses the foundation's intention and is recorded as such.
+
+The debt: a hand-provisioned single server. Pay it back before opening
+beyond invited people.
+
+### 2. One origin, served by Caddy
+
+Caddy on the server answers three names:
+
+- `app.<domain>`: requests under `/v1/` go to the API container, which
+  listens only inside the server. Everything else is the member web app's
+  static export, with the app's own page for unknown addresses.
+- `<domain>` and `www.<domain>`: the public site's static export.
+
+Caddy obtains and renews certificates itself and redirects plain HTTP. The
+API container publishes no port to the outside; the server's firewall admits
+only 80 and 443 (and 22 from nowhere, see decision 7).
+
+The member web build sets its API address to `https://app.<domain>`. The
+API's allowed origins and `MEMBER_APP_ORIGIN` are that same origin. Cross-
+origin rules stay in the code, unused by the deployed app, and still protect
+against other sites.
+
+The public site moves from being only a GitHub Pages preview to also being
+served here, because sign-up will link to the terms and privacy notice on
+it, and Pages cannot send a no-index header. The Pages preview stays as it
+is.
+
+### 3. The caller's network address
+
+Caddy sets one header on every request it passes to the API, from the
+connection's own address, replacing anything the caller sent under that
+name. `TRUSTED_PROXY_HEADER` names it. There is exactly one proxy, so "the
+last entry" is the caller. A CI test sends a forged header through the real
+Caddy configuration and asserts the limits count the real address.
+
+### 4. Security headers, set in Caddy
+
+- Member app address: a content security policy with `frame-ancestors
+  'none'`, `default-src 'self'` and a script policy the export can meet;
+  `Strict-Transport-Security` without preload; `X-Content-Type-Options:
+  nosniff`; `Referrer-Policy: no-referrer`; `X-Robots-Tag: noindex,
+  nofollow`.
+- `/v1` responses: `nosniff` and `Strict-Transport-Security`.
+- Public site: `nosniff`, `Strict-Transport-Security`, `X-Robots-Tag`.
+
+Which script policy the Expo export can meet is not known until the browser
+tests run with the header on. If the strict policy blocks the app, the
+fallback is to enforce `frame-ancestors` and run the script policy as
+report-only for the pilot; the Review section records which was shipped.
+Preload is left off because the domain is a holding name.
+
+### 5. The real email sender: Resend, called over HTTPS with no SDK
+
+A second sender behind the existing interface, chosen with
+`EMAIL_SENDER=resend`. It makes one HTTPS request per email with the
+recipient as a single structured value, plain text only, and a 20-second
+limit already enforced by the caller. Settings: the sending credential, the
+"from" address and nothing else. No vendor library is added.
+
+Why Resend: it is the only service compared with no reviewer between the
+founder and the date. Its free plan covers 100 emails a day; tracking is off
+by default and set per domain; a credential can be limited to sending from
+one domain; its terms bar its own use of content.
+
+The trade-off, which is the founder's decision: addresses and message text
+are processed in the United States. The alternative, ZeptoMail registered in
+India, keeps them in India but needs a manual account review that users
+report taking three to six days or more. Because the sender is a plain HTTPS
+call behind an interface, changing vendor later is about an hour of work
+plus a new privacy notice version.
+
+Amazon SES in Mumbai was rejected for this founder: new accounts are held in
+a sandbox until a review that can refuse without reasons.
+
+### 6. Guards keyed on the sender
+
+`listensOnlyLocally` stops deciding safety on its own. With any sender other
+than `development`, the service refuses the example signing key and requires
+`TRUSTED_PROXY_HEADER`, whatever `HOST` is, because behind Caddy the API
+listens on a loopback or container address while the internet reaches it.
+The development sender keeps its existing rule: local addresses only.
+
+### 7. Deploying
+
+- CI builds one container image for the API and the two static exports, and
+  publishes the image to GitHub's container registry and the exports as a
+  versioned bundle.
+- A deploy workflow, run by hand and held by a GitHub `production`
+  environment whose only approver is the founder, tells the server which
+  version to run. The server pulls the image and the bundle, runs database
+  migrations, starts the new API container, waits for it to report ready,
+  and switches. If it does not report ready, the old container keeps
+  running and the workflow fails.
+- Going back is running the same workflow with the previous version.
+  Migrations stay additive, so the previous version runs against the newer
+  schema.
+- The API already drains in-flight requests and emails on `SIGTERM`.
+  Sessions live in the database, so a deploy signs nobody out.
+
+How the workflow reaches the server is a question for the security persona:
+an SSH key held as a GitHub environment secret, restricted on the server to
+one deploy command, or the server polling for the version to run, with no
+inbound SSH at all. The second is stricter and slower to act. Either way
+port 22 is closed to the internet, and the founder uses the host's web
+console for the rare manual step.
+
+### 8. Purge, operator commands and logs
+
+- A systemd timer on the server runs `data:purge` in a one-off API container
+  every day. A failure is logged and shows in the timer's state, which the
+  uptime check reads through a small status file the timer writes.
+- Operator commands run through one wrapper script on the server that starts
+  a one-off API container with shell history off, reads an email address
+  from a prompt and not from the command line, and prints an invitation link
+  to the terminal only.
+- Caddy's access log is off. The API's JSON log lines, which already hold no
+  address, network address, code or secret, go to the container log with
+  rotation that keeps 30 days.
+
+### 9. Monitoring
+
+A scheduled GitHub Actions workflow asks `https://app.<domain>/v1/health/ready`
+every 15 minutes, checks the certificate's expiry and the purge status, and
+fails when anything is wrong. GitHub emails the founder on a failed scheduled
+run. No new vendor. Email delivery is checked by looking at the delivery
+service's dashboard when someone reports no code; the API logs send failures.
+
+### 10. Domain
+
+A neutral `.com` holding domain that does not contain the codename, at
+Cloudflare Registrar with Cloudflare DNS in DNS-only mode (about USD 10.50 a
+year). Not `.in`: it allows no privacy for the registrant's home address.
+
+What changes when the real name is chosen: members sign in again (the cookie
+is bound to the host), builds are redeployed with the new address,
+outstanding invitation links need a redirect from the old host, and the old
+domain is kept for a year with a reject policy so that nobody can imitate
+sign-in from it. A mobile build must not be distributed before the final
+domain exists, because the API address is compiled into it.
+
+### 11. Where each piece lives
+
+- Server (`apps/api`): the Resend sender, the stricter configuration checks,
+  the container image definition.
+- Shared code: none changes. The contract and the client are untouched, so
+  nothing here can affect a mobile build already released; none is.
+- Web clients: build settings only.
+- New `deploy/` directory at the repository root: Caddy configuration,
+  container definitions, the purge timer, the operator wrapper, the server
+  start-up script and the runbook.
+
+### 12. Cost
+
+| Item | USD a month |
+|---|---|
+| Server, 1 GB | 6.00 |
+| Managed Postgres | 15.00 |
+| GST, 18 percent | 3.78 |
+| Domain | 0.90 |
+| Email, monitoring, registry | 0 |
+| **Total** | **about 26 to 27** |
+
+A staging copy would add about USD 25 and reach the limit, which is why
+there is none.
+
+## Risks / Trade-offs
+
+- [The host declines the card or holds a new account] → The same files on
+  AWS Lightsail in Mumbai, which bills in rupees.
+- [Gmail puts codes from a new domain in spam] → Buy the domain first, so it
+  ages; plain text only; ask the invitees, whom the founder knows, to mark
+  the first email "not spam"; if it persists, a second delivery service.
+- [The content security policy breaks the app in Safari] → Script policy as
+  report-only; framing protection stays enforced.
+- [A single server fails] → The app shows cannot-connect; the runbook
+  rebuilds the server from the start-up script and the database is
+  unaffected. Accepted for the pilot.
+- [Email addresses processed in the United States] → Founder's decision,
+  declared in the privacy notice; switchable in about an hour.
+- [The founder must do provisioning steps by hand] → A written checklist
+  with exact values, done in two sittings.
+- [The terms and privacy notice are late] → Sign-up stays unavailable by
+  design. This change can still be deployed and checked by the founder
+  signing in with a draft-version configuration that is replaced before
+  anyone is invited.
+- [Secrets pasted into a conversation with an agent] → The checklist has the
+  founder generate and enter each secret directly in GitHub and the
+  vendors' dashboards.
+
+## Migration Plan
+
+First deploy: provision from the checklist, deploy, run migrations on the
+empty database, founder signs up with an invitation. Rollback of a version
+is redeploying the previous one. Rollback of the whole change is destroying
+the server and database; nothing else depends on them.
+
+## Open Questions
+
+For a qualified lawyer, none of which blocks building:
+
+- May an individual without a company enter the vendors' data processing
+  terms, and what is their personal liability?
+- Is processing email addresses in the United States acceptable for Indian
+  members under the data protection law as it comes into force?
+- Do CERT-In's 2022 directions on keeping logs for 180 days apply, and do
+  they conflict with keeping API logs for 30 days and no access log?
+
+## Review
+
+The cto persona advised on this plan on 2026-11-29, before it was written;
+its comparison of hosts, email services and domains is the basis of
+decisions 1, 5, 10 and 12. The plan as written has not yet been reviewed by
+the architect, security-engineer or privacy-specialist personas.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| cto | Bangalore, not Mumbai: the only simple host with an India region for both server and database is there. | Adopted as decision 1. **Founder to confirm.** |
+| cto | A server, not a platform, despite the wish for dashboard-only operation, because the proxy header, logs and security headers are then ours to set and test. | Adopted as decision 1. **Founder to confirm.** |
+| cto | DigitalOcean Postgres instead of Supabase, reversing the foundation design's intention. | Adopted as decision 1. |
+| cto | Resend is the only email service with no reviewer between the founder and the date; it processes in the United States. ZeptoMail keeps data in India but is slow to start. | Resend written in as decision 5. **Founder to decide.** |
+| cto | A neutral `.com` holding domain; not `.in`. | Adopted as decision 10. **Founder to choose the name.** |
+| cto | Move the public site to the server so it can send a no-index header and host the legal documents. | Adopted in decision 2. |
+| cto | Add a CI run of the production arrangement on one origin; the integration test today uses two ports. | Adopted as a task. |
+| cto | Defer staging, infrastructure as code, a content delivery network, error tracking, log aggregation and a database standby. | Adopted under the proposal's out-of-scope list. |
+| cto | 10 December is feasible with no slack: two to three days of agent work, about four founder hours, six to nine days elapsed. The terms and privacy notice gate the date from outside this change. | Noted. |
+
+Unresolved, visible until settled. These are the founder's decisions:
+
+1. Bangalore instead of Mumbai.
+2. A server the founder owns (recommended) or a platform without one.
+3. Email processed in the United States with Resend (recommended, fastest),
+   or in India with ZeptoMail (start its account review at once).
+4. The holding domain's name.
+5. The contact address shown to members: a dedicated mailbox not tied to the
+   domain (recommended, survives the rename) or a mailbox at the domain.
+6. Thirty days for API logs.
+7. Whether the codename appears in emails and on screens seen by invitees.
+   Today it does, through the catalogue's `product.name` entry.
+8. How the deploy reaches the server (decision 7), after the security
+   persona has given its view.
