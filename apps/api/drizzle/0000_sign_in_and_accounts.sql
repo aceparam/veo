@@ -18,7 +18,6 @@ CREATE TABLE "agreement" (
 --> statement-breakpoint
 CREATE TABLE "closed_account" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"former_member_id" uuid NOT NULL,
 	"email" text NOT NULL,
 	"joined_at" timestamp with time zone NOT NULL,
 	"deleted_at" timestamp with time zone NOT NULL,
@@ -99,4 +98,5 @@ ALTER TABLE "session" ADD CONSTRAINT "session_member_id_member_id_fk" FOREIGN KE
 ALTER TABLE "sign_in_code" ADD CONSTRAINT "sign_in_code_invitation_id_invitation_id_fk" FOREIGN KEY ("invitation_id") REFERENCES "public"."invitation"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "account_event_at" ON "account_event" USING btree ("at");--> statement-breakpoint
 CREATE INDEX "closed_account_purge_after" ON "closed_account" USING btree ("purge_after");--> statement-breakpoint
+CREATE INDEX "rate_limit_window_start" ON "rate_limit" USING btree ("window_start");--> statement-breakpoint
 CREATE INDEX "session_member" ON "session" USING btree ("member_id");

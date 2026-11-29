@@ -2,7 +2,7 @@ import type { SessionResponse } from '@app/contract';
 import { readClientIdentification, verifySignInCodeRequestSchema } from '@app/contract';
 
 import { recordAccountEvent } from '../account-events/index.ts';
-import { createMember, findMemberByEmail, readAccount } from '../accounts/index.ts';
+import { createMember, lockMemberByEmail, readAccount } from '../accounts/index.ts';
 import type { Clock } from '../clock/index.ts';
 import type { Db } from '../database/index.ts';
 import { parseInput, readJsonBody, sendError, sendTooManyRequests } from '../errors/index.ts';
@@ -54,7 +54,11 @@ const refusalMessage: Record<Refusal, string> = {
  *   expired, not replaced, and tried fewer than five times. Each try is
  *   counted first, atomically, before anything is compared;
  * - to sign in, the address must still belong to an active member, so a code
- *   sent before a suspension does not work after it;
+ *   sent before a suspension does not work after it. The member's row is
+ *   locked first and stays locked until the session exists, and the operator
+ *   commands and account deletion take the same lock. A sign-in therefore
+ *   never overlaps a suspension, an ending of sessions or a deletion: its
+ *   session is either there for the command to end, or is never started;
  * - to sign up, the invitation must still be usable. Using up the code,
  *   creating the member, claiming the invitation, storing the agreements and
  *   starting the session are one transaction: an address that was not
@@ -103,11 +107,10 @@ export function createVerifySignInCodeHandler(options: VerifyCodeOptions) {
     let signedIn: { readonly secret: string; readonly account: SessionResponse['account'] };
     try {
       signedIn = await db.transaction(async (tx) => {
-        // Gone already when another request used it at the same moment.
-        if (!(await consumeCode(tx, matched))) throw new Refused('code_not_accepted');
-
         let memberId: string;
         if (matched.signUp) {
+          // Gone already when another request used it at the same moment.
+          if (!(await consumeCode(tx, matched))) throw new Refused('code_not_accepted');
           const created = await createMember(tx, {
             email,
             agreements: matched.signUp.agreements,
@@ -121,8 +124,13 @@ export function createVerifySignInCodeHandler(options: VerifyCodeOptions) {
           memberId = created.id;
           await recordAccountEvent(tx, { memberId, kind: 'account_created', at: now });
         } else {
-          const member = await findMemberByEmail(tx, email);
+          // The member's row first, locked, before the code and the session:
+          // see `lockMemberByEmail`. A suspension that got there first has
+          // finished by the time this returns, and shows in the status.
+          const member = await lockMemberByEmail(tx, email);
           if (!member || member.status !== 'active') throw new Refused('code_not_accepted');
+          // Gone already when another request used it at the same moment.
+          if (!(await consumeCode(tx, matched))) throw new Refused('code_not_accepted');
           memberId = member.id;
         }
 

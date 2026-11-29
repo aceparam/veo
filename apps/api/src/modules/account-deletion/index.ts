@@ -1,7 +1,7 @@
 import { deleteAccountRequestSchema, routes } from '@app/contract';
 
 import { deleteAccountEventsOf, recordAccountEvent } from '../account-events/index.ts';
-import { closeAccount } from '../accounts/index.ts';
+import { closeAccount, lockMemberById } from '../accounts/index.ts';
 import type { BackgroundTasks } from '../background/index.ts';
 import type { Clock } from '../clock/index.ts';
 import type { Db } from '../database/index.ts';
@@ -125,6 +125,10 @@ export function createDeleteAccountHandler(options: DeleteAccountOptions): Signe
     if (!matched) return refuse();
 
     const deleted = await db.transaction(async (tx) => {
+      // The member's row first, as everywhere: signing in and the operator
+      // commands take the same lock, in the same order, so none of them can
+      // be left waiting on this deletion while it waits on them.
+      if (!(await lockMemberById(tx, memberId))) return false;
       // Gone already when another request used it at the same moment.
       if (!(await consumeCode(tx, matched))) return false;
       if (!(await closeAccount(tx, memberId, now))) return false;

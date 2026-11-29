@@ -30,7 +30,6 @@ export const accountEvent = pgTable(
   },
   (table) => [
     index('account_event_at').on(table.at),
-    index('account_event_member').on(table.memberId),
     check(
       'account_event_kind_known',
       sql`${table.kind} in ('account_created', 'signed_in', 'suspended', 'restored', 'sessions_ended', 'account_deleted')`,

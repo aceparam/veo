@@ -328,8 +328,8 @@ address or the network address.
 | `sign_in_code`   | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours.             |
 | `invitation`     | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
 | `rate_limit`     | Keyed hash, start of the hour, count.                                                            | Within 24 hours.                                              |
-| `account_event`  | Account identifier, kind of event, time.                                                         | After 90 days.                                                |
-| `closed_account` | After deletion: address, dates of joining and deletion, the three agreements.                    | 180 days after the account was deleted.                       |
+| `account_event`  | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
+| `closed_account` | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
 
 There is no scheduler. Every request for a code first deletes whatever is
 past its time, one statement per table, and `data:purge` does the same on
@@ -338,6 +338,12 @@ people sign in.
 
 `closed_account` is written when an account is deleted and deleted 180 days
 later, by the `accounts` module. No route and no other module reads it.
+
+Deleting an account also deletes the events recorded for it until then, in
+the same transaction, and then records the deletion. So after a deletion two
+things are left: the closed-account record, which does not hold the account's
+identifier, and one `account_deleted` event, which holds the identifier and
+not the address. Nothing links the two but the time.
 
 Codes, invitation codes, session secrets and email addresses are never
 logged and never appear in an error answer. The one place an address and a

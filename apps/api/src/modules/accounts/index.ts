@@ -39,6 +39,38 @@ export async function findMemberById(db: Executor, id: string): Promise<Member |
   return found ?? null;
 }
 
+/**
+ * The member with this address, with the member's row locked until the
+ * transaction ends. Call it inside a transaction, before anything else the
+ * transaction does to the member, their sessions or their codes.
+ *
+ * Everything that decides or changes whether a member may be signed in takes
+ * this lock first: signing in, suspending, restoring, ending sessions and
+ * deleting the account. So they happen one after another for one member,
+ * never at the same moment. A sign-in either finishes before a suspension
+ * begins, and its session is ended with the others, or begins after the
+ * suspension is done, and is refused. The row that comes back is the row as
+ * it is once the lock is held, after whatever the holder before did to it.
+ *
+ * Taking the member's row first, everywhere, is also what keeps two of these
+ * from waiting on each other for ever.
+ */
+export async function lockMemberByEmail(db: Executor, email: string): Promise<Member | null> {
+  const [found] = await db
+    .select()
+    .from(member)
+    .where(eq(member.email, email))
+    .limit(1)
+    .for('update');
+  return found ?? null;
+}
+
+/** The same lock, for a member known by identifier. `null` when the member is gone. */
+export async function lockMemberById(db: Executor, id: string): Promise<Member | null> {
+  const [found] = await db.select().from(member).where(eq(member.id, id)).limit(1).for('update');
+  return found ?? null;
+}
+
 export interface NewMember {
   /** The normalised address, proved by the code sent to it. */
   readonly email: string;

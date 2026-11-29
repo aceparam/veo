@@ -1,5 +1,5 @@
 {
-  "id": "ad85f27e-db04-47b6-bfe0-36e9b071fa53",
+  "id": "a7c99127-3147-4dd1-b2d3-1511594870ff",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -145,12 +145,6 @@
           "primaryKey": true,
           "notNull": true,
           "default": "gen_random_uuid()"
-        },
-        "former_member_id": {
-          "name": "former_member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
         },
         "email": {
           "name": "email",
@@ -405,7 +399,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "rate_limit_window_start": {
+          "name": "rate_limit_window_start",
+          "columns": [
+            {
+              "expression": "window_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

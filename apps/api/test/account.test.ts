@@ -28,6 +28,7 @@ import {
   signUpRequest,
   verify,
 } from './support/flows.ts';
+import { runCommand } from './support/operator.ts';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -70,7 +71,6 @@ function wrongCode(right: string, offset = 1): string {
 
 interface ClosedAccount {
   id: string;
-  former_member_id: string;
   email: string;
   joined_at: string;
   deleted_at: string;
@@ -330,6 +330,13 @@ describe('DELETE /v1/account with the fresh code', () => {
     // A code to sign in is waiting too.
     await requestCode(testApp, { email });
     const bystander = await signUp(testApp);
+    // Until the deletion, the account has a history: created, and signed in to twice.
+    expect(
+      (await rows<{ member_id: string; kind: string }>('account_event'))
+        .filter((event) => event.member_id === formerId)
+        .map((event) => event.kind)
+        .sort(),
+    ).toEqual(['account_created', 'signed_in', 'signed_in']);
 
     testApp.clock.advance(5 * DAY);
     const code = await deletionCode(testApp, onLaptop);
@@ -376,15 +383,15 @@ describe('DELETE /v1/account with the fresh code', () => {
       'email',
       'email_use_accepted_at',
       'email_use_version',
-      'former_member_id',
       'id',
       'joined_at',
       'purge_after',
       'terms_accepted_at',
       'terms_version',
     ]);
+    // It does not hold the identifier the account had.
+    expect(JSON.stringify(closed)).not.toContain(formerId);
     expect(closed[0]).toMatchObject({
-      former_member_id: formerId,
       email,
       age_18_or_over_version: CURRENT_AGREEMENTS.age18OrOver,
       email_use_version: CURRENT_AGREEMENTS.emailUse,
@@ -415,11 +422,19 @@ describe('DELETE /v1/account with the fresh code', () => {
       code: 'invitation_not_valid',
     });
 
-    // The deletion is recorded, and outlives the member.
+    // The deletion is recorded, and outlives the member. It is the only
+    // event left for the account: being created and each sign-in are gone.
     const events = await rows<{ member_id: string; kind: string; at: string }>('account_event');
-    const deletion = events.filter((event) => event.kind === 'account_deleted');
-    expect(deletion).toEqual([expect.objectContaining({ member_id: formerId })]);
+    const deletion = events.filter((event) => event.member_id === formerId);
+    expect(deletion.map((event) => event.kind)).toEqual(['account_deleted']);
     expect(at(deletion[0]?.at)).toBe(deletedAt.getTime());
+    // The bystander's history is theirs and stays.
+    expect(
+      events
+        .filter((event) => event.member_id !== formerId)
+        .map((event) => event.kind)
+        .sort(),
+    ).toEqual(['account_created', 'signed_in']);
 
     // Nobody else is affected.
     expect((await account(testApp, bystander)).status).toBe(200);
@@ -463,11 +478,106 @@ describe('DELETE /v1/account with the fresh code', () => {
     }
     expect(await rows('closed_account')).toHaveLength(1);
     expect(await rows('member')).toEqual([]);
-    expect(
-      (await rows<{ kind: string }>('account_event')).filter(
-        (event) => event.kind === 'account_deleted',
-      ),
-    ).toHaveLength(1);
+    // One record of the deletion, and no other event.
+    expect((await rows<{ kind: string }>('account_event')).map((event) => event.kind)).toEqual([
+      'account_deleted',
+    ]);
+  });
+});
+
+describe('what deleting an account leaves behind', () => {
+  it('removes every earlier event of the account, whatever kind, and keeps only the record of the deletion', async () => {
+    const testApp = createTestApp();
+    const member = await signUp(testApp);
+    const [stored] = await rows<{ id: string }>('member');
+    const formerId = stored?.id ?? 'no member';
+    const bystander = await signUp(testApp);
+
+    // A history with every kind of event an account can have before it is deleted.
+    testApp.clock.advance(DAY);
+    expect((await runCommand(testApp, ['account:suspend', member.email])).exitCode).toBe(0);
+    expect((await runCommand(testApp, ['account:restore', member.email])).exitCode).toBe(0);
+    const again = await signIn(testApp, member.email);
+    expect((await runCommand(testApp, ['account:end-sessions', member.email])).exitCode).toBe(0);
+    testApp.clock.advance(DAY);
+    const last = await signIn(testApp, member.email, androidApp);
+    expect((await account(testApp, again)).status).toBe(401);
+
+    const eventsOf = async (memberId: string) =>
+      (await rows<{ member_id: string; kind: string; at: string }>('account_event')).filter(
+        (event) => event.member_id === memberId,
+      );
+    expect((await eventsOf(formerId)).map((event) => event.kind).sort()).toEqual(
+      [
+        'account_created',
+        'signed_in',
+        'suspended',
+        'restored',
+        'signed_in',
+        'sessions_ended',
+        'signed_in',
+      ].sort(),
+    );
+    const others = (await rows('account_event')).length - 7;
+
+    testApp.clock.advance(HOUR);
+    const deletedAt = testApp.clock.now();
+    expect((await deleteWith(testApp, last, await deletionCode(testApp, last))).status).toBe(200);
+
+    const left = await eventsOf(formerId);
+    expect(left.map((event) => event.kind)).toEqual(['account_deleted']);
+    expect(new Date(left[0]?.at ?? '').getTime()).toBe(deletedAt.getTime());
+    // Nobody else's events were touched.
+    expect(await rows('account_event')).toHaveLength(others + 1);
+    expect((await account(testApp, bystander)).status).toBe(200);
+  });
+
+  it('keeps the account’s events when the code is not accepted', async () => {
+    const testApp = createTestApp();
+    const member = await signUp(testApp);
+    const code = await deletionCode(testApp, member);
+    const before = await rows('account_event');
+    expect(before).toHaveLength(2);
+
+    expect((await deleteWith(testApp, member, wrongCode(code))).status).toBe(400);
+    expect(await rows('account_event')).toEqual(before);
+  });
+
+  it('links the closed-account record to nothing: it has no account identifier, and shares only the time with the record of the deletion', async () => {
+    const testApp = createTestApp();
+    const member = await signUp(testApp);
+    const [stored] = await rows<{ id: string }>('member');
+    const formerId = stored?.id ?? 'no member';
+    testApp.clock.advance(2 * DAY);
+    await deleteWith(testApp, member, await deletionCode(testApp, member));
+
+    // No column for the identifier, under any name.
+    const columns = await db.execute<{ name: string; type: string }>(
+      sql`select column_name as name, data_type as type from information_schema.columns
+           where table_schema = current_schema() and table_name = 'closed_account' order by 1`,
+    );
+    expect(columns.rows.filter((column) => column.type === 'uuid').map((c) => c.name)).toEqual([
+      'id',
+    ]);
+    expect(columns.rows.map((column) => column.name).join(' ')).not.toMatch(/member/);
+
+    const [closed] = await rows<ClosedAccount>('closed_account');
+    const [event] = await rows<{ id: string; member_id: string; kind: string; at: string }>(
+      'account_event',
+    );
+    expect(Object.values(closed ?? {})).not.toContain(formerId);
+    expect(event).toMatchObject({ member_id: formerId, kind: 'account_deleted' });
+    expect(Object.keys(event ?? {}).sort()).toEqual(['at', 'id', 'kind', 'member_id']);
+    // The event names the old identifier and nothing of the closed record:
+    // not its own identifier, not the address.
+    expect(JSON.stringify(event)).not.toContain(closed?.id ?? 'no record');
+    expect(JSON.stringify(event)).not.toContain(member.email);
+    // Nothing else stored anywhere holds the old identifier.
+    for (const table of ['member', 'agreement', 'session', 'invitation', 'sign_in_code']) {
+      expect(JSON.stringify(await rows(table)), table).not.toContain(formerId);
+    }
+    // The time is all the two have in common.
+    expect(new Date(event?.at ?? '').getTime()).toBe(new Date(closed?.deleted_at ?? '').getTime());
   });
 });
 
@@ -475,7 +585,14 @@ describe('DELETE /v1/account with a code that is not accepted', () => {
   /** Everything stored about members, to show that a refusal changed none of it. */
   async function everything() {
     const snapshot: Record<string, unknown> = {};
-    for (const table of ['member', 'agreement', 'session', 'invitation', 'closed_account']) {
+    for (const table of [
+      'member',
+      'agreement',
+      'session',
+      'invitation',
+      'closed_account',
+      'account_event',
+    ]) {
       snapshot[table] = await rows(table);
     }
     return snapshot;
@@ -661,9 +778,11 @@ describe('joining again after deleting an account', () => {
     expect(second.account.joinedAt).not.toBe(first.account.joinedAt);
     expect(second.account.agreements.terms.acceptedAt).toBe(second.account.joinedAt);
 
-    // The old account's record names the old identifier only.
+    // The old account's record names neither account: only the address joins them.
     const closed = await rows<ClosedAccount>('closed_account');
-    expect(closed).toEqual([expect.objectContaining({ former_member_id: firstId })]);
+    expect(closed).toEqual([expect.objectContaining({ email: 'asha.rao@example.com' })]);
+    expect(JSON.stringify(closed)).not.toContain(firstId);
+    expect(JSON.stringify(closed)).not.toContain(secondId);
     // Nothing that belongs to the new account points at the old one.
     for (const table of ['session', 'agreement']) {
       const owners = (await rows<{ member_id: string }>(table)).map((row) => row.member_id);
@@ -680,6 +799,10 @@ describe('joining again after deleting an account', () => {
         .map((event) => event.kind)
         .sort(),
     ).toEqual(['account_created', 'signed_in']);
+    // Of the old account's events, only its deletion is left.
+    expect(
+      events.filter((event) => event.member_id === firstId).map((event) => event.kind),
+    ).toEqual(['account_deleted']);
 
     // The old session does not open the new account.
     expect((await account(testApp, first)).status).toBe(401);
@@ -707,8 +830,16 @@ describe('joining again after deleting an account', () => {
     await deleteWith(testApp, second, await deletionCode(testApp, second));
 
     const closed = await rows<ClosedAccount>('closed_account');
-    expect(closed.map((record) => record.former_member_id).sort()).toEqual(
-      [firstId, secondId].sort(),
+    expect(closed.map((record) => record.email)).toEqual([
+      'asha.rao@example.com',
+      'asha.rao@example.com',
+    ]);
+    expect(new Set(closed.map((record) => record.id)).size).toBe(2);
+    for (const id of [firstId, secondId]) expect(JSON.stringify(closed)).not.toContain(id);
+    // One record of a deletion for each of the two accounts, and nothing else.
+    const events = await rows<{ member_id: string; kind: string }>('account_event');
+    expect(events.map((event) => `${event.member_id} ${event.kind}`).sort()).toEqual(
+      [`${firstId} account_deleted`, `${secondId} account_deleted`].sort(),
     );
   });
 });
@@ -734,6 +865,7 @@ describe('the closed-account record', () => {
     testApp.clock.advance(3 * DAY);
     await deleteWith(testApp, first, await deletionCode(testApp, first));
     const [closed] = await rows<ClosedAccount>('closed_account');
+    const [deletion] = await rows<{ member_id: string }>('account_event');
     testApp.clock.advance(7 * DAY);
     const rejoined = await signUp(testApp, { email: 'asha.rao@example.com' });
     const other = await signUp(testApp, { client: androidApp });
@@ -741,7 +873,8 @@ describe('the closed-account record', () => {
     // What only the closed record holds: its identifiers and its dates.
     const kept = [
       closed?.id,
-      closed?.former_member_id,
+      // The identifier the deleted account had, which only the record of the deletion holds.
+      deletion?.member_id,
       new Date(closed?.joined_at ?? '').toISOString(),
       new Date(closed?.deleted_at ?? '').toISOString(),
       new Date(closed?.purge_after ?? '').toISOString(),

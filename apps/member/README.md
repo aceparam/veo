@@ -422,8 +422,8 @@ runs cannot collide with each other or with anything else. The account is
 deleted as part of the journey. What the API keeps after a deletion stays
 behind, for the time the API keeps it for anyone: per journey, and there are
 two per run, one closed-account record holding the made-up address (180
-days), one used invitation (30 days), four account events (90 days) and a few
-limit counts (24 hours). The API removes them itself when their time is up,
+days), one used invitation (30 days), one account event, the record of the
+deletion (90 days), and a few limit counts (24 hours). The API removes them itself when their time is up,
 whenever a code is next requested, which every run does. A run that fails
 half-way can also leave an account, a session, a pending code or an unused
 invitation; none of them affects a later run.

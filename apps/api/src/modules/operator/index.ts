@@ -4,7 +4,7 @@ import { emailAddressSchema, invitationCodeSchema } from '@app/contract';
 
 import { recordAccountEvent } from '../account-events/index.ts';
 import type { Member } from '../accounts/index.ts';
-import { findMemberByEmail, setMemberStatus } from '../accounts/index.ts';
+import { lockMemberByEmail, setMemberStatus } from '../accounts/index.ts';
 import type { Clock } from '../clock/index.ts';
 import type { Db, Executor } from '../database/index.ts';
 import {
@@ -143,9 +143,15 @@ async function revokeInvitationCommand(
   print('The invitation is revoked. It is refused from now on.');
 }
 
-/** Finds the member a command is about, inside the command's transaction. */
+/**
+ * Finds the member a command is about, inside the command's transaction, and
+ * locks the member's row until the command has finished. Signing in takes
+ * the same lock, so a sign-in that is under way has either finished, and its
+ * session is there for the command to end, or has not started and will see
+ * what the command did.
+ */
 async function memberFor(db: Executor, email: string): Promise<Member> {
-  const found = await findMemberByEmail(db, email);
+  const found = await lockMemberByEmail(db, email);
   if (!found) throw new UsageError('No account has that email address.');
   return found;
 }
