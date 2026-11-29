@@ -608,6 +608,36 @@ written.
 | security-engineer | During build: details of the sender, DNS records, the email quota as a way to stop sign-in for a day, a neutral first line in emails, proving the secret scan catches the vendors' key formats, spec wording that was untestable. | Adopted in decisions 5, 9 and 11, the specs and the tasks. |
 | security-engineer | The biggest risk: a hand-built server with bespoke security parts that nobody watches; the first night it breaks the founder will paste the settings file or hand an agent a key. Cut polling, the home-made switch, secrets in GitHub, the report-only fallback, IPv6 and HTTP/3. | All cut. First entry under Risks. |
 
+Raised by the developer who built task group 2, with what was decided:
+
+- **The neutral first line is too short to do its job.** A phone shows
+  about 50 to 140 characters of an email, and the line is 31, so the code
+  and the name still follow on a lock screen. Decision: the emails open
+  with the neutral line, then how long the code works and that it must
+  never be shared, and only then the code. Built in the next round.
+- **The new sentence on the delete screen sat between "what we keep" and
+  "we keep it for two reasons"**, which made the reasons read as if they
+  were about backups. Decision: it moves to after the reasons.
+- **A database address with no `sslmode` is accepted with a real sender**
+  and would connect without encryption to a database that allowed it. The
+  host's managed database refuses unencrypted connections, and the
+  production address is written with full verification (decision 1). Kept
+  as built; the security persona looks at it again in task 4.6.
+- **Two further refusals were added** because the installed driver offers
+  the same shortcut through them: `PGSSLMODE` and `ssl=no-verify`. Kept.
+- **The time of the last purge is absent for about five seconds after a
+  start, and for six hours if the first run fails.** Decision: a failed
+  run is tried again after five minutes, and the monitoring check asks a
+  second time after a pause before it counts a missing time as a failure.
+- **No display name on the sender.** Decision 11 makes the pilot name the
+  sender's name, so the "from" line is the catalogue's product name
+  followed by the sending address.
+- **Deleting by command asks for no confirmation.** Kept: the operator
+  wrapper asks before it runs the command.
+- **A 429 from the email service is always treated as the allowance being
+  used up**, since telling its kinds apart would mean reading an answer
+  that can repeat the address.
+
 Decided by the founder on 2026-11-29. Asked for a decision on each of nine
 points, the founder answered "go with your recommendation", which approves
 the plan and settles each point as recommended. Where the recommendation
