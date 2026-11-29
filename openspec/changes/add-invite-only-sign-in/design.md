@@ -456,6 +456,18 @@ Recorded here so they are not lost; each is a condition of opening the pilot.
   document versions and addresses, and a privacy notice and terms that match
   these specs.
 - Confirm the host passes a request body on `DELETE`.
+- When the real email sender is added: any `EMAIL_SENDER` other than
+  `development` refuses the placeholder key and requires
+  `TRUSTED_PROXY_HEADER`, whatever `HOST` is, because a service listening on
+  loopback behind a proxy or tunnel is not local. The sender passes the
+  address as one structured recipient, never as a header string.
+- Check on a real request what the host puts last in the trusted header.
+- Browser security headers. Member app host: `Content-Security-Policy` (at
+  least `frame-ancestors 'none'` and a script policy the export can meet),
+  `Strict-Transport-Security`, `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy`. API: `nosniff` and `Strict-Transport-Security`.
+- Run the operator commands where their output and the shell history are not
+  kept, since they take an email address and print invitation codes.
 
 ## Risks / Trade-offs
 
@@ -565,6 +577,35 @@ here or in the notice and deployment changes.
 | privacy-specialist | The first line of the email, shown on a locked phone, gives the product name and the code. | **Open, for the founder:** put a neutral first line before the code. Not needed for the pilot. |
 | privacy-specialist | Notes: operator commands take an address as an argument, which lands in shell history; a label can still be a person's name; "your new account would have no link to this one" overstates, since both carry the address for 180 days; limit keys are pseudonymous, never to be called anonymous. | README lines for the first two; reword the third to "you would start again with a new account". |
 | privacy-specialist | Sound: stored data otherwise matches the specs; each table is purged at its stated age; logs carry no personal data; the browser holds only the session cookie; the three boxes are separate and start unticked; emails are plain text with neutral subjects. Not checked: whether Android backup excludes the stored session; anything on a device. | Noted. |
+
+The security-engineer persona reviewed the finished code on the same day. It
+read all of the API and the security-relevant parts of the app and the
+client, and ran the API on a spare port against its own database with about
+2,500 real requests: parallel guessing, racing sign-ups, a 33-case matrix of
+origins, methods and credentials, hostile inputs, and timing. Its verdict:
+nothing blocks the invite-only pilot, and the core guarantees hold. It forged
+headers at the API and did not use a browser; the integration test covers a
+real browser.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| security-engineer | A sign-in in flight survives `account:suspend` and `account:end-sessions`: the session being created is not yet visible to the command. Reproduced in 64 of 150 deliberately overlapped rounds. Breaks a SHALL in the spec. | Fix in this change: lock the member row in verification and in the operator commands, with a test for the race. |
+| security-engineer | "Local" is decided from `HOST` alone. Behind a proxy or tunnel on the same machine the service counts as local while the internet reaches it: no proxy header required (one shared limit bucket, so anyone can lock everyone out), and the placeholder key accepted. Not exploitable today: nothing is deployed and only the development sender exists. | README warning now. Added to the deployment requirements: any sender other than `development` refuses the placeholder key and requires `TRUSTED_PROXY_HEADER`, whatever `HOST` is. |
+| security-engineer | No browser security headers anywhere, and none in the deployment requirements. | Added to the deployment requirements. |
+| security-engineer | The address grammar accepts `, ; < > " ( )`, non-ASCII text and lone surrogates. Harmless with the development sender; dangerous once a real sender builds a recipient header, and lets one mailbox hold several accounts. | Fix in this change, while the contract can still be tightened freely: a conservative ASCII grammar. The sender requirement (one structured recipient, never a header string) goes to the deployment requirements. |
+| security-engineer | Verification takes about 0.4 ms longer when an active member has a code waiting. Not realistic over the internet at 25 samples an hour. | Recorded; fix before going beyond the pilot (an equivalent write when no code matched). |
+| security-engineer | Limits keyed on a single IPv6 address do nothing against rotation within a /64; the purge on every code request runs unindexed deletes on a table an attacker can grow. | In this change: key IPv6 by /64 and index the limit table's window start, both small. Throttling the purge waits until beyond the pilot. |
+| security-engineer | Hardening: refuse a cookie with no `Origin` when `Sec-Fetch-Site` says the request is not same-origin; require `application/json` on bodies, as a second lock behind the client headers; require https for the API address in Android and iOS builds unless local. | Fix in this change. |
+| security-engineer | The public site's origin may call the POST routes, without credentials. | Recorded; fix before going beyond the pilot. The public site has no forms and no script that calls the API. |
+| security-engineer | Notes: a code that has used its five attempts stays stored until replaced or purged, where decision 3 says deleted; limit counts restart at midnight UTC as well as hourly; in the one-origin arrangement the cookie travels on every request including `/v1/config`; the invitation code stays in the address bar and history until used; the per-address 429 tells a prober that someone asked for a code for that address this hour. | Decision 3 corrected below. The rest accepted for the pilot. |
+| security-engineer | Operator commands: the address is a command-line argument (shell history, process list); invitation codes go to standard output; the commands need the full service configuration wherever they run. | README lines now; where they run is the deployment change's. |
+| security-engineer | Decision 15: agrees with every choice, including the cookie with no `Origin` on `GET` and `HEAD` only, which is safe in both deployment arrangements as long as no `GET` changes anything. One change: `HOST` alone must not decide "local" (above). | Adopted. |
+| security-engineer | Claims without a real test: the suspension race; any timing; the loopback guard behind a proxy; `HEAD` with a cookie and no `Origin`; everything on a device; what the host puts in the trusted header. | The race and the `HEAD` case get tests in this change. The others are for the deployment change, the hands-on device checks and the human specialist. |
+| security-engineer | For the human specialist, in order: `verify-code.ts` with `codes.ts` (isolation and locking); `authenticate` and `channelOf` against the real deployment in real browsers including Safari; configuration and the real sender; the guessing budget and lockout before any wider opening. | Carried forward with the specialist review already owed. |
+
+Correction to decision 3: a code that has had its five attempts is not
+deleted at once. It can no longer be used, and it is removed when a new code
+replaces it or by the purge within 24 hours.
 
 Checklist for the privacy notice change, from the same review: name who is
 responsible (the founder, until there is a company) and the contact address
