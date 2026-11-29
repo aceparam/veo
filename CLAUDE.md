@@ -8,14 +8,17 @@ and checked on every surface it applies to.
 
 The technology stack is chosen and the foundation is built: a TypeScript
 monorepo (pnpm workspace) with three applications and three shared packages,
-from the archived OpenSpec change `establish-product-foundation`. It is a skeleton. There are no member
-features, no sign-in and no stored personal data, and nothing is deployed
+from the archived OpenSpec change `establish-product-foundation`. On top of it,
+the change `add-invite-only-sign-in` adds invitations, sign-up and sign-in by
+a code sent by email, sessions, the account screen and account deletion. That
+change stays open until a person has checked it on real phones, which needs
+the product deployed. There are no other member features. Nothing is deployed
 except a non-indexable preview of the public site on GitHub Pages.
 
 | Path | What it is |
 |---|---|
 | `apps/api` | The API: Hono on Node, Postgres 16 through Drizzle. The only path to data. Routes live under `/v1` and change additively only, because installed app versions stay in use for months. |
-| `apps/member` | The member app: one Expo (React Native) codebase for Android, iOS and web. Only the shell exists: start-up, cannot-connect, update-required. |
+| `apps/member` | The member app: one Expo (React Native) codebase for Android, iOS and web. The shell (start-up, cannot-connect, update-required) and the sign-in screens: invitation, sign-up, sign-in, code entry, account, delete account. |
 | `apps/site` | The public site: Next.js, statically rendered. A landing page and a not-found page. |
 | `packages/contract` | zod schemas, error codes and the published OpenAPI baseline, shared by server and clients. |
 | `packages/api-client` | The typed API client both surfaces use. |
@@ -26,6 +29,18 @@ that code. `openspec/specs/` holds the current behaviour, and the archived
 change's `design.md` (under `openspec/changes/archive/`) records the
 decisions and, under `## Review`, what was left open.
 
+- Personal data is stored: email address, the agreements given at sign-up,
+  sessions, account events, a closed-account record kept 180 days after
+  deletion, and day-long counters that limit abuse. The specs
+  (`member-sign-in`, `member-account`) say what each is for and when it is
+  removed; a change that stores anything new says the same in its spec.
+- Sign-in is our own code, not a bought service. Read `apps/api/README.md`
+  and the change's `design.md` before touching it: answers must not reveal
+  whether an address is a member, secrets are stored only as hashes, and
+  codes, session secrets and email addresses never reach a log line.
+- The API can only send email through a development sender that prints to
+  its own output and refuses to start on an address other machines can
+  reach. A real email service comes with the deployment change.
 - The founder works alone, with Claude, and has no registered company yet.
   The running-cost budget is about USD 50 a month. The first release is an
   invite-only pilot on the web for a handful of people the founder knows,
