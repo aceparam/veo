@@ -125,6 +125,28 @@ With none of the five `DOCUMENT_` variables set, `/v1/config` leaves
 `documents` out, the app cannot offer sign-up, and the API refuses a request
 for a sign-up code. Signing in still works.
 
+**In the deployed arrangement nobody types these.** Everything that is not a
+secret is derived from the deployment's settings by
+`deploy/tools/settings.mjs`, travels inside the web image, and is given to the
+API's container by the deploy script; the three secrets (`DATABASE_URL`,
+`SIGN_IN_CODE_KEY`, `RESEND_API_KEY`) are set on the server with
+`pilot-set-secret`. See [`deploy/README.md`](../../deploy/README.md). What
+differs there from a development machine:
+
+- `CORS_ALLOWED_ORIGINS` holds the member app's origin alone. The member app
+  and the API share one origin, and leaving the public site out is what stops
+  a script on it from calling the API.
+- `EMAIL_SENDER` is `resend`, `EMAIL_FROM` is `signin@` the domain, and
+  `TRUSTED_PROXY_HEADER` is `X-Caller-Address`.
+- `DATABASE_URL` always ends in `sslmode=verify-full` and `sslrootcert`,
+  naming the file of the database host's authority, which the API reads again
+  at every new connection.
+- `HOST` is `0.0.0.0`, set by the image. `PORT` is left at its default.
+- `FEATURE_FLAGS` cannot be set: it is not among the names the server accepts
+  from a web image (`API_SETTING_NAMES` in `deploy/server/lib.sh`). Switching
+  a flag there needs that list, and `deploy/tools/settings.mjs`, to learn it
+  first.
+
 ### What the service refuses to start with
 
 The rules depend on the email sender, and with the `development` sender also
@@ -224,7 +246,9 @@ on the sender:
   sender.
 
 Raising a minimum version or switching a flag is a change of environment and a
-restart; no app release is needed.
+restart; no app release is needed. On the server the minimum versions are
+settings of the deployment, so raising one is a new deploy; see above for
+flags.
 
 ### The sign-in code key, and changing it
 
@@ -652,6 +676,14 @@ and the recipient's address, for up to 30 days, and deleting an account
 cannot remove it. The delete-account screen says so, with the number taken
 from `EMAIL_SERVICE_RETENTION_DAYS` in `@app/contract`. Whoever can open the
 delivery service's dashboard can read those emails, codes included.
+
+**The delivery service also keeps a do-not-send list**, which is outside
+those 30 days: an address to which an email bounced, or whose owner reported
+one as unwanted, stays on it until somebody removes it, also after the
+account is deleted. Nothing in this service reads or changes that list, and
+a send to a listed address looks to it like any other. The operator looks at
+the list every week and removes a person's entry when their account is
+deleted (`deploy/RUNBOOK.md`, sections 17 and 19).
 
 **Tests never reach the delivery service.** The sender takes the function it
 makes its request with as a second argument, which only tests pass: they give
