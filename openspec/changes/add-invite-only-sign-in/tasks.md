@@ -56,7 +56,7 @@
 - [x] 7.2 Web: add browser tests for the full sign-up, sign-in, sign-out and delete-account journeys with the API stubbed, in both sizes, with axe; verify no violations and that keyboard-only use works
 - [x] 7.3 Web: verify by browser test that the code field asks for a numeric keypad and stays visible with the continue control when focused at phone size
 - [ ] 7.5 Web: add a CI job that runs the member web browser tests in WebKit at iPhone size, since iPhone browsers all use that engine; verify the job is green on the branch. It cannot be run on the development machine, which has only Chromium
-- [ ] 7.4 Update `apps/member/README.md` for the new screens, settings and test commands, and verify the documented commands run as written
+- [x] 7.4 Update `apps/member/README.md` for the new screens, settings and test commands, and verify the documented commands run as written
 
 ## 8. Integration checks
 

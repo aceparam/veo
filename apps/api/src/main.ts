@@ -4,6 +4,8 @@
 //
 // Configuration is read and checked first. If a required variable is missing
 // or unusable, the process prints which one and exits before it listens.
+import { Server } from 'node:http';
+
 import { serve } from '@hono/node-server';
 
 import { createApp } from './app.ts';
@@ -19,7 +21,7 @@ import {
   unknownNetworkOrigin,
 } from './modules/rate-limits/index.ts';
 import { createDevelopmentEmailSender } from './modules/sign-in/index.ts';
-import { createShutdown } from './modules/shutdown/index.ts';
+import { createShutdown, stoppable } from './modules/shutdown/index.ts';
 
 function readConfiguration(): Configuration {
   try {
@@ -65,6 +67,13 @@ const server = serve(
   (address) => logger.info('listening', { port: address.port }),
 );
 
+// Plain HTTP is what `serve` starts unless it is told otherwise; TLS is the
+// host's job.
+if (!(server instanceof Server)) throw new Error('The service expects a plain HTTP server.');
+// Set up before any connection arrives, so that stopping does not wait on a
+// connection a client is merely holding open.
+const stopListening = stoppable(server);
+
 // For example the port is already in use.
 server.on('error', (error: NodeJS.ErrnoException) => {
   const { code } = error;
@@ -76,7 +85,7 @@ server.on('error', (error: NodeJS.ErrnoException) => {
 // (an email being sent), then closes the database.
 const shutDown = createShutdown({
   logger,
-  stopListening: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  stopListening,
   background,
   closeDatabase: () => database.close(),
 });

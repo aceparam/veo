@@ -169,6 +169,19 @@ Run from the repository root, after `pnpm install` and after creating `.env`.
 | `pnpm exec eslint apps/member --max-warnings 0`      | Lints the app.                                                                             |
 | `pnpm exec prettier --check apps/member`             | Checks formatting.                                                                         |
 
+What a command needs beyond `pnpm install` and the two `.env` files:
+
+| Command                               | Needs                                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `web`                                 | Port 8081 free. The API running, for anything past the cannot-connect screen.                                                              |
+| `android`                             | The Android SDK and an emulator or a phone. See below: it has not been run.                                                                |
+| `serve:web`                           | An export in `dist` (`export:web` or `test:e2e` builds it) and port 8091 free.                                                             |
+| `test:e2e`                            | Playwright's Chromium, and port 8091 free or already serving this export.                                                                  |
+| `test:e2e --project webkit-iphone`    | Playwright's WebKit and `PLAYWRIGHT_WEBKIT=1`. A machine with only Chromium cannot run it; CI has a job for it.                            |
+| `test:integration`                    | Playwright's Chromium, the Postgres test database of `apps/api/README.md`, `pnpm` on the `PATH`, and ports 3002, 8092, 8093 and 8094 free. |
+| `measure:web`                         | Playwright's Chromium, or the browser `CHROME_PATH` names. The same test database, and ports 3002 and 8092 free.                           |
+| `test`, `typecheck`, eslint, prettier | Nothing more.                                                                                                                              |
+
 ### Running on the web
 
 Start the API (see `apps/api/README.md`), then `pnpm --filter @app/member web`.
@@ -279,6 +292,11 @@ pnpm --filter @app/member exec playwright install webkit
 PLAYWRIGHT_WEBKIT=1 pnpm --filter @app/member test:e2e --project webkit-iphone
 ```
 
+Both commands need WebKit, which the first one downloads. They have not been
+run on the development machine, which has only Chromium and may not download
+browsers; the same goes for the `playwright install chromium` command above,
+since Chromium was already there.
+
 No browser test can open a real on-screen keyboard. The code-field tests make
 the window shorter, which is what the keyboard does in Chrome on Android now
 that the page asks for it (`interactive-widget=resizes-content` in
@@ -295,23 +313,132 @@ SCREENSHOT_DIR=/tmp/member-screens pnpm --filter @app/member test:e2e screenshot
 ### Integration test (Playwright, real API)
 
 `pnpm --filter @app/member test:integration` runs the test in `integration/`.
-Nothing is stubbed: it builds the export, starts the real API as its own
-process against the real Postgres, and opens the export in Chromium. It checks
-that the app reaches the home screen through the API (which includes the
-browser's real cross-origin preflight for the identification headers), that
-stopping the API brings up the cannot-connect screen, that the retry button
-reaches the home screen once the API is back, and that the same page served
-from an origin the API was not told about is refused.
+Nothing is stubbed. It builds the export, brings the test database up to date
+with the API's own migrate command, starts the real API as its own process
+against the real Postgres, and opens the export in Chromium, once at desktop
+size and once at phone size (the `chromium` and `phone` projects above). It
+takes about half a minute.
 
-It needs the test database described in `apps/api/README.md`, and reads its
-address from `TEST_DATABASE_URL` in the environment or in `apps/api/.env`. It
-uses its own ports and its own export, so it can run while `pnpm dev` or the
-other tests are running:
+It checks three things.
 
-| Port | Used by                                                |
-| ---- | ------------------------------------------------------ |
-| 3002 | the API the test starts and stops                      |
-| 8092 | the export, built into `build/web-real-api`, as served |
+**The shell.** A visitor who is not signed in reaches the sign-in screen
+through the API, which includes the browser's real cross-origin preflight for
+the identification headers. Stopping the API brings up the cannot-connect
+screen, and the retry button reaches sign-in once the API is back. The same
+page served from an origin the API was not told about is refused.
+
+**One person's whole journey.** The test creates an invitation with the
+operator's command (`pnpm --filter @app/api invite:create --count 1`), opens
+the link it prints, signs up, and types the code from the email. It then
+reloads and opens a second tab, and is still signed in; signs out; signs in
+again with a new code; and deletes the account with the code from the
+deletion email, after a wrong code that deletes nothing. Afterwards the
+invitation is refused as used, the old sessions are refused by the API, and
+asking for a code for the deleted address shows the same screen as for an
+address never seen before and sends no email.
+
+**The session, in a real browser.** While signed in, the test checks that:
+
+- the session is in a cookie named `__Host-session` that is `HttpOnly`,
+  `Secure` and `SameSite=Strict`, and that nothing a script can read holds
+  it: `document.cookie`, the cookie store, local and session storage,
+  IndexedDB, the page itself, and every answer the API sent the page;
+- a second tab on another origin of the same host name, either one the API
+  answers (standing in for the public site) or one it has never heard of,
+  cannot use the session. A call that identifies the client is stopped by the
+  browser at the preflight, and the cookie never leaves the browser. A call
+  the browser sends without asking does carry the cookie, and the API refuses
+  it with status 400 before it looks at the session;
+- when the test answers the preflight itself, in the API's place, the browser
+  does send the identified call with the cookie from the other origin, and
+  the API answers 401 (`sign_in_required`) and changes nothing;
+- from another site altogether (`127.0.0.1` instead of `localhost`) the
+  browser does not send the cookie at all.
+
+What the browser really sent and received is read through Chromium's
+debugging protocol, because a page is told nothing about an answer it may not
+read.
+
+#### What it does not show
+
+It runs in Chromium only, over `http://localhost`. It says nothing about
+Safari or Firefox, about HTTPS, or about the two host names of a deployment.
+The other origins are other ports of `localhost`, which a browser treats like
+sibling subdomains: the same site, but different origins. No browser sends
+the request that the API's own rule about origins refuses unless something
+has gone wrong first, which is why the test has to answer the preflight
+itself to see that rule at work.
+
+#### How it reads the emails
+
+The API it starts uses the development email sender, which prints each email
+on standard output as one line of JSON instead of sending it. The test reads
+the code from there: the only six-digit number in the text. The API only
+allows that sender while it listens on this machine alone.
+
+#### The settings it uses
+
+The test gives the API, the export and the operator's command every setting
+itself, in `scripts/lib/real-api-stack.mts`. It takes nothing from
+`apps/member/.env`, and from `apps/api/.env` only the addresses of the two
+databases: the test database, to use it, and the development database, to
+refuse it.
+
+| Setting                                                      | Value in the test                                                                 |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_API_BASE_URL`                                   | `http://localhost:3002`, the API the test starts.                                 |
+| `MEMBER_APP_ORIGIN`, `MEMBER_APP_URL`                        | `http://localhost:8092`, where the export is served.                              |
+| `CORS_ALLOWED_ORIGINS`                                       | `http://localhost:8092` and `http://localhost:8093`, the stand-in public site.    |
+| `EMAIL_SENDER`                                               | `development`.                                                                    |
+| `SIGN_IN_CODE_KEY`                                           | Random text made for each run. It is in no file.                                  |
+| `CONTACT_EMAIL`, `EXPO_PUBLIC_CONTACT_EMAIL`                 | `help@example.com`, a placeholder, the same for the API and the export.           |
+| `CONTACT_REPLY_DAYS`, `EXPO_PUBLIC_CONTACT_REPLY_DAYS`       | `2`.                                                                              |
+| The five `DOCUMENT_` settings                                | Placeholder versions and addresses under example.com, so that sign-up is offered. |
+| `TRUSTED_PROXY_HEADER`, `FEATURE_FLAGS`, the store addresses | Not set.                                                                          |
+| `HOST`, `PORT`                                               | `127.0.0.1` and `3002`.                                                           |
+
+The page and the API are both reached as `localhost`, on different ports. A
+browser keeps a cookie for a host name whatever the port, and does not send
+the cookie of `localhost` to `127.0.0.1`, so with two names nobody could stay
+signed in. One consequence on a development machine: the browser sends the
+session cookie to anything served on `localhost`, on any port.
+
+The server secret is new for each run because the hourly limits are counted
+under a key derived from it. Every run therefore starts with its counts at
+nothing, however many runs the database has seen in the last hour, and
+without deleting anything.
+
+#### The database it uses, and what it leaves there
+
+It uses the test database: `TEST_DATABASE_URL` from the environment or from
+`apps/api/.env`, in its `public` schema. That is the database the API's tests
+use; each of their files works in a schema of its own, so the two can run at
+the same time. It never uses the development database, and refuses to run if
+`TEST_DATABASE_URL` and `DATABASE_URL` name the same one. Keep nothing in the
+test database.
+
+Every address is made up for the run (`integration-<random>@example.com`), so
+runs cannot collide with each other or with anything else. The account is
+deleted as part of the journey. What the API keeps after a deletion stays
+behind, for the time the API keeps it for anyone: per journey, and there are
+two per run, one closed-account record holding the made-up address (180
+days), one used invitation (30 days), four account events (90 days) and a few
+limit counts (24 hours). The API removes them itself when their time is up,
+whenever a code is next requested, which every run does. A run that fails
+half-way can also leave an account, a session, a pending code or an unused
+invitation; none of them affects a later run.
+
+#### Ports
+
+It uses its own ports and its own export, so it can run while `pnpm dev` or
+the other tests are running:
+
+| Port | Used by                                                              |
+| ---- | -------------------------------------------------------------------- |
+| 3002 | the API the test starts and stops                                    |
+| 8092 | the export, built into `build/web-real-api`, as served               |
+| 8093 | an empty page standing in for the public site, during the journey    |
+| 8094 | an empty page on an origin the API has not heard of, during the same |
 
 The address of that API is compiled into that export, which is why it is a
 separate build from `dist`. The ports are set in
@@ -329,12 +456,14 @@ pnpm --filter @app/member measure:web
 ```
 
 The command builds the export, starts the real API, serves the export
-gzip-compressed, loads the home page five times with Lighthouse under the same
-mobile profile the site's budget check uses, and prints the median of each
-measurement next to its budget. It exits with an error only if the measurement
-could not be made, never because a number is over budget. It uses the same
-ports and export as the integration test, so run one at a time. The Lighthouse
-reports are kept in `.lighthouseci/`.
+gzip-compressed, loads the first page five times with Lighthouse under the
+same mobile profile the site's budget check uses, and prints the median of
+each measurement next to its budget. Nobody is signed in, so the page it
+measures is the sign-in screen, which is what a person's first visit loads. It
+exits with an error only if the measurement could not be made, never because
+a number is over budget. It uses the same ports, export and database as the
+integration test, so run one at a time. The Lighthouse reports are kept in
+`.lighthouseci/`.
 
 `expo serve` does not compress what it serves, so do not read transfer sizes
 from `serve:web`.
@@ -387,6 +516,8 @@ anywhere.
 - Nothing here has run on an Android or iOS device, and iOS has never been
   built. The screens are covered there by component tests only.
 - The WebKit project cannot run on a machine without WebKit; it runs in CI.
+- The integration test runs in Chromium only. How Safari treats the session
+  cookie has not been tested anywhere.
 - Safari on an iPhone lays its keyboard over the page. Whether the main
   button of the code screen stays visible above it there has not been seen.
 - Safari does not keep a `Secure` cookie from `http://localhost`, so signing
