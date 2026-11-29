@@ -60,8 +60,11 @@ test.describe('the sign-in form on web', () => {
     await expectDescribedBy(emailField(page), message);
     await expect(page.getByRole('status')).toHaveText(t('member.email.invalid'));
     await expect(emailField(page)).toHaveValue('asha at example');
-    // The person is put back in the field, ready to correct it.
+    // The person is put back in the field, ready to correct it, with the
+    // whole of the field and its message in view.
     await expect(emailField(page)).toBeFocused();
+    await expect(emailField(page)).toBeInViewport({ ratio: 1 });
+    await expect(message).toBeInViewport({ ratio: 1 });
     expect(api.requestsTo('POST /v1/sign-in/codes')).toHaveLength(0);
   });
 
@@ -159,10 +162,22 @@ test.describe('the sign-up form on web', () => {
       await expectDescribedBy(box(page, key), message);
     }
     // The button is at the end of a long form. The first thing to put right
-    // is at its start: it takes focus and is scrolled into view.
+    // is at its start: it takes focus and is scrolled into view, the whole
+    // of it, with its label above it and the message under it.
     await expect(emailField(page)).toBeFocused();
     await expect(emailField(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText(t('member.email.label'), { exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(page.getByTestId('email-field-error')).toBeInViewport({ ratio: 1 });
     await expect(emailField(page)).toHaveValue('asha');
+    // And it stays there: nothing moves the page again afterwards.
+    const settled = await emailField(page).boundingBox();
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    expect(await emailField(page).boundingBox()).toEqual(settled);
+    await expect(emailField(page)).toBeInViewport({ ratio: 1 });
     // One focus outline, on the field: the button that was pressed gave its up.
     const outlined = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>('[data-testid]')]
@@ -184,6 +199,9 @@ test.describe('the sign-up form on web', () => {
     const message = page.getByTestId('emailUse-box-error');
     await expect(message).toHaveText(t('member.signUp.emailUse.missing'));
     await expect(box(page, 'emailUse')).toBeInViewport({ ratio: 1 });
+    await expect(message).toBeInViewport({ ratio: 1 });
+    // Focus did not move to the box: only the page was scrolled.
+    await expect(box(page, 'emailUse')).not.toBeFocused();
     await expect(page.getByRole('status')).toHaveText(t('member.signUp.emailUse.missing'));
     await expect(page.getByTestId('age18OrOver-box-error')).toHaveCount(0);
     await expect(emailField(page)).toHaveValue(email);

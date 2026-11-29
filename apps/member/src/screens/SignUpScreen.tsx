@@ -1,17 +1,19 @@
 import type { Documents } from '@app/contract';
 import { CLOSED_ACCOUNT_RETENTION_DAYS, emailAddressSchema } from '@app/contract';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppButton } from '../components/AppButton';
 import { AppLink } from '../components/AppLink';
 import { AppText } from '../components/AppText';
+import type { CheckboxControl } from '../components/Checkbox';
 import { Checkbox } from '../components/Checkbox';
 import { FormMessage } from '../components/FormMessage';
 import { Screen } from '../components/Screen';
 import { useAnnounce } from '../components/ScreenAnnouncer';
 import type { TextFieldInput } from '../components/TextField';
 import { TextField } from '../components/TextField';
+import { bringIntoView, focusAndBringIntoView } from '../forms/bringIntoView';
 import { problemMessage } from '../forms/problems';
 import { useSubmission } from '../forms/useSubmission';
 import { t } from '../i18n';
@@ -92,14 +94,25 @@ export function SignUpScreen({
   // address field takes focus, ready to be corrected; otherwise, on web, the
   // page scrolls to the first box that is missing. On Android and iOS the
   // boxes sit directly above the button that was just pressed.
+  //
+  // This runs after the messages have been put on the page, so the page has
+  // its new height by the time anything is scrolled. The field and the box
+  // are the ones this screen holds, not ones looked up on the page. How the
+  // scrolling is done, and why the browser is not left to do it, is in
+  // `forms/bringIntoView.ts`.
+  const boxControls = useRef<Record<AgreementBox, CheckboxControl | null>>({
+    age18OrOver: null,
+    emailUse: null,
+    terms: null,
+  });
   const [refusals, setRefusals] = useState(0);
   useEffect(() => {
-    if (refusals === 0) return;
-    if (emailError !== null) {
-      emailInput.current?.focus();
-    } else if (Platform.OS === 'web') {
-      document.querySelector('[aria-invalid="true"]')?.scrollIntoView({ block: 'center' });
-    }
+    if (refusals === 0) return undefined;
+    if (emailError !== null) return focusAndBringIntoView(emailInput.current);
+    const firstMissing = missing[0];
+    return firstMissing === undefined
+      ? undefined
+      : bringIntoView(boxControls.current[firstMissing], 'center');
     // Only when a new refusal has been shown, not whenever the message changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refusals]);
@@ -203,6 +216,9 @@ export function SignUpScreen({
             checked={ticks[box]}
             onChange={(checked) => tick(box, checked)}
             error={missing.includes(box) ? t(boxWording[box].missing) : null}
+            controlRef={(control) => {
+              boxControls.current[box] = control;
+            }}
             testID={`${box}-box`}
           />
           {box === 'terms' ? (

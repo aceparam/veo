@@ -14,6 +14,7 @@ import {
   memberAccount,
   stubApi,
 } from './support/api';
+import { watchForProblems } from './support/problems';
 import { box, button, completeSignUp, enterCode, field, link, press } from './support/screens';
 import { t } from './support/wording';
 
@@ -30,27 +31,19 @@ async function expectAccessibleScreen(page: Page, testId: string) {
   expect(scrollsSideways).toBe(false);
 }
 
-/** Collects anything that goes wrong in the page itself during a journey. */
-function watchForProblems(page: Page): string[] {
-  const problems: string[] = [];
-  page.on('pageerror', (error) => problems.push(error.message));
-  page.on('console', (message) => {
-    // The browser itself logs every refusal it receives. The app expects
-    // them: a 401 is how it learns that a person is not signed in, and a 400
-    // is the answer to a wrong code.
-    const refusal = /Failed to load resource: the server responded with a status of 4\d\d/;
-    if (message.type() === 'error' && !refusal.test(message.text())) {
-      problems.push(message.text());
-    }
-  });
-  return problems;
-}
+/**
+ * Collects anything that goes wrong in the page itself during a journey. The
+ * browser's own lines about refused requests are expected on the way: a 401
+ * is how the app learns that a person is not signed in, and a 400 is the
+ * answer to a wrong code.
+ */
+const watchJourney = (page: Page) => watchForProblems(page, { expectRefusals: true });
 
 test.describe('signing up with an invitation', () => {
   test('from the invitation link to the home screen, and still signed in after a reload', async ({
     page,
   }) => {
-    const problems = watchForProblems(page);
+    const problems = watchJourney(page);
     const api = await stubApi(page, { signedIn: false });
 
     // The link from the invitation: the code is after the #.
@@ -155,7 +148,7 @@ test.describe('signing in and signing out', () => {
   test('from the sign-in screen to the account and out again, and still signed out after a reload', async ({
     page,
   }) => {
-    const problems = watchForProblems(page);
+    const problems = watchJourney(page);
     const api = await stubApi(page, { signedIn: false });
     await page.goto('/');
 
@@ -248,7 +241,7 @@ test.describe('deleting the account', () => {
   test('from the account, through the explanation and a wrong code, to the confirmation', async ({
     page,
   }) => {
-    const problems = watchForProblems(page);
+    const problems = watchJourney(page);
     const api = await stubApi(page);
     await page.goto('/account');
 

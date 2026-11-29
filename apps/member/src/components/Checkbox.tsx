@@ -1,3 +1,4 @@
+import type { ComponentRef, Ref } from 'react';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
@@ -11,9 +12,14 @@ export interface CheckboxProps {
   readonly onChange: (checked: boolean) => void;
   /** Shown directly under the box when it has to be ticked and is not. */
   readonly error?: string | null;
+  /** Lets the screen hold the box itself, to bring it into view when it has to be ticked and is not. */
+  readonly controlRef?: Ref<CheckboxControl>;
   /** Names the box for tests. The error gets an id built from it. */
   readonly testID: string;
 }
+
+/** The box itself, the row that is pressed, as a screen holds it. */
+export type CheckboxControl = ComponentRef<typeof Pressable>;
 
 /**
  * A tick box with its sentence beside it.
@@ -23,7 +29,7 @@ export interface CheckboxProps {
  * and whether it is ticked. On web it takes keyboard focus and is ticked with
  * the space bar, as tick boxes are.
  */
-export function Checkbox({ label, checked, onChange, error, testID }: CheckboxProps) {
+export function Checkbox({ label, checked, onChange, error, controlRef, testID }: CheckboxProps) {
   const [focused, setFocused] = useState(false);
   const errorId = `${testID}-error`;
 
@@ -46,6 +52,7 @@ export function Checkbox({ label, checked, onChange, error, testID }: CheckboxPr
     <View style={styles.group}>
       <Pressable
         {...webProps}
+        ref={controlRef}
         accessibilityRole="checkbox"
         accessibilityLabel={label}
         aria-checked={checked}

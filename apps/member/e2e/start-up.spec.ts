@@ -2,17 +2,14 @@ import { expect, test } from '@playwright/test';
 
 import appConfig from '../app.json' with { type: 'json' };
 import { memberAccount, stubApi } from './support/api';
+import { watchForProblems } from './support/problems';
 import { t } from './support/wording';
 
 test.describe('start-up on web', () => {
   test('asks the API for its configuration and the account, and shows a signed-in person the home screen', async ({
     page,
   }) => {
-    const problems: string[] = [];
-    page.on('pageerror', (error) => problems.push(error.message));
-    page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(message.text());
-    });
+    const problems = watchForProblems(page);
     const api = await stubApi(page);
 
     await page.goto('/');
@@ -152,11 +149,7 @@ test.describe('in a browser set to a language the product has no catalogue for',
   test.use({ locale: 'ta-IN' });
 
   test('shows English wording', async ({ page }) => {
-    const problems: string[] = [];
-    page.on('pageerror', (error) => problems.push(error.message));
-    page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(message.text());
-    });
+    const problems = watchForProblems(page);
     await stubApi(page);
 
     await page.goto('/');

@@ -14,6 +14,7 @@ import { FormMessage } from '../components/FormMessage';
 import { Screen } from '../components/Screen';
 import { useAnnounce } from '../components/ScreenAnnouncer';
 import { TextField } from '../components/TextField';
+import { bringIntoView } from '../forms/bringIntoView';
 import { problemMessage } from '../forms/problems';
 import { useSubmission } from '../forms/useSubmission';
 import { t } from '../i18n';
@@ -144,14 +145,21 @@ export function CodeEntryScreen({
   const [focused, setFocused] = useState(false);
   useEffect(() => {
     if (Platform.OS !== 'web' || !focused) return undefined;
+    // The field and the button together, moved only as far as it takes to
+    // show both: now that the field has focus, and again whenever the
+    // visible part of the page changes size. Each time it is done at once
+    // and again on the next frame, after whatever the browser itself did on
+    // taking focus or opening its keyboard: see `forms/bringIntoView.ts`.
+    let undoLast: () => void = () => undefined;
     const keepInView = () => {
-      const element = fieldAndButton.current as unknown as Element | null;
-      element?.scrollIntoView?.({ block: 'nearest' });
+      undoLast();
+      undoLast = bringIntoView(fieldAndButton.current, 'nearest');
     };
     keepInView();
     window.addEventListener('resize', keepInView);
     window.visualViewport?.addEventListener('resize', keepInView);
     return () => {
+      undoLast();
       window.removeEventListener('resize', keepInView);
       window.visualViewport?.removeEventListener('resize', keepInView);
     };

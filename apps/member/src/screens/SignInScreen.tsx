@@ -9,6 +9,7 @@ import { Screen } from '../components/Screen';
 import { useAnnounce } from '../components/ScreenAnnouncer';
 import type { TextFieldInput } from '../components/TextField';
 import { TextField } from '../components/TextField';
+import { focusAndBringIntoView } from '../forms/bringIntoView';
 import { problemMessage } from '../forms/problems';
 import { useSubmission } from '../forms/useSubmission';
 import { t } from '../i18n';
@@ -44,7 +45,9 @@ export function SignInScreen({ email, onChangeEmail, onCodeRequested }: SignInSc
     const message = t('member.email.invalid');
     setEmailError(message);
     announce(message);
-    emailInput.current?.focus();
+    // The message is not on the page yet; the field is brought into view
+    // again once it is.
+    focusAndBringIntoView(emailInput.current);
   };
   const signedOutDuringUse = session.status === 'signedOut' && session.endedDuringUse;
 
