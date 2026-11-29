@@ -17,29 +17,29 @@
 
 ## 3. API
 
-- [ ] 3.1 Create the `apps/api` service with start-up validation of environment variables and an `.env.example`; verify by test that a missing required variable stops start-up with a message naming it
-- [ ] 3.2 Add request identifiers and structured request logging; verify by test that every response has a unique `X-Request-Id`, that the log line carries it with route, status and duration, and that no IP address or device identifier is logged
-- [ ] 3.3 Add error handling in the standard shape; verify by test the 404 for an unknown route, the 400 listing invalid fields, and that a forced failure returns 500 with no stack trace or internal detail
-- [ ] 3.4 Add the Postgres connection, Drizzle and a `migrate` command; verify the command succeeds against a local Postgres 16 and is safe to run twice
-- [ ] 3.5 Add `GET /v1/health` and `GET /v1/health/ready`; verify by test 200 for both with the database up, and 503 `not_ready` for readiness with 200 for health when the database is unreachable
-- [ ] 3.6 Add client identification and the minimum-version rule; verify by test: missing identification returns 400, an outdated Android or iOS version returns 426, a supported version is served, web is never rejected for version, and health routes need no identification
-- [ ] 3.7 Add `GET /v1/config` returning minimum versions and feature flags from configuration; verify by test the response shape and that an outdated app still receives 200
-- [ ] 3.8 Restrict cross-origin access to configured origins; verify by test that a configured origin is permitted and an unknown origin is not
-- [ ] 3.9 Add the contract compatibility check comparing the generated OpenAPI document with the baseline; verify it passes for an added optional field and fails, naming the difference, for a removed field
-- [ ] 3.10 Write `apps/api/README.md` covering how to run, test and migrate, and verify each documented command runs as written
+- [x] 3.1 Create the `apps/api` service with start-up validation of environment variables and an `.env.example`; verify by test that a missing required variable stops start-up with a message naming it
+- [x] 3.2 Add request identifiers and structured request logging; verify by test that every response has a unique `X-Request-Id`, that the log line carries it with route, status and duration, and that no IP address or device identifier is logged
+- [x] 3.3 Add error handling in the standard shape; verify by test the 404 for an unknown route, the 400 listing invalid fields, and that a forced failure returns 500 with no stack trace or internal detail
+- [x] 3.4 Add the Postgres connection, Drizzle and a `migrate` command; verify the command succeeds against a local Postgres 16 and is safe to run twice
+- [x] 3.5 Add `GET /v1/health` and `GET /v1/health/ready`; verify by test 200 for both with the database up, and 503 `not_ready` for readiness with 200 for health when the database is unreachable
+- [x] 3.6 Add client identification and the minimum-version rule; verify by test: missing identification returns 400, an outdated Android or iOS version returns 426, a supported version is served, web is never rejected for version, and health routes need no identification
+- [x] 3.7 Add `GET /v1/config` returning minimum versions and feature flags from configuration; verify by test the response shape and that an outdated app still receives 200
+- [x] 3.8 Restrict cross-origin access to configured origins; verify by test that a configured origin is permitted and an unknown origin is not
+- [x] 3.9 Add the contract compatibility check comparing the generated OpenAPI document with the baseline; verify it passes for an added optional field and fails, naming the difference, for a removed field
+- [x] 3.10 Write `apps/api/README.md` covering how to run, test and migrate, and verify each documented command runs as written
 
 ## 4. Member app shell
 
-- [ ] 4.1 Build shared text, button and screen components with accessibility roles and labels, scalable text and colour tokens; verify by test that text scaling is never disabled and that every token pair meets 4.5 to 1 contrast
-- [ ] 4.2 Build start-up: request configuration with a timeout, show an announced loading state, then the home screen with wording from the catalogue; verify with component tests for success and for a pending request
-- [ ] 4.3 Build the cannot-connect screen with retry; verify with component tests for no network, timeout, a server error, and a successful retry reaching the home screen
-- [ ] 4.4 Verify by test that configuration containing an unknown feature flag or field starts the app normally
-- [ ] 4.5 Mobile: build the update-required screen, shown when configuration reports a newer minimum version or any call returns `update_required`, with a store button for the platform; verify with component tests for both triggers on Android and iOS
-- [ ] 4.6 Mobile: verify by component test that the retry and update buttons are at least 48 by 48 density-independent pixels and that all three screens render their full text at the largest font scale
-- [ ] 4.7 Web: verify by test that the update-required screen never appears on web, including when configuration reports a newer minimum version
-- [ ] 4.8 Web: make the export instruct search engines not to index any page; verify with a Playwright test on every route
-- [ ] 4.9 Web: add Playwright tests with axe for the home, loading and cannot-connect states, keyboard-only operation with visible focus, and a readable layout at 200 percent text size; verify all pass with no violations
-- [ ] 4.10 Write `apps/member/README.md` covering how to run on web and Android and how to run the tests, and verify the web and test commands run as written
+- [x] 4.1 Build shared text, button and screen components with accessibility roles and labels, scalable text and colour tokens; verify by test that text scaling is never disabled and that every token pair meets 4.5 to 1 contrast
+- [x] 4.2 Build start-up: request configuration with a timeout, show an announced loading state, then the home screen with wording from the catalogue; verify with component tests for success and for a pending request
+- [x] 4.3 Build the cannot-connect screen with retry; verify with component tests for no network, timeout, a server error, and a successful retry reaching the home screen
+- [x] 4.4 Verify by test that configuration containing an unknown feature flag or field starts the app normally
+- [x] 4.5 Mobile: build the update-required screen, shown when configuration reports a newer minimum version or any call returns `update_required`, with a store button for the platform; verify with component tests for both triggers on Android and iOS
+- [x] 4.6 Mobile: verify by component test that the retry and update buttons are at least 48 by 48 density-independent pixels and that all three screens render their full text at the largest font scale
+- [x] 4.7 Web: verify by test that the update-required screen never appears on web, including when configuration reports a newer minimum version
+- [x] 4.8 Web: make the export instruct search engines not to index any page; verify with a Playwright test on every route
+- [x] 4.9 Web: add Playwright tests with axe for the home, loading and cannot-connect states, keyboard-only operation with visible focus, and a readable layout at 200 percent text size; verify all pass with no violations
+- [x] 4.10 Write `apps/member/README.md` covering how to run on web and Android and how to run the tests, and verify the web and test commands run as written
 
 ## 5. Public site
 

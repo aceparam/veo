@@ -1,0 +1,78 @@
+/*
+ * Sizes are in rem and em, never px, so the page follows the text size a
+ * person has chosen in their browser. Colours are tokens; each text and
+ * background pair is at least 4.5 to 1, checked in tests/accessibility.spec.ts.
+ */
+:root {
+  --color-background: #ffffff;
+  --color-text: #1f2328;
+  --color-link: #0b4a8f;
+  --color-focus: #0b4a8f;
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-background);
+  color: var(--color-text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    'Noto Sans',
+    sans-serif;
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 3rem;
+  overflow-wrap: break-word;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: 2rem;
+  line-height: 1.25;
+}
+
+p {
+  margin: 0 0 1rem;
+}
+
+.lead {
+  font-size: 1.25rem;
+}
+
+a {
+  display: inline-block;
+  padding: 0.5rem 0;
+  color: var(--color-link);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  text-decoration-thickness: 0.125em;
+}
+
+:focus-visible {
+  outline: 0.1875rem solid var(--color-focus);
+  outline-offset: 0.125rem;
+}

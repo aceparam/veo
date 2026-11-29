@@ -15,6 +15,9 @@ engineStrict: true
 allowBuilds:
   # Ships prebuilt binaries; its script is only a compile-from-source fallback.
   '@parcel/watcher': false
+  # Pulled in by drizzle-kit (apps/api, development only). The platform binary
+  # arrives as an optional dependency; the script only verifies it.
+  esbuild: false
 
 # Peer dependencies are never installed implicitly. A package that needs a
 # peer lists it in its own package.json at an exact version, so nothing enters

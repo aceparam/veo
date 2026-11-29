@@ -8,37 +8,41 @@
     "web": "expo start --web",
     "android": "expo start --android",
     "export:web": "expo export --platform web",
+    "serve:web": "expo serve --port 8091",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "test:e2e": "expo export --platform web && playwright test"
   },
   "dependencies": {
+    "@app/api-client": "workspace:*",
+    "@app/contract": "workspace:*",
     "@app/i18n": "workspace:*",
     "@expo/metro-runtime": "58.0.17",
     "expo": "58.1.0",
     "expo-constants": "58.0.16",
     "expo-linking": "58.0.17",
+    "expo-localization": "58.0.5",
     "expo-router": "58.0.33",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "4.30.1",
-    "react-native-web": "0.21.4"
+    "react-native-web": "0.21.4",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
     "@react-native/jest-preset": "0.88.1",
     "@testing-library/react-native": "14.1.0",
     "@types/jest": "30.0.0",
+    "@types/node": "22.20.7",
     "@types/react": "19.3.3",
     "jest": "30.5.2",
     "jest-expo": "58.0.16",
+    "playwright-core": "1.63.0",
     "test-renderer": "1.3.0",
     "typescript": "6.0.3"
-  },
-  "jest": {
-    "preset": "jest-expo",
-    "transformIgnorePatterns": [
-      "node_modules/(?!(.pnpm|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg))"
-    ]
   }
 }
