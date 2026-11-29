@@ -4,7 +4,7 @@
 //   node scripts/measure-web.mts
 //
 // It builds the export, starts the real API against the real Postgres, serves
-// the export gzip-compressed, and loads the home page five times with
+// the export gzip-compressed, and loads the first page five times with
 // Lighthouse CI under the standard mobile test profile. It prints the median
 // of each measurement next to its budget.
 //
@@ -62,7 +62,11 @@ function measure(report: Report, measurement: string): number | undefined {
   return audit?.details?.items?.find((item) => item.resourceType === resourceType)?.transferSize;
 }
 
-/** Whether the page got its configuration from the API, so the home screen was what rendered. */
+/**
+ * Whether the page got its configuration from the API, so that what rendered
+ * was the app's first screen: sign-in, since nobody is signed in during a
+ * measurement.
+ */
 function reachedTheApi(report: Report): boolean {
   const requests = report.audits['network-requests']?.details?.items ?? [];
   return requests.some(
@@ -88,7 +92,7 @@ async function lighthouse(): Promise<void> {
   if (exitCode !== 0) throw new Error(`Lighthouse CI failed with exit code ${String(exitCode)}.`);
 }
 
-/** The scripts the built home page asks for, with their sizes as files. */
+/** The scripts the built first page asks for, with their sizes as files. */
 function firstLoadScripts(): { file: string; bytes: number; gzipBytes: number }[] {
   const html = readFileSync(path.join(REAL_EXPORT_DIRECTORY, 'index.html'), 'utf8');
   const sources = new Set(
@@ -132,14 +136,14 @@ async function main(): Promise<boolean> {
   if (withoutApi > 0) {
     console.error(
       `In ${withoutApi} of ${reports.length} runs the page did not get its configuration from the API, ` +
-        'so what was measured was not the home screen. The measurement is not valid.',
+        'so what was measured was not the sign-in screen. The measurement is not valid.',
     );
     return false;
   }
 
-  console.log(`\nMember web export, home page, ${new Date().toISOString().slice(0, 10)}.`);
+  console.log(`\nMember web export, first page, ${new Date().toISOString().slice(0, 10)}.`);
   console.log(
-    `Lighthouse mobile profile, ${reports.length} runs, home screen rendered from the real API in every run.`,
+    `Lighthouse mobile profile, ${reports.length} runs, signed out: the sign-in screen rendered from the real API in every run.`,
   );
   console.log('Median of each measurement, with its budget (nothing is enforced):');
   for (const [measurement, limit] of Object.entries(budgets)) {
@@ -159,7 +163,7 @@ async function main(): Promise<boolean> {
 
   const scripts = firstLoadScripts();
   const total = scripts.reduce((sum, script) => sum + script.gzipBytes, 0);
-  console.log('\nScripts the home page loads, as files (gzip at the default level):');
+  console.log('\nScripts the first page loads, as files (gzip at the default level):');
   for (const script of scripts.sort((a, b) => b.gzipBytes - a.gzipBytes)) {
     console.log(`  ${script.file}: ${script.gzipBytes} bytes gzipped, ${script.bytes} bytes raw`);
   }

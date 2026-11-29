@@ -25,6 +25,10 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: 0,
   reporter: 'list',
+  // Every step here waits on a real service and a real database, on machines
+  // that can be slow, so a screen is given longer to appear than the default
+  // five seconds.
+  expect: { timeout: 10_000 },
   use: {
     baseURL: REAL_WEB_ORIGIN,
     trace: 'off',

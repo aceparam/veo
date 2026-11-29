@@ -42,6 +42,14 @@ import {
 /** The English wording, which is what a browser set to English is shown. */
 const { t } = createTranslator('en');
 
+/**
+ * The API as this test process reaches it when it calls the API itself, with
+ * no browser. A browser finds `localhost` at this address whatever the
+ * machine's own name lookup says; Node asks the machine, so it is given the
+ * address.
+ */
+const API_FROM_HERE = REAL_API_BASE_URL.replace('localhost', '127.0.0.1');
+
 /** The request lines the API has logged so far. */
 function loggedRequests(api: RunningApi): ApiEvent[] {
   return api.events().filter((entry) => entry.event === 'request');
@@ -103,7 +111,7 @@ test.describe('the web app against the real API', () => {
   }) => {
     api = await startRealApi();
     // The service is really connected to Postgres, not merely running.
-    const ready = await request.get(`${REAL_API_BASE_URL}/v1/health/ready`);
+    const ready = await request.get(`${API_FROM_HERE}/v1/health/ready`);
     expect(ready.status()).toBe(200);
 
     const problems = watchForProblems(page);
@@ -321,7 +329,7 @@ async function watchApiTraffic(page: Page, secret: string): Promise<() => Exchan
 
 /** Asks the API for the account directly, the way a browser page on `origin` holding this session would. */
 async function accountWithSession(secret: string, origin: string) {
-  const response = await fetch(`${REAL_API_BASE_URL}/v1/account`, {
+  const response = await fetch(`${API_FROM_HERE}/v1/account`, {
     headers: { ...identification, Origin: origin, Cookie: `${SESSION_COOKIE}=${secret}` },
   });
   return { status: response.status, body: (await response.json()) as unknown };
