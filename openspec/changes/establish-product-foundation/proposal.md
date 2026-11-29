@@ -32,6 +32,8 @@ site, and see every check pass in CI.
   the result, because the choice of one codebase for web and mobile depends on
   it.
 - Record the stack and the build, test, lint and run commands in `CLAUDE.md`.
+- Publish a preview of the public site to GitHub Pages, kept out of search
+  engines, so the founder can look at it in a browser.
 
 Surfaces: web and mobile are both affected. The API serves both.
 
@@ -43,8 +45,10 @@ Out of scope, each a later change:
 
 - Sign-in, profiles, verification, groups, Q&A and every other member feature.
 - The moderation console.
-- Creating cloud accounts and deploying anywhere. This needs the founder's
-  accounts (hosting, app stores, SMS sender registration).
+- Creating cloud accounts and production deployment. This needs the founder's
+  accounts (hosting, app stores, SMS sender registration). The one exception,
+  added at the founder's request after the skeleton was built, is a preview of
+  the public site on GitHub Pages, which needs no new account.
 - The phase 0 waitlist page, which collects personal data and needs its own
   privacy review.
 - A final product name. "Veo" is treated as a codename, so nothing in the code

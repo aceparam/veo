@@ -13,17 +13,19 @@ script has loaded and without scripts at all.
 Install the workspace's dependencies first (see the README in the repository
 root). Run these from the repository root.
 
-| Command                                | What it does                                                                                    |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `pnpm --filter @app/site dev`          | Starts the development server on <http://localhost:3100>, reloading as files change.            |
-| `pnpm --filter @app/site build`        | Builds the production site into `.next/`.                                                       |
-| `pnpm --filter @app/site start`        | Serves the production build on <http://localhost:3100>. Build first.                            |
-| `pnpm --filter @app/site typecheck`    | Generates the route types and type-checks the site, its tests and its tool configuration.       |
-| `pnpm --filter @app/site test`         | Builds the site, then runs every test against the build.                                        |
-| `pnpm --filter @app/site test:e2e`     | Runs the tests against the build that is already in `.next/`. Quicker when only a test changed. |
-| `pnpm --filter @app/site budget`       | Builds the site, then measures the landing page against the performance budget.                 |
-| `pnpm exec eslint apps/site`           | Lints the site.                                                                                 |
-| `pnpm exec prettier --check apps/site` | Checks formatting.                                                                              |
+| Command                                 | What it does                                                                                    |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `pnpm --filter @app/site dev`           | Starts the development server on <http://localhost:3100>, reloading as files change.            |
+| `pnpm --filter @app/site build`         | Builds the production site into `.next/`.                                                       |
+| `pnpm --filter @app/site start`         | Serves the production build on <http://localhost:3100>. Build first.                            |
+| `pnpm --filter @app/site typecheck`     | Generates the route types and type-checks the site, its tests and its tool configuration.       |
+| `pnpm --filter @app/site test`          | Builds the site, then runs every test against the build.                                        |
+| `pnpm --filter @app/site test:e2e`      | Runs the tests against the build that is already in `.next/`. Quicker when only a test changed. |
+| `pnpm --filter @app/site budget`        | Builds the site, then measures the landing page against the performance budget.                 |
+| `pnpm --filter @app/site build:preview` | Builds the site as plain files in `out/`, as a preview under a path prefix (see below).         |
+| `pnpm --filter @app/site test:preview`  | Builds that preview, then tests it in a browser, served as plain files.                         |
+| `pnpm exec eslint apps/site`            | Lints the site.                                                                                 |
+| `pnpm exec prettier --check apps/site`  | Checks formatting.                                                                              |
 
 To run one test file, pass it to `test:e2e`:
 
@@ -36,11 +38,12 @@ POSIX shell (Linux, macOS, or WSL on Windows).
 
 ### Ports
 
-| Port | Used by                               | Change it with     |
-| ---- | ------------------------------------- | ------------------ |
-| 3100 | `dev` and `start`                     | not configurable   |
-| 3101 | the build served for the tests        | `SITE_TEST_PORT`   |
-| 3102 | the build served for the budget check | `SITE_BUDGET_PORT` |
+| Port | Used by                                 | Change it with      |
+| ---- | --------------------------------------- | ------------------- |
+| 3100 | `dev` and `start`                       | not configurable    |
+| 3101 | the build served for the tests          | `SITE_TEST_PORT`    |
+| 3102 | the build served for the budget check   | `SITE_BUDGET_PORT`  |
+| 3103 | the static preview served for its tests | `SITE_PREVIEW_PORT` |
 
 The tests and the budget check start and stop their own server, so they can run
 while `dev` is running.
@@ -181,19 +184,54 @@ The tests use the Chromium that Playwright installs for the pinned
 `@playwright/test` version. The budget check uses the same browser unless the
 `CHROME_PATH` environment variable names another one.
 
+## Preview on a static host
+
+`.github/workflows/pages.yml` publishes a preview of the site to GitHub Pages
+whenever `main` changes. It is for looking at the site, not its production
+hosting. A repository administrator has to switch it on once: in the
+repository's Settings, under Pages, set "Source" to "GitHub Actions".
+
+The preview differs from a normal build in three ways, each set by an
+environment variable when the site is built:
+
+| Variable               | Effect                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `SITE_STATIC_EXPORT=1` | Writes the site to `out/` as plain files, with no server.                                     |
+| `SITE_BASE_PATH`       | The path prefix the site is served under, such as `/name`. Empty means the root of the host.  |
+| `SITE_PREVIEW=1`       | Marks the build as a preview: no page is indexable, including pages marked as public content. |
+
+`build:preview` sets all three, with `/preview` as the prefix unless
+`SITE_BASE_PATH` is already set; the workflow sets it to the prefix GitHub
+Pages reports. `test:preview` then serves `out/` as plain files under that
+prefix (`scripts/serve-export.ts`) and checks in a browser that every asset
+loads, that the not-found page works and links back to the landing page, and
+that nothing is indexable.
+
+Things to know:
+
+- `build:preview` writes to `.next/` as well as `out/`, replacing the normal
+  build. Run `build` again before `start` or `test:e2e`.
+- A static host cannot send the `X-Robots-Tag` header, so on the preview the
+  instruction to search engines is only the tag in each page.
+- The preview is public: anyone with the address can read it. GitHub, as the
+  host, sees each visitor's IP address. The site itself still sets no cookie
+  and collects nothing.
+
 ## Configuration
 
-The site reads no configuration when it is built or served, and nothing in it
-is secret. `.env.example` lists the optional variables that adjust the test and
+The site reads no configuration when it is served, and nothing in it is
+secret. The three build settings above are the only ones a build reads.
+`.env.example` also lists the optional variables that adjust the test and
 budget tools:
 
-| Variable                              | Purpose                                                          |
-| ------------------------------------- | ---------------------------------------------------------------- |
-| `SITE_TEST_PORT`                      | Port for the build served during tests. Default 3101.            |
-| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | Chromium for the tests, if not the one Playwright installed.     |
-| `SITE_BUDGET_PORT`                    | Port for the build served during the budget check. Default 3102. |
-| `CHROME_PATH`                         | Chrome or Chromium for the budget check.                         |
-| `SITE_BUDGET_CHROME_FLAGS`            | Flags for that browser. Default `--headless=new --no-sandbox`.   |
+| Variable                              | Purpose                                                            |
+| ------------------------------------- | ------------------------------------------------------------------ |
+| `SITE_TEST_PORT`                      | Port for the build served during tests. Default 3101.              |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | Chromium for the tests, if not the one Playwright installed.       |
+| `SITE_BUDGET_PORT`                    | Port for the build served during the budget check. Default 3102.   |
+| `CHROME_PATH`                         | Chrome or Chromium for the budget check.                           |
+| `SITE_BUDGET_CHROME_FLAGS`            | Flags for that browser. Default `--headless=new --no-sandbox`.     |
+| `SITE_PREVIEW_PORT`                   | Port for the static preview served during its tests. Default 3103. |
 
 When the site first needs a real setting, validate it at start-up with a
 schema, as the other applications do, and add it to `.env.example`.

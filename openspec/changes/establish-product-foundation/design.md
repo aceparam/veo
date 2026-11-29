@@ -237,6 +237,32 @@ a schema so that a missing value fails fast with a clear message. Each app
 commits an `.env.example` with placeholders. No secret is committed. Nothing
 in the member app or site bundles is treated as secret.
 
+### 12. A preview of the public site on GitHub Pages
+
+Added at the founder's request once the skeleton was built, so the site can be
+looked at in a browser. It is a preview, not the production hosting decision,
+which still belongs to the deployment change.
+
+- The site is built as plain files (a static export) and served under the
+  path prefix GitHub Pages gives a repository. The prefix is read from the
+  Pages settings at build time, so a custom domain later needs no code change.
+- The build is marked as a preview, which closes every page to search
+  engines, including the landing page. The wording is placeholder copy under
+  a codename with a known trademark conflict, and should not be indexed.
+- GitHub lets only the default branch deploy to Pages, so the workflow runs
+  on `main` and can be started by hand. Switching Pages on is a repository
+  setting that only an administrator can change.
+- The preview is tested as it is served: the workflow, and CI on every pull
+  request, build the export and check it in a browser from a plain file
+  server under a prefix.
+
+Trade-offs: a static host cannot send the `X-Robots-Tag` header, so the
+instruction to search engines is only the tag in each page. The preview is
+public to anyone with the address, and GitHub as host sees visitors' IP
+addresses; the site itself still sets no cookie and collects nothing. The
+member web app is not published, because it needs the API, which is not
+deployed.
+
 ## Risks / Trade-offs
 
 - [Expo web output is too heavy for the target phones] → Measured in this
@@ -334,6 +360,12 @@ Unresolved, visible until settled:
 - **On-device checks.** Android large-text and TalkBack checks, and the
   low-cost phone check, need a person with a device.
 - **iOS.** Not built or verified in this change.
+- **Site preview on GitHub Pages.** Added after the persona reviews, at the
+  founder's request; no persona has reviewed it. It makes the landing page's
+  placeholder wording, including the phrase "a verified community", readable
+  by anyone with the address, though not indexable. The workflow has not run
+  yet: it needs Pages switched on in the repository settings and the work
+  merged to `main`.
 - **Dependency licences.** The licence check passes, but only with decisions
   recorded in `scripts/licence-policy.mjs` that legal counsel has not seen and
   that are pending confirmation by a qualified lawyer:

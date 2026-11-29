@@ -85,7 +85,9 @@ phone or emulator is described in `apps/member/README.md`.
 | `pnpm check:secrets`                         | Scans every commit and the current files for credentials.                                       |
 
 `.github/workflows/ci.yml` runs all of them on every pull request, and also
-compiles the Android debug package. `pnpm --filter @app/member measure:web`
+compiles the Android debug package. `.github/workflows/pages.yml` publishes a
+preview of the public site to GitHub Pages when `main` changes; see
+`apps/site/README.md`. `pnpm --filter @app/member measure:web`
 measures the member web app against the web performance budget; it reports
 and never fails a build.
 

@@ -10,7 +10,7 @@ The technology stack is chosen and the foundation is built: a TypeScript
 monorepo (pnpm workspace) with three applications and three shared packages,
 from the OpenSpec change `establish-product-foundation`. It is a skeleton. There are no member
 features, no sign-in and no stored personal data, and nothing is deployed
-anywhere.
+except a non-indexable preview of the public site on GitHub Pages.
 
 | Path | What it is |
 |---|---|
@@ -155,5 +155,8 @@ To work on one workspace, filter: `pnpm --filter @app/api test`,
 `pnpm --filter @app/site dev`. After changing the contract, run
 `pnpm --filter @app/contract openapi:generate` and commit the result.
 `.github/workflows/ci.yml` runs all of the above except `dev` and
-`measure:web`, plus an Android debug build. There is no deploy command:
-nothing is deployed yet.
+`measure:web`, plus an Android debug build. Nothing is deployed except a
+preview of the public site: `.github/workflows/pages.yml` publishes it to
+GitHub Pages when `main` changes (`pnpm --filter @app/site test:preview`
+builds and tests the same thing locally). It is a preview, kept out of search
+engines, and not production hosting.

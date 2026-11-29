@@ -112,6 +112,12 @@ jobs:
       - name: Run the tests
         run: pnpm test
 
+      # The site as plain files under a path prefix, as the GitHub Pages
+      # preview serves it (pages.yml). This rebuilds the site, so it runs after
+      # the tests that use the normal build.
+      - name: Test the static preview of the site
+        run: pnpm --filter @app/site test:preview
+
       - name: Check the API contract against the baseline on main
         run: pnpm --filter @app/api contract:check --baseline-ref origin/main
 

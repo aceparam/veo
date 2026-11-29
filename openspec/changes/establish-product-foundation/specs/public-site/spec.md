@@ -79,3 +79,31 @@ language, full keyboard operation with visible focus, and a readable layout at
 #### Scenario: Enlarged text
 - **WHEN** the browser text size is set to 200 percent
 - **THEN** the landing page remains readable without horizontal scrolling
+
+### Requirement: Served under a path prefix
+Surface: web. The public site SHALL work when it is served as plain files
+under a path prefix instead of at the root of a host: its pages, styles,
+scripts and links all resolve under that prefix.
+
+#### Scenario: Landing page under a prefix
+- **WHEN** a person opens the landing page of a build made for the prefix `/name` at `/name/`
+- **THEN** the page shows the product description with its styles applied
+- **AND** no request for a style, script or other asset fails or leaves the prefix
+
+#### Scenario: Not-found page under a prefix
+- **WHEN** a person opens a path under the prefix that does not exist
+- **THEN** the site responds with status 404 and a page whose link returns to the landing page under the prefix
+
+### Requirement: Preview builds are not indexable
+Surface: web. A build of the public site that is marked as a preview SHALL
+instruct search engines not to index any page, including pages marked as
+public content, so that unfinished wording under a working name does not
+appear in search results.
+
+#### Scenario: Landing page in a preview
+- **WHEN** a search engine requests the landing page of a preview build
+- **THEN** the page instructs it not to index the page
+
+#### Scenario: Landing page in a normal build
+- **WHEN** a search engine requests the landing page of a build that is not marked as a preview
+- **THEN** the page permits indexing

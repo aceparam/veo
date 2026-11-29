@@ -12,6 +12,9 @@ import type { Metadata } from 'next';
  * `tests/indexing.spec.ts` lists the routes that are meant to be public and
  * checks every route in the build against that list, so marking a page public
  * is a deliberate change in two places.
+ *
+ * A preview build is the one exception in the other direction: in it no page
+ * is indexable at all, whatever it is marked as (see `isPreviewBuild`).
  */
 
 type Robots = NonNullable<Metadata['robots']>;
@@ -31,5 +34,16 @@ export const indexable = { index: true, follow: true } as const satisfies Robots
  * `robots` cannot be passed in: this function is the only place that sets it.
  */
 export function publicContent(metadata: Omit<Metadata, 'robots'>): Metadata {
-  return { ...metadata, robots: indexable };
+  return { ...metadata, robots: isPreviewBuild() ? notIndexable : indexable };
+}
+
+/**
+ * Whether this build is a preview (`SITE_PREVIEW=1` when it is built).
+ *
+ * A preview shows unfinished work at a public address, so nothing in it may
+ * be indexed: `publicContent` then leaves even public pages closed to search
+ * engines.
+ */
+export function isPreviewBuild(): boolean {
+  return process.env.SITE_PREVIEW === '1';
 }

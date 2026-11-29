@@ -11,6 +11,8 @@
     "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
     "test": "pnpm run build && playwright test --trace off",
     "test:e2e": "playwright test --trace off",
+    "build:preview": "NEXT_TELEMETRY_DISABLED=1 SITE_STATIC_EXPORT=1 SITE_PREVIEW=1 SITE_BASE_PATH=${SITE_BASE_PATH-/preview} next build",
+    "test:preview": "pnpm run build:preview && playwright test --config playwright.preview.config.ts --trace off",
     "budget": "pnpm run build && pnpm run budget:measure",
     "budget:measure": "lhci collect && node scripts/budget-summary.ts && lhci assert"
   },
