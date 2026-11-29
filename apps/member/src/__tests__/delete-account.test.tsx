@@ -2,7 +2,7 @@
 // "Deletion explained first", "Deletion confirmed" and "Wrong confirmation
 // code"; and from specs/member-sign-in: "Sign-in limit does not block
 // deletion" (the app asks for a deletion code on its own route).
-import { CLOSED_ACCOUNT_RETENTION_DAYS } from '@app/contract';
+import { CLOSED_ACCOUNT_RETENTION_DAYS, EMAIL_SERVICE_RETENTION_DAYS } from '@app/contract';
 import { createTranslator } from '@app/i18n';
 import { act, screen } from '@testing-library/react-native';
 
@@ -53,6 +53,11 @@ describe(`deleting the account on ${testPlatform}`, () => {
       expect(said).toContain(
         'your email address, the date you joined, the date you deleted your account, and what you agreed to',
       );
+      // What deletion cannot remove at once, straight after what is kept.
+      expect(EMAIL_SERVICE_RETENTION_DAYS).toBe(30);
+      expect(said).toContain(
+        'Backup copies of our database are overwritten within about a week, and the company that delivers our emails keeps its record of emails sent to you for up to 30 days.',
+      );
       // Why: both reasons, and that the first is not yet settled.
       expect(said).toContain('We keep it for two reasons.');
       expect(said).toContain(
@@ -71,6 +76,27 @@ describe(`deleting the account on ${testPlatform}`, () => {
       // All of it before anything was asked of the API.
       expect(api.requestsTo(DELETION_CODES)).toHaveLength(0);
       expect(api.requestsTo(DELETE)).toHaveLength(0);
+    });
+
+    it('says, after what is kept and before why, that backup copies and the email service’s records outlast deletion for a time', async () => {
+      await openDeleteAccount(stubApi());
+
+      const copies = t('member.deleteAccount.copies', {
+        emailDays: EMAIL_SERVICE_RETENTION_DAYS,
+      });
+      expect(screen.getByText(copies)).toBeOnTheScreen();
+      // The number shown is the contract's, with no placeholder left in the sentence.
+      expect(copies).toContain(`for up to ${EMAIL_SERVICE_RETENTION_DAYS} days.`);
+      expect(copies).not.toMatch(/[{}]/);
+
+      const said = everythingSaidIn(screen.getByTestId('delete-account-screen'));
+      const position = (text: string) => said.indexOf(text);
+      const kept = t('member.deleteAccount.kept', { days: CLOSED_ACCOUNT_RETENTION_DAYS });
+      expect(position(kept)).toBeGreaterThan(-1);
+      expect(position(copies)).toBe(position(kept) + 1);
+      expect(position(t('member.deleteAccount.why'))).toBe(position(copies) + 1);
+      // Said before anything can be sent.
+      expect(position(copies)).toBeLessThan(position(t('member.deleteAccount.sendCode')));
     });
 
     it('offers one main action, sending the code, and a way to keep the account', async () => {

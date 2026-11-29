@@ -28,6 +28,13 @@ import {
 } from './support/flows.ts';
 import { codesPrinted, runCommand } from './support/operator.ts';
 import { runNode, startService } from './support/process.ts';
+import {
+  codeHandedOver,
+  startResendStub,
+  TEST_FROM_ADDRESS,
+  TEST_SENDING_CREDENTIAL,
+  VENDOR_ANSWER_MARKER,
+} from './support/resend-stub.ts';
 
 const { db } = fileTestDatabase();
 
@@ -110,7 +117,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       secrets.add(code);
       secrets.add(hashSecret(code));
     }
-    const revoked = await runCommand(testApp, ['invite:revoke', toRevoke]);
+    const revoked = await runCommand(testApp, ['invite:revoke'], toRevoke);
 
     // Invitations are checked: valid, revoked, unknown, malformed.
     await record.call('checkInvitation', { body: { invitationCode: invitation } });
@@ -191,15 +198,27 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     await record.call('signOut', { client: asApp });
     await record.call('account', { client: asApp });
 
-    // The operator suspends, restores and ends sessions.
+    // The operator suspends, restores, ends sessions and deletes, with the
+    // address on standard input; and, by mistake, with it on the command line.
     const commands = [
+      await runCommand(testApp, ['account:suspend'], RAVI),
+      await runCommand(testApp, ['account:restore'], RAVI),
+      await runCommand(testApp, ['account:end-sessions'], RAVI),
+      await runCommand(testApp, ['account:suspend'], STRANGER),
+      await runCommand(testApp, ['account:delete'], STRANGER),
       await runCommand(testApp, ['account:suspend', RAVI]),
-      await runCommand(testApp, ['account:restore', RAVI]),
-      await runCommand(testApp, ['account:end-sessions', RAVI]),
-      await runCommand(testApp, ['account:suspend', STRANGER]),
+      await runCommand(testApp, ['account:delete', RAVI], RAVI),
+      await runCommand(testApp, ['account:restore'], `${RAVI}, ${STRANGER}`),
+      await runCommand(testApp, ['invite:revoke', second]),
+      await runCommand(testApp, ['invite:revoke'], 'unknown-invitation-code-leaktest'),
+      await runCommand(testApp, ['account:delete'], RAVI),
+      await runCommand(testApp, ['account:delete'], RAVI),
       await runCommand(testApp, ['data:purge']),
       revoked,
     ];
+    expect(commands.map((command) => command.exitCode)).toEqual([
+      0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0,
+    ]);
 
     // Deleting an account: a wrong code, a sign-in code, then the right one.
     await record.call('requestAccountDeletionCode', { client: asBrowser });
@@ -262,7 +281,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
 
     // What the account commands print holds no address either.
     for (const command of commands) {
-      const printed = [...command.printed, ...command.complaints].join('\n');
+      const printed = [...command.printed, ...command.complaints, ...command.asked].join('\n');
       for (const secret of secrets) expect(printed).not.toContain(secret);
     }
   });
@@ -450,5 +469,134 @@ describe('the running service', () => {
     // The development sender's lines are the exception, and they are not log lines.
     expect(emails[0]).toContain(ASHA);
     expect(JSON.parse(emails[0] ?? '{}')).not.toHaveProperty('level');
+  });
+});
+
+describe('the running service with the real email sender', () => {
+  it('prints no address, code, credential or answer of the delivery service at all, whether the email is accepted or not', async () => {
+    const stub = await startResendStub();
+    const environment = {
+      ...serviceEnvironment,
+      ...documentEnvironment,
+      EMAIL_SENDER: 'resend',
+      RESEND_API_KEY: TEST_SENDING_CREDENTIAL,
+      EMAIL_FROM: TEST_FROM_ADDRESS,
+      TRUSTED_PROXY_HEADER: 'X-Real-Client-Address',
+      DATABASE_URL: testDatabaseUrl(),
+    };
+    const created = await runNode(
+      'src/operator.ts',
+      { DATABASE_URL: testDatabaseUrl(), MEMBER_APP_URL: serviceEnvironment.MEMBER_APP_URL },
+      ['invite:create', '--count', '1'],
+    );
+    const invitation = /^Code: (.+)$/m.exec(created.stdout)?.[1] ?? '';
+    expect(invitation).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    // The real service and the real sender. Only the machine its one request
+    // reaches is replaced, from outside the service: see the preload file.
+    const service = await startService(
+      { ...environment, TEST_RESEND_STUB_URL: stub.url },
+      { nodeOptions: ['--import', './test/support/resend-stub-preload.ts'] },
+    );
+    const secrets = new Set<string>([
+      ASHA,
+      'leaktest',
+      invitation,
+      hashSecret(invitation),
+      NETWORK,
+      TEST_SENDING_CREDENTIAL,
+      VENDOR_ANSWER_MARKER,
+      TEST_FROM_ADDRESS,
+    ]);
+    const request = (
+      path: string,
+      method: string,
+      body?: unknown,
+      extra: Record<string, string> = {},
+    ) =>
+      fetch(`${service.baseUrl}${path}`, {
+        method,
+        headers: {
+          'X-Client-Platform': 'web',
+          'X-Client-Version': '1.0.0',
+          'X-Real-Client-Address': NETWORK,
+          Origin: MEMBER_ORIGIN,
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...extra,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const failures = () =>
+      service
+        .output()
+        .split('\n')
+        .filter((line) => line.includes('"event":"background_task_failed"'))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    let finished;
+    try {
+      // Refused, then out of allowance: the answers repeat the address and the credential.
+      stub.answer({ kind: 'refuse', status: 422, name: 'validation_error' });
+      expect(
+        (await request(apiPaths.requestSignInCode, 'POST', signUpRequest(ASHA, invitation))).status,
+      ).toBe(202);
+      await expect.poll(() => failures().length).toBe(1);
+      stub.answer({ kind: 'refuse', status: 429, name: 'daily_quota_exceeded' });
+      expect(
+        (await request(apiPaths.requestSignInCode, 'POST', signUpRequest(ASHA, invitation))).status,
+      ).toBe(202);
+      await expect.poll(() => failures().length).toBe(2);
+      expect(failures().map((failure) => failure.reason)).toEqual([
+        'email_refused',
+        'email_quota_exhausted',
+      ]);
+      for (const refused of stub.requests) {
+        secrets.add(/\b(\d{6})\b/.exec((refused.json as { text: string }).text)?.[1] ?? 'none');
+      }
+
+      // Accepted: the person signs up, with the code the delivery service was handed.
+      stub.answer({ kind: 'accept' });
+      expect(
+        (await request(apiPaths.requestSignInCode, 'POST', signUpRequest(ASHA, invitation))).status,
+      ).toBe(202);
+      await expect.poll(() => stub.requests.length).toBe(3);
+      expect(stub.requests[2]?.json).toMatchObject({ from: TEST_FROM_ADDRESS, to: [ASHA] });
+      expect(stub.requests[2]?.headers.authorization).toBe(`Bearer ${TEST_SENDING_CREDENTIAL}`);
+      const code = codeHandedOver(stub, ASHA);
+      secrets.add(code);
+      const signedIn = await request(apiPaths.verifySignInCode, 'POST', { email: ASHA, code });
+      expect(signedIn.status).toBe(200);
+      const secret = sessionCookieOf(signedIn) ?? '';
+      secrets.add(secret);
+      secrets.add(hashSecret(secret));
+      const cookie = { Cookie: `${SESSION_COOKIE_NAME}=${secret}` };
+
+      // Deleting the account: the deletion email goes the same way.
+      expect(
+        (await request(apiPaths.requestAccountDeletionCode, 'POST', undefined, cookie)).status,
+      ).toBe(202);
+      await expect.poll(() => stub.requests.length).toBe(4);
+      const deletion = codeHandedOver(stub, ASHA);
+      secrets.add(deletion);
+      expect(
+        (await request(apiPaths.deleteAccount, 'DELETE', { code: deletion }, cookie)).status,
+      ).toBe(200);
+    } finally {
+      finished = await service.stop();
+      await stub.close();
+    }
+
+    expect(finished.exitCode).toBe(0);
+    expect(finished.stderr).toBe('');
+    const lines = finished.stdout.split('\n').filter((line) => line !== '');
+    expect(lines.length).toBeGreaterThan(8);
+    expect(secrets.size).toBeGreaterThan(12);
+    for (const line of lines) {
+      for (const secret of secrets) expect(line, `a line holds ${secret}`).not.toContain(secret);
+      expect(line).not.toContain('@');
+      // With the real sender every line is a structured log line: nothing prints an email.
+      expect(JSON.parse(line)).toHaveProperty('level');
+      expect(line).not.toContain(DEVELOPMENT_EMAIL_EVENT);
+    }
   });
 });

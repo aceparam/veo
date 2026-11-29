@@ -1,4 +1,4 @@
-import { isIPv6 } from 'node:net';
+import { isIP, isIPv6 } from 'node:net';
 
 import { lte, sql } from 'drizzle-orm';
 
@@ -49,8 +49,21 @@ export type NetworkOriginResolver = (request: Request) => string | null;
 /** Knows no origin, so every request falls into the shared bucket. */
 export const unknownNetworkOrigin: NetworkOriginResolver = () => null;
 
-/** The longest value of the trusted header that is taken as an address. */
+/** The longest value of the trusted header that is looked at. */
 const ADDRESS_MAX_LENGTH = 100;
+
+/**
+ * Why a request has no usable caller's address although the service is told
+ * which header carries it:
+ *
+ * - `missing`: the request did not have the header, or it was empty;
+ * - `not_an_address`: the header held something that is neither an IPv4 nor
+ *   an IPv6 address, for example an address with a port.
+ *
+ * Either means the host in front of the service is not set up as the service
+ * was told, so it is worth a warning. The value itself is never passed on.
+ */
+export type UnusableCallerAddress = 'missing' | 'not_an_address';
 
 /**
  * Reads the network origin from the one request header the host is known to
@@ -60,14 +73,30 @@ const ADDRESS_MAX_LENGTH = 100;
  *
  * Where the header holds a list, the last entry is used. That is the one
  * written by the proxy nearest to the service; earlier entries are whatever
- * the client claimed. A request without the header has no known origin.
+ * the client claimed.
+ *
+ * The entry must be an IPv4 or an IPv6 address and nothing more. Anything
+ * else has no known origin and is counted in the one shared bucket: text, an
+ * empty value, and an address with its port (`203.0.113.7:44321`), which
+ * would otherwise give every new connection a count of its own and so no
+ * limit at all. `onUnusable` is told each time, with the reason and without
+ * the value.
  */
-export function trustedHeaderOrigin(header: string): NetworkOriginResolver {
+export function trustedHeaderOrigin(
+  header: string,
+  onUnusable: (reason: UnusableCallerAddress) => void = () => undefined,
+): NetworkOriginResolver {
   return (request) => {
-    const value = request.headers.get(header);
-    if (value === null) return null;
-    const address = value.split(',').at(-1)?.trim().toLowerCase() ?? '';
-    return address === '' || address.length > ADDRESS_MAX_LENGTH ? null : address;
+    const address = request.headers.get(header)?.split(',').at(-1)?.trim().toLowerCase() ?? '';
+    if (address === '') {
+      onUnusable('missing');
+      return null;
+    }
+    if (address.length > ADDRESS_MAX_LENGTH || isIP(address) === 0) {
+      onUnusable('not_an_address');
+      return null;
+    }
+    return address;
   };
 }
 
@@ -109,7 +138,9 @@ function ipv6Groups(address: string): number[] | null {
  * - An IPv4 address written as IPv6 (`::ffff:203.0.113.7`) is counted as
  *   that IPv4 address, so a caller is one caller whichever way the host
  *   reports it.
- * - Anything else, an IPv4 address included, is counted as it is.
+ * - Anything else, an IPv4 address included, is counted as it is. The
+ *   running service never gets that far with something that is not an
+ *   address: `trustedHeaderOrigin` has already put it in the shared bucket.
  */
 export function networkOriginSubject(origin: string): string {
   let address = origin.trim().toLowerCase();
@@ -149,7 +180,11 @@ export type LimitDecision =
     };
 
 export interface RateLimiter {
-  /** Counts one request to a limited route against the network origin it came from. */
+  /**
+   * Counts one request to a limited route against the network origin it came
+   * from. It asks for the origin once, so whatever the resolver reports about
+   * a request is reported once.
+   */
   countRequest(limit: RequestLimit, request: Request): Promise<LimitDecision>;
   /** Counts one code requested for an email address. The address must be the normalised one. */
   countCode(limit: CodeLimit, email: string): Promise<LimitDecision>;

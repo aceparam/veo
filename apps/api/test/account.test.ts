@@ -495,10 +495,10 @@ describe('what deleting an account leaves behind', () => {
 
     // A history with every kind of event an account can have before it is deleted.
     testApp.clock.advance(DAY);
-    expect((await runCommand(testApp, ['account:suspend', member.email])).exitCode).toBe(0);
-    expect((await runCommand(testApp, ['account:restore', member.email])).exitCode).toBe(0);
+    expect((await runCommand(testApp, ['account:suspend'], member.email)).exitCode).toBe(0);
+    expect((await runCommand(testApp, ['account:restore'], member.email)).exitCode).toBe(0);
     const again = await signIn(testApp, member.email);
-    expect((await runCommand(testApp, ['account:end-sessions', member.email])).exitCode).toBe(0);
+    expect((await runCommand(testApp, ['account:end-sessions'], member.email)).exitCode).toBe(0);
     testApp.clock.advance(DAY);
     const last = await signIn(testApp, member.email, androidApp);
     expect((await account(testApp, again)).status).toBe(401);

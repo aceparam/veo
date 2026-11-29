@@ -16,7 +16,7 @@ import {
 } from '../src/modules/secrets/index.ts';
 import { UNREACHABLE_DATABASE_URL } from './support/app.ts';
 import { documentEnvironment, TEST_SIGN_IN_CODE_KEY } from './support/environment.ts';
-import { freePort, runNode } from './support/process.ts';
+import { freePort, runNode, startService } from './support/process.ts';
 
 const complete = {
   DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app',
@@ -75,6 +75,7 @@ describe('environment configuration', () => {
       featureFlags: { newHome: true, groupChat: false },
       signInCodeKey: TEST_SIGN_IN_CODE_KEY,
       emailSender: 'development',
+      resend: null,
       trustedProxyHeader: 'Fly-Client-IP',
       memberAppOrigin: 'https://member.example.test',
       memberAppUrl: 'https://member.example.test/app',
@@ -133,6 +134,13 @@ describe('environment configuration', () => {
     ['SIGN_IN_CODE_KEY', 'x'.repeat(SIGN_IN_CODE_KEY_MIN_LENGTH - 1)],
     ['EMAIL_SENDER', 'smtp'],
     ['EMAIL_SENDER', 'Development'],
+    ['EMAIL_SENDER', 'Resend'],
+    ['RESEND_API_KEY', 'short'],
+    ['RESEND_API_KEY', 'a credential with spaces in it'],
+    ['RESEND_API_KEY', 'x'.repeat(201)],
+    ['EMAIL_FROM', 'not an address'],
+    ['EMAIL_FROM', 'Sign in <signin@example.com>'],
+    ['EMAIL_FROM', 'signin@example.com,other@example.com'],
     ['TRUSTED_PROXY_HEADER', 'X Forwarded For'],
     ['TRUSTED_PROXY_HEADER', 'X-Client: 1'],
     ['MEMBER_APP_ORIGIN', 'https://member.example.test/'],
@@ -257,6 +265,261 @@ describe('the email sender', () => {
   );
 });
 
+/** What the deployed service is configured with: the real sender and everything it requires. */
+const deployed = {
+  ...complete,
+  EMAIL_SENDER: 'resend',
+  RESEND_API_KEY: 'test-only-sending-credential-opens-nothing',
+  EMAIL_FROM: 'signin@example.com',
+  TRUSTED_PROXY_HEADER: 'X-Caller-Address',
+  DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app?sslmode=verify-full',
+};
+
+/** Every listening address, because with a real sender the address decides nothing. */
+const anyHost = ['127.0.0.1', '::1', 'localhost', '0.0.0.0', '10.0.0.5', 'api.example.test'];
+
+describe('a real email sender', () => {
+  it.each(anyHost)('loads with everything it requires, listening on %s', (host) => {
+    const configuration = loadConfiguration({ ...deployed, HOST: host });
+    expect(configuration.emailSender).toBe('resend');
+    expect(configuration.resend).toEqual({
+      apiKey: 'test-only-sending-credential-opens-nothing',
+      from: 'signin@example.com',
+    });
+    expect(configuration.trustedProxyHeader).toBe('X-Caller-Address');
+  });
+
+  it.each(anyHost)('refuses the example signing key, listening on %s, by name', (host) => {
+    const error = problemsOf({
+      ...deployed,
+      HOST: host,
+      SIGN_IN_CODE_KEY: PLACEHOLDER_SIGN_IN_CODE_KEY,
+    });
+    expect(error.problems.map(({ variable }) => variable)).toEqual(['SIGN_IN_CODE_KEY']);
+    expect(error.message).toContain('- SIGN_IN_CODE_KEY must not be the placeholder');
+    expect(error.message).not.toContain(PLACEHOLDER_SIGN_IN_CODE_KEY);
+  });
+
+  it.each(anyHost)(
+    'refuses to go without the caller’s-address header, listening on %s, by name',
+    (host) => {
+      const { TRUSTED_PROXY_HEADER: _removed, ...rest } = deployed;
+      const error = problemsOf({ ...rest, HOST: host });
+      expect(error.problems.map(({ variable }) => variable)).toEqual(['TRUSTED_PROXY_HEADER']);
+      expect(error.message).toContain(
+        '- TRUSTED_PROXY_HEADER is required when EMAIL_SENDER is not "development"',
+      );
+    },
+  );
+
+  it.each(['RESEND_API_KEY', 'EMAIL_FROM'] as const)(
+    'refuses to go without %s, by name',
+    (name) => {
+      const { [name]: _removed, ...rest } = deployed;
+      for (const host of anyHost) {
+        const error = problemsOf({ ...rest, HOST: host });
+        expect(error.problems).toEqual([
+          { variable: name, problem: 'is required when EMAIL_SENDER is "resend"' },
+        ]);
+      }
+    },
+  );
+
+  it('names everything that is missing at once', () => {
+    const error = problemsOf({
+      ...complete,
+      EMAIL_SENDER: 'resend',
+      SIGN_IN_CODE_KEY: PLACEHOLDER_SIGN_IN_CODE_KEY,
+      DATABASE_URL: `${complete.DATABASE_URL}?sslmode=no-verify`,
+      NODE_TLS_REJECT_UNAUTHORIZED: '0',
+      PGSSLMODE: 'no-verify',
+    });
+    expect(error.problems.map(({ variable }) => variable)).toEqual([
+      'SIGN_IN_CODE_KEY',
+      'TRUSTED_PROXY_HEADER',
+      'RESEND_API_KEY',
+      'EMAIL_FROM',
+      'DATABASE_URL',
+      'PGSSLMODE',
+      'NODE_TLS_REJECT_UNAUTHORIZED',
+    ]);
+  });
+
+  it.each([
+    'sslmode=disable',
+    'sslmode=no-verify',
+    'sslmode=allow',
+    'sslmode=prefer',
+    'sslmode=NO-VERIFY',
+    'sslmode=Disable',
+    'sslmode=verify-full&sslmode=no-verify',
+    'sslmode=no-verify&sslmode=verify-full',
+    'uselibpqcompat=true',
+    'sslmode=require&uselibpqcompat=true',
+    'uselibpqcompat=true&sslmode=verify-full',
+    'uselibpqcompat=TRUE&sslmode=require',
+    'ssl=no-verify',
+    'application_name=api&sslmode=prefer',
+  ])('refuses a database address that says %s, by name', (parameters) => {
+    for (const host of anyHost) {
+      const error = problemsOf({
+        ...deployed,
+        HOST: host,
+        DATABASE_URL: `postgres://app:not-a-real-password@db.example.test:5432/app?${parameters}`,
+      });
+      expect(error.problems.map(({ variable }) => variable)).toEqual(['DATABASE_URL']);
+      expect(error.message).toContain(
+        "- DATABASE_URL must not switch off the check of the database's certificate",
+      );
+      expect(error.message).toContain('Use sslmode=verify-full');
+      // The address holds the database password: none of it is repeated.
+      expect(error.message).not.toContain('not-a-real-password');
+      expect(error.message).not.toContain('db.example.test');
+    }
+  });
+
+  it.each([
+    'sslmode=verify-full',
+    'sslmode=verify-ca',
+    'sslmode=require',
+    'sslmode=verify-full&sslrootcert=/etc/app/database-ca.crt',
+    'uselibpqcompat=false&sslmode=verify-full',
+    'application_name=api',
+  ])('accepts a database address that says %s', (parameters) => {
+    expect(() =>
+      loadConfiguration({
+        ...deployed,
+        DATABASE_URL: `postgres://app:not-a-real-password@db.example.test:5432/app?${parameters}`,
+      }),
+    ).not.toThrow();
+  });
+
+  it('accepts a database address that says nothing about encryption, as the checks on every change need', () => {
+    expect(() =>
+      loadConfiguration({ ...deployed, DATABASE_URL: complete.DATABASE_URL }),
+    ).not.toThrow();
+  });
+
+  it.each(['disable', 'no-verify', 'allow', 'prefer', 'NO-VERIFY'])(
+    'refuses PGSSLMODE=%s, which the database driver reads when the address says nothing, by name',
+    (mode) => {
+      const error = problemsOf({ ...deployed, PGSSLMODE: mode });
+      expect(error.problems.map(({ variable }) => variable)).toEqual(['PGSSLMODE']);
+      expect(error.message).toContain(
+        '- PGSSLMODE must not be disable, allow, prefer or no-verify',
+      );
+    },
+  );
+
+  it.each(['verify-full', 'require', 'verify-ca'])('accepts PGSSLMODE=%s', (mode) => {
+    expect(() => loadConfiguration({ ...deployed, PGSSLMODE: mode })).not.toThrow();
+  });
+
+  it.each(anyHost)(
+    'refuses certificate checking switched off for the whole process, listening on %s, by name',
+    (host) => {
+      const error = problemsOf({ ...deployed, HOST: host, NODE_TLS_REJECT_UNAUTHORIZED: '0' });
+      expect(error.problems.map(({ variable }) => variable)).toEqual([
+        'NODE_TLS_REJECT_UNAUTHORIZED',
+      ]);
+      expect(error.message).toContain('- NODE_TLS_REJECT_UNAUTHORIZED must not be 0');
+    },
+  );
+
+  it('accepts NODE_TLS_REJECT_UNAUTHORIZED when it leaves certificate checking on', () => {
+    expect(() =>
+      loadConfiguration({ ...deployed, NODE_TLS_REJECT_UNAUTHORIZED: '1' }),
+    ).not.toThrow();
+  });
+
+  it('is not made safe, or unsafe, by NODE_ENV', () => {
+    for (const nodeEnv of ['development', 'test', 'production']) {
+      const { TRUSTED_PROXY_HEADER: _removed, ...rest } = deployed;
+      expect(
+        problemsOf({ ...rest, NODE_ENV: nodeEnv }).problems.map(({ variable }) => variable),
+      ).toEqual(['TRUSTED_PROXY_HEADER']);
+      expect(() => loadConfiguration({ ...deployed, NODE_ENV: nodeEnv })).not.toThrow();
+    }
+  });
+
+  it('never repeats the sending credential, whatever is wrong', () => {
+    const credential = 'a credential with spaces in it';
+    expect(problemsOf({ ...deployed, RESEND_API_KEY: credential }).message).not.toContain(
+      credential,
+    );
+    const { TRUSTED_PROXY_HEADER: _removed, ...rest } = deployed;
+    expect(problemsOf(rest).message).not.toContain(deployed.RESEND_API_KEY);
+  });
+
+  it('has no setting for where email is sent: an address given under any name changes nothing', () => {
+    const decoys = {
+      RESEND_API_URL: 'https://elsewhere.example.test/emails',
+      RESEND_BASE_URL: 'https://elsewhere.example.test',
+      EMAIL_API_URL: 'https://elsewhere.example.test/emails',
+    };
+    expect(loadConfiguration({ ...deployed, ...decoys })).toEqual(loadConfiguration(deployed));
+    expect(JSON.stringify(loadConfiguration({ ...deployed, ...decoys }))).not.toContain(
+      'elsewhere',
+    );
+  });
+});
+
+describe('the development sender, whose rules a real sender did not change', () => {
+  it('needs no sending credential and no sending address, and ignores them when they are set', () => {
+    expect(loadConfiguration(complete).resend).toBeNull();
+    const configuration = loadConfiguration({
+      ...complete,
+      RESEND_API_KEY: deployed.RESEND_API_KEY,
+      EMAIL_FROM: deployed.EMAIL_FROM,
+    });
+    expect(configuration.emailSender).toBe('development');
+    expect(configuration.resend).toBeNull();
+  });
+
+  it.each(['127.0.0.1', '::1', 'localhost'])(
+    'still allows, on %s, the example key, no caller’s-address header and a local database without encryption',
+    (host) => {
+      const configuration = loadConfiguration({
+        ...complete,
+        HOST: host,
+        SIGN_IN_CODE_KEY: PLACEHOLDER_SIGN_IN_CODE_KEY,
+        DATABASE_URL: 'postgres://app:local-dev-only@127.0.0.1:5432/app_dev?sslmode=disable',
+        PGSSLMODE: 'disable',
+        NODE_TLS_REJECT_UNAUTHORIZED: '0',
+      });
+      expect(configuration.signInCodeKey).toBe(PLACEHOLDER_SIGN_IN_CODE_KEY);
+      expect(configuration.trustedProxyHeader).toBeNull();
+    },
+  );
+
+  it.each(['0.0.0.0', '::', '192.168.1.20', 'api.example.test'])(
+    'is still refused on %s with exactly the three problems it had, worded as before',
+    (host) => {
+      const error = problemsOf({
+        ...complete,
+        HOST: host,
+        SIGN_IN_CODE_KEY: PLACEHOLDER_SIGN_IN_CODE_KEY,
+      });
+      const when =
+        'HOST is an address other machines can reach (anything but 127.0.0.1, ::1 or localhost)';
+      expect(error.problems).toEqual([
+        {
+          variable: 'SIGN_IN_CODE_KEY',
+          problem: `must not be the placeholder from .env.example, which is public, when ${when}`,
+        },
+        {
+          variable: 'EMAIL_SENDER',
+          problem: `must not be "development", which prints every sign-in code to standard output, when ${when}`,
+        },
+        {
+          variable: 'TRUSTED_PROXY_HEADER',
+          problem: `is required when ${when}: without it every caller would share one limit`,
+        },
+      ]);
+    },
+  );
+});
+
 describe('the header that reports the address of the client', () => {
   it('is not needed while the service listens on this machine alone', () => {
     expect(loadConfiguration(complete).trustedProxyHeader).toBeNull();
@@ -337,10 +600,21 @@ describe('.env.example', () => {
     ]) {
       expect(example).toHaveProperty(name);
     }
-    // Present, but only as a comment: it has no value that suits every host.
-    expect(readFileSync(new URL('../.env.example', import.meta.url), 'utf8')).toContain(
-      '# TRUSTED_PROXY_HEADER=',
-    );
+    // Present, but only as comments: the header has no value that suits
+    // every host, and the real sender's two settings belong to no local file.
+    const text = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+    for (const name of ['TRUSTED_PROXY_HEADER', 'RESEND_API_KEY', 'EMAIL_FROM']) {
+      expect(text).toMatch(new RegExp(`^# ${name}=$`, 'm'));
+      expect(example).not.toHaveProperty(name);
+    }
+  });
+
+  it('names both senders, and holds no sending credential', () => {
+    const text = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+    expect(example.EMAIL_SENDER).toBe('development');
+    expect(text).toContain('"resend"');
+    // Nothing in the form of the delivery service's credential.
+    expect(text).not.toMatch(/\bre_[A-Za-z0-9_]{8,}/);
   });
 
   it('gives the sign-in code key the public placeholder, which only a local service accepts', () => {
@@ -427,5 +701,93 @@ describe('start-up', () => {
     expect(finished.stdout).not.toContain('listening');
     expect(finished.stdout + finished.stderr).not.toContain(PLACEHOLDER_SIGN_IN_CODE_KEY);
     await expect(fetch(`http://127.0.0.1:${port}/v1/health`)).rejects.toThrow();
+  });
+
+  it.each([
+    [
+      'the example signing key',
+      { SIGN_IN_CODE_KEY: PLACEHOLDER_SIGN_IN_CODE_KEY },
+      'SIGN_IN_CODE_KEY must not be the placeholder',
+    ],
+    [
+      'no header for the address of the caller',
+      { TRUSTED_PROXY_HEADER: '' },
+      'TRUSTED_PROXY_HEADER is required when EMAIL_SENDER is not "development"',
+    ],
+    [
+      'no sending credential',
+      { RESEND_API_KEY: '' },
+      'RESEND_API_KEY is required when EMAIL_SENDER is "resend"',
+    ],
+    [
+      'no sending address',
+      { EMAIL_FROM: '' },
+      'EMAIL_FROM is required when EMAIL_SENDER is "resend"',
+    ],
+    [
+      'a database address that skips certificate verification',
+      { DATABASE_URL: `${UNREACHABLE_DATABASE_URL}?sslmode=no-verify` },
+      "DATABASE_URL must not switch off the check of the database's certificate",
+    ],
+    [
+      'a database address that asks for no encryption',
+      { DATABASE_URL: `${UNREACHABLE_DATABASE_URL}?sslmode=disable` },
+      "DATABASE_URL must not switch off the check of the database's certificate",
+    ],
+    [
+      'a database address that makes "require" mean "do not verify"',
+      { DATABASE_URL: `${UNREACHABLE_DATABASE_URL}?sslmode=require&uselibpqcompat=true` },
+      "DATABASE_URL must not switch off the check of the database's certificate",
+    ],
+    [
+      'certificate verification switched off for the database driver',
+      { PGSSLMODE: 'no-verify' },
+      'PGSSLMODE must not be disable, allow, prefer or no-verify',
+    ],
+    [
+      'certificate checking switched off for the process',
+      { NODE_TLS_REJECT_UNAUTHORIZED: '0' },
+      'NODE_TLS_REJECT_UNAUTHORIZED must not be 0',
+    ],
+  ])(
+    'with the real sender, stops with %s, and does not listen, on this machine alone or not',
+    async (_name, changes, message) => {
+      for (const host of ['127.0.0.1', '0.0.0.0']) {
+        const port = await freePort();
+        const finished = await runNode(
+          'src/main.ts',
+          {
+            ...deployed,
+            DATABASE_URL: UNREACHABLE_DATABASE_URL,
+            HOST: host,
+            PORT: String(port),
+            ...changes,
+          },
+          [],
+          { killAfterMs: 10_000 },
+        );
+
+        expect(finished.exitCode, host).toBe(1);
+        expect(finished.stderr).toContain('The API cannot start.');
+        expect(finished.stderr).toContain(message);
+        expect(finished.stdout).not.toContain('listening');
+        const everything = finished.stdout + finished.stderr;
+        expect(everything).not.toContain(PLACEHOLDER_SIGN_IN_CODE_KEY);
+        expect(everything).not.toContain(deployed.RESEND_API_KEY);
+        expect(everything).not.toContain('unused@');
+        await expect(fetch(`http://127.0.0.1:${port}/v1/health`)).rejects.toThrow();
+      }
+    },
+  );
+
+  it('with the real sender and everything it requires, starts and answers', async () => {
+    const service = await startService({ ...deployed, DATABASE_URL: UNREACHABLE_DATABASE_URL });
+    try {
+      expect((await fetch(`${service.baseUrl}/v1/health`)).status).toBe(200);
+    } finally {
+      const finished = await service.stop();
+      expect(finished.exitCode).toBe(0);
+      expect(finished.stdout + finished.stderr).not.toContain(deployed.RESEND_API_KEY);
+    }
   });
 });

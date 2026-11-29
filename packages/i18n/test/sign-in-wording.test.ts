@@ -100,6 +100,7 @@ const screens = {
     'member.deleteAccount.title',
     'member.deleteAccount.removed',
     'member.deleteAccount.kept',
+    'member.deleteAccount.copies',
     'member.deleteAccount.why',
     'member.deleteAccount.cannotUndo',
     'member.deleteAccount.confirmation',
@@ -118,6 +119,7 @@ const screens = {
 const emails = {
   'sign-in': [
     'email.signIn.subject',
+    'email.signIn.opening',
     'email.signIn.code',
     'email.signIn.validity',
     'email.signIn.neverShare',
@@ -125,6 +127,7 @@ const emails = {
   ],
   'delete account': [
     'email.deleteAccount.subject',
+    'email.deleteAccount.opening',
     'email.deleteAccount.code',
     'email.deleteAccount.validity',
     'email.deleteAccount.neverShare',
@@ -192,13 +195,32 @@ describe('the emails', () => {
     },
   );
 
-  it('do not say in a subject what the product is for', () => {
+  it.each(['email.signIn.opening', 'email.deleteAccount.opening'] as const)(
+    '%s, the first line of the body, is neutral: no code, no placeholder of any kind, no product name',
+    (key) => {
+      expect(en[key]).toBe('Here is the code you asked for.');
+      expect(placeholdersIn(en[key])).toEqual([]);
+      expect(en[key]).not.toMatch(/[{}]/);
+      expect(en[key]).not.toMatch(/\d/);
+      expect(t(key, { code: '012345' })).not.toContain('012345');
+      expect(t(key)).not.toContain(en['product.name']);
+      expect(messagePlaceholders[key]).toBeUndefined();
+    },
+  );
+
+  it('do not say in a subject, or in the first line of the body, what the product is for', () => {
     const purpose =
       `${en['site.landing.description']} ${en['site.landing.audience']}`.toLowerCase();
     const telling = ['community', 'exit', 'retire', 'employ', 'member', 'verified'];
     for (const word of ['community', 'exit']) expect(purpose).toContain(word);
-    for (const key of subjects) {
+    for (const key of [
+      ...subjects,
+      'email.signIn.opening',
+      'email.deleteAccount.opening',
+    ] as const) {
       for (const word of telling) expect(en[key].toLowerCase(), key).not.toContain(word);
+      // Nor what the code is for: signing in, or deleting an account.
+      expect(en[key].toLowerCase(), key).not.toMatch(/delet|account/);
     }
   });
 
@@ -393,6 +415,18 @@ describe('what the screens must say', () => {
     );
     expect(say('member.deleteAccount.cannotUndo')).not.toContain('no link');
     expect(t('member.deleteAccount.done.body', { days: 180 })).toContain('180 days');
+  });
+
+  it('says on the delete screen what deletion cannot remove at once: backup copies and the email service’s records', () => {
+    expect(en['member.deleteAccount.copies']).toBe(
+      'Backup copies of our database are overwritten within about a week, and the company that delivers our emails keeps its record of emails sent to you for up to {emailDays} days.',
+    );
+    expect(t('member.deleteAccount.copies', { emailDays: 30 })).toContain('for up to 30 days.');
+    // The number is passed in, from the contract: it is written nowhere in the catalogue.
+    expect(placeholdersIn(en['member.deleteAccount.copies'])).toEqual(['emailDays']);
+    expect(en['member.deleteAccount.copies']).not.toMatch(/\d/);
+    // The company is not named: which one it is belongs to the privacy notice.
+    expect(en['member.deleteAccount.copies'].toLowerCase()).not.toContain('resend');
   });
 
   it('shows the account: the address, the date of joining and each agreement with its date', () => {

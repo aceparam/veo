@@ -283,6 +283,8 @@ describe('requests from IPv6 addresses', () => {
     ['', ''],
     ['2001:db8::1::2', '2001:db8::1::2'],
     ['12345::1', '12345::1'],
+    // The running service never asks about this one: its header reader has
+    // already counted an address with a port in the shared bucket (below).
     ['203.0.113.7:44321', '203.0.113.7:44321'],
   ])('counts %j under %j', (address, subject) => {
     expect(networkOriginSubject(address)).toBe(subject);
@@ -425,5 +427,156 @@ describe('the network origin of a request to the running service', () => {
 
   it('is unknown for every request when no header is configured', () => {
     expect(unknownNetworkOrigin(request({ 'X-Forwarded-For': '203.0.113.7' }))).toBeNull();
+  });
+});
+
+// Task 2.3 of deploy-invite-only-pilot. Scenario "Address missing or
+// malformed" in specs/service-hosting.
+describe('a caller’s-address header that does not hold a network address', () => {
+  const HEADER = 'X-Caller-Address';
+  const two = { ...defaultLimitSizes, requestsPerNetworkOrigin: 2 };
+
+  function request(value?: string): Request {
+    return new Request('http://api.example.test/v1/invitations/check', {
+      method: 'POST',
+      headers: value === undefined ? {} : { [HEADER]: value },
+    });
+  }
+
+  /** The reader the service uses, keeping what it reports. */
+  function reader() {
+    const reported: string[] = [];
+    return { reported, resolve: trustedHeaderOrigin(HEADER, (reason) => reported.push(reason)) };
+  }
+
+  const notAddresses = [
+    '1.2.3.4:5678',
+    '203.0.113.7:44321',
+    '[2001:db8::7]:443',
+    '[2001:db8::7]',
+    'text',
+    'unknown',
+    'localhost',
+    'app.example.test',
+    '1.2.3',
+    '1.2.3.4.5',
+    '256.1.1.1',
+    '1.2.3.4/32',
+    '2001:db8::1::2',
+    '12345::1',
+    '203.0.113.7 198.51.100.24',
+    '203.0.113.7;198.51.100.24',
+    '198.51.100.24, 203.0.113.7:44321',
+    '198.51.100.24, text',
+    '1'.repeat(101),
+  ];
+
+  it.each(notAddresses)(
+    'has no known origin for %j, and reports it once as not an address',
+    (value) => {
+      const { reported, resolve } = reader();
+      expect(resolve(request(value))).toBeNull();
+      expect(reported).toEqual(['not_an_address']);
+    },
+  );
+
+  it.each([undefined, '', '   ', '203.0.113.7,', '203.0.113.7,  '])(
+    'has no known origin for a missing or empty value (%j), and reports it once as missing',
+    (value) => {
+      const { reported, resolve } = reader();
+      expect(resolve(request(value))).toBeNull();
+      expect(reported).toEqual(['missing']);
+    },
+  );
+
+  it.each([
+    ['203.0.113.7', '203.0.113.7'],
+    [' 203.0.113.7 ', '203.0.113.7'],
+    ['2001:DB8::7', '2001:db8::7'],
+    ['::ffff:203.0.113.7', '::ffff:203.0.113.7'],
+    ['::1', '::1'],
+    ['198.51.100.24, 203.0.113.7', '203.0.113.7'],
+  ])('still reads %j as %j, and reports nothing', (value, address) => {
+    const { reported, resolve } = reader();
+    expect(resolve(request(value))).toBe(address);
+    expect(reported).toEqual([]);
+  });
+
+  it('is never told the value: the report is one of two fixed words', () => {
+    const reports: unknown[][] = [];
+    const resolve = trustedHeaderOrigin(HEADER, (...told) => reports.push(told));
+    for (const value of [...notAddresses, undefined, '']) resolve(request(value));
+
+    expect(reports).toHaveLength(notAddresses.length + 2);
+    for (const told of reports) {
+      expect(told).toHaveLength(1);
+      expect(['missing', 'not_an_address']).toContain(told[0]);
+    }
+  });
+
+  it('is counted in the one shared bucket: an IPv4 address with a port is not a caller of its own', async () => {
+    const { reported, resolve } = reader();
+    const limiter = createRateLimiter({
+      db,
+      clock: createTestClock().now,
+      sizes: two,
+      networkOrigin: resolve,
+      key: TEST_SIGN_IN_CODE_KEY,
+    });
+    const from = (value?: string) => limiter.countRequest('check_invitation', request(value));
+
+    // The same address on a new connection each time, as a proxy that passes
+    // the port would report it.
+    expect((await from('203.0.113.7:50001')).allowed).toBe(true);
+    expect((await from('203.0.113.7:50002')).allowed).toBe(true);
+    expect((await from('203.0.113.7:50003')).allowed).toBe(false);
+    // Text, an empty value and no header at all are in that same bucket.
+    expect((await from('text')).allowed).toBe(false);
+    expect((await from('')).allowed).toBe(false);
+    expect((await from()).allowed).toBe(false);
+    expect((await from('198.51.100.24:50001')).allowed).toBe(false);
+    // One report for each of those requests.
+    expect(reported).toEqual([
+      'not_an_address',
+      'not_an_address',
+      'not_an_address',
+      'not_an_address',
+      'missing',
+      'missing',
+      'not_an_address',
+    ]);
+
+    // A caller whose address arrives as an address is counted on its own.
+    expect((await from('203.0.113.7')).allowed).toBe(true);
+    expect((await from('198.51.100.24')).allowed).toBe(true);
+    expect(reported).toHaveLength(7);
+
+    // One row for the shared bucket and one for each real caller.
+    expect(await storedRows()).toHaveLength(3);
+  });
+
+  it('shares its bucket with requests that have no known origin for any other reason', async () => {
+    const clock = createTestClock();
+    const withHeader = createRateLimiter({
+      db,
+      clock: clock.now,
+      sizes: two,
+      networkOrigin: reader().resolve,
+      key: TEST_SIGN_IN_CODE_KEY,
+    });
+    const withoutHeader = createRateLimiter({
+      db,
+      clock: clock.now,
+      sizes: two,
+      networkOrigin: unknownNetworkOrigin,
+      key: TEST_SIGN_IN_CODE_KEY,
+    });
+
+    expect((await withHeader.countRequest('verify_code', request('1.2.3.4:5678'))).allowed).toBe(
+      true,
+    );
+    expect((await withoutHeader.countRequest('verify_code', request())).allowed).toBe(true);
+    expect((await withHeader.countRequest('verify_code', request('text'))).allowed).toBe(false);
+    expect(await storedRows()).toHaveLength(1);
   });
 });

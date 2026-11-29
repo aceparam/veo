@@ -20,7 +20,8 @@ import {
   trustedHeaderOrigin,
   unknownNetworkOrigin,
 } from './modules/rate-limits/index.ts';
-import { createDevelopmentEmailSender } from './modules/sign-in/index.ts';
+import { createPurgeSchedule, purgeStaleData } from './modules/retention/index.ts';
+import { createConfiguredEmailSender } from './modules/sign-in/index.ts';
 import { createShutdown, stoppable } from './modules/shutdown/index.ts';
 
 function readConfiguration(): Configuration {
@@ -40,31 +41,46 @@ const database = createDatabase({
   onConnectionProblem: (reason) => logger.warn('database_unreachable', { reason }),
 });
 const background = createBackgroundTasks({ logger });
-// The only sender there is yet. The configuration has already refused it
-// unless the service listens on this machine alone. The sender that delivers
-// is added with deployment.
-const emailSenders = { development: createDevelopmentEmailSender } as const;
+// Deletes what is past its time, shortly after start and every six hours,
+// whether or not anyone signs in.
+const purgeSchedule = createPurgeSchedule({
+  purge: (now) => purgeStaleData(database.db, now),
+  clock: systemClock,
+  logger,
+});
 
 const app = createApp({
   configuration,
   logger,
   database,
   db: database.db,
-  emailSender: emailSenders[configuration.emailSender](),
+  // The configuration has already refused the development sender unless the
+  // service listens on this machine alone, and the real one without the
+  // settings that make it safe.
+  emailSender: createConfiguredEmailSender(configuration),
   background,
+  lastPurgeAt: purgeSchedule.lastSuccessAt,
   clock: systemClock,
   limits: defaultLimitSizes,
   // The address of the client as the host reports it. With no header
-  // configured, which is only allowed on this machine alone, every caller is
-  // counted together.
+  // configured, which is only allowed with the development sender on this
+  // machine alone, every caller is counted together.
+  // A request whose header is missing or holds something that is not an
+  // address is counted with all such requests, and the log says so, without
+  // the value: it means the host in front is not set up as configured.
   networkOrigin: configuration.trustedProxyHeader
-    ? trustedHeaderOrigin(configuration.trustedProxyHeader)
+    ? trustedHeaderOrigin(configuration.trustedProxyHeader, (reason) =>
+        logger.warn('caller_address_unusable', { reason }),
+      )
     : unknownNetworkOrigin,
 });
 
 const server = serve(
   { fetch: app.fetch, hostname: configuration.host, port: configuration.port },
-  (address) => logger.info('listening', { port: address.port }),
+  (address) => {
+    logger.info('listening', { port: address.port });
+    purgeSchedule.start();
+  },
 );
 
 // Plain HTTP is what `serve` starts unless it is told otherwise; TLS is the
@@ -81,10 +97,11 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-// Stops taking requests, lets work that was started after a response finish
-// (an email being sent), then closes the database.
+// Ends the purge schedule, stops taking requests, lets work that was started
+// after a response finish (an email being sent), then closes the database.
 const shutDown = createShutdown({
   logger,
+  stopSchedule: () => purgeSchedule.stop(),
   stopListening,
   background,
   closeDatabase: () => database.close(),

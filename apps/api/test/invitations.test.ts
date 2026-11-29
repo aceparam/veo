@@ -8,6 +8,7 @@ import {
   INVITATION_LIFETIME_MS,
 } from '../src/modules/invitations/index.ts';
 import { createMember } from '../src/modules/accounts/index.ts';
+import { runOperatorCommand } from '../src/modules/operator/index.ts';
 import { hashSecret } from '../src/modules/secrets/index.ts';
 import type { TestApp } from './support/app.ts';
 import { createTestApp, CURRENT_AGREEMENTS, MEMBER_ORIGIN, webClient } from './support/app.ts';
@@ -175,13 +176,10 @@ describe('invite:create', () => {
   });
 
   it('runs as the operator runs it, with the link built from MEMBER_APP_URL', async () => {
+    // Its two settings, and nothing else of the service's.
     const finished = await runNode(
       'src/operator.ts',
-      {
-        ...serviceEnvironment,
-        MEMBER_APP_URL: `${MEMBER_ORIGIN}/members/`,
-        DATABASE_URL: testDatabaseUrl(),
-      },
+      { MEMBER_APP_URL: `${MEMBER_ORIGIN}/members/`, DATABASE_URL: testDatabaseUrl() },
       ['invite:create', '--count', '3', '--label', 'pilot-1'],
     );
 
@@ -204,6 +202,68 @@ describe('invite:create', () => {
     // was created "now", so it is valid at the real time.
     testApp.clock.set(new Date());
     for (const code of codes) expect((await check(testApp, code)).status).toBe(200);
+  });
+
+  it('is not run without the address of the member app, which it needs for the links, and creates nothing', async () => {
+    const missing = await runNode('src/operator.ts', { DATABASE_URL: testDatabaseUrl() }, [
+      'invite:create',
+      '--count',
+      '1',
+    ]);
+    expect(missing.exitCode).toBe(1);
+    expect(missing.stdout).toBe('');
+    expect(missing.stderr).toContain('The command was not run.');
+    expect(missing.stderr).toContain('- MEMBER_APP_URL is required but is not set');
+    // That is the one thing asked for: not the key, not the sender.
+    expect(missing.stderr.match(/^- /gm)).toHaveLength(1);
+
+    const unusable = await runNode(
+      'src/operator.ts',
+      { DATABASE_URL: testDatabaseUrl(), MEMBER_APP_URL: 'member.example.test' },
+      ['invite:create', '--count', '1'],
+    );
+    expect(unusable.exitCode).toBe(1);
+    expect(unusable.stderr).toContain('- MEMBER_APP_URL must be the address of the member web app');
+    expect(await storedInvitations()).toEqual([]);
+  });
+
+  it('reads no setting but those two: whatever else is set, or wrong, makes no difference', async () => {
+    const finished = await runNode(
+      'src/operator.ts',
+      {
+        // None of these would let the service start.
+        ...serviceEnvironment,
+        SIGN_IN_CODE_KEY: 'short',
+        EMAIL_SENDER: 'nothing-that-exists',
+        MEMBER_APP_ORIGIN: 'https://elsewhere.example.test',
+        MEMBER_APP_URL: `${MEMBER_ORIGIN}/app`,
+        DATABASE_URL: testDatabaseUrl(),
+      },
+      ['invite:create', '--count', '1'],
+    );
+    expect(finished.stderr).toBe('');
+    expect(finished.exitCode).toBe(0);
+    expect(finished.stdout).toContain(`Link: ${MEMBER_ORIGIN}/app/invitation#`);
+  });
+
+  it('says so, and creates nothing, when it is run without the address of the member app some other way', async () => {
+    const printed: string[] = [];
+    const complaints: string[] = [];
+    const testApp = createTestApp();
+    const exitCode = await runOperatorCommand(['invite:create', '--count', '1'], {
+      db: testApp.db,
+      clock: testApp.clock.now,
+      memberAppUrl: null,
+      ask: () => Promise.resolve(null),
+      print: (line) => printed.push(line),
+      complain: (line) => complaints.push(line),
+    });
+    expect(exitCode).toBe(1);
+    expect(printed).toEqual([]);
+    expect(complaints).toEqual([
+      'invite:create needs MEMBER_APP_URL, to print the invitation links.',
+    ]);
+    expect(await storedInvitations()).toEqual([]);
   });
 });
 
@@ -244,7 +304,7 @@ describe('POST /v1/invitations/check', () => {
     expect(await claimInvitation(db, usedRecord?.id ?? '', member?.id ?? '', now)).toBe(true);
 
     const revoked = await invite(testApp);
-    expect((await runCommand(testApp, ['invite:revoke', revoked])).exitCode).toBe(0);
+    expect((await runCommand(testApp, ['invite:revoke'], revoked)).exitCode).toBe(0);
 
     const expired = await invite(testApp);
     await db.execute(
@@ -360,7 +420,7 @@ describe('invite:revoke', () => {
     const code = await invite(testApp);
     expect((await check(testApp, code)).status).toBe(200);
 
-    const result = await runCommand(testApp, ['invite:revoke', code]);
+    const result = await runCommand(testApp, ['invite:revoke'], code);
     expect(result.exitCode).toBe(0);
     expect(result.printed.join(' ')).toContain('revoked');
     expect(result.printed.join(' ')).not.toContain(code);
@@ -378,35 +438,93 @@ describe('invite:revoke', () => {
     const [link] = linksPrinted(created);
     const [code] = codesPrinted(created);
 
-    expect((await runCommand(testApp, ['invite:revoke', link ?? ''])).exitCode).toBe(0);
+    expect((await runCommand(testApp, ['invite:revoke'], link ?? '')).exitCode).toBe(0);
     expect((await check(testApp, code)).status).toBe(400);
   });
 
   it('leaves every other invitation as it was', async () => {
     const testApp = createTestApp();
     const [first, second] = [await invite(testApp), await invite(testApp)];
-    await runCommand(testApp, ['invite:revoke', first]);
+    await runCommand(testApp, ['invite:revoke'], first);
     expect((await check(testApp, second)).status).toBe(200);
   });
 
   it.each([
-    ['an unknown code', ['invite:revoke', 'A'.repeat(43)]],
-    ['no code', ['invite:revoke']],
-    ['two codes', ['invite:revoke', 'one', 'two']],
-  ])('changes nothing and exits 1 for %s', async (_name, args) => {
+    ['an unknown code', 'A'.repeat(43)],
+    ['no code', undefined],
+    ['an empty line', ''],
+    ['a code too long to be one', 'A'.repeat(201)],
+  ])('changes nothing and exits 1 for %s on standard input', async (_name, input) => {
     const testApp = createTestApp();
     const code = await invite(testApp);
-    const result = await runCommand(testApp, args);
+    const result = await runCommand(testApp, ['invite:revoke'], input);
     expect(result.exitCode).toBe(1);
     expect(result.printed).toEqual([]);
     expect((await check(testApp, code)).status).toBe(200);
   });
 
+  it('asks for the code once, on standard input', async () => {
+    const testApp = createTestApp();
+    const result = await runCommand(testApp, ['invite:revoke'], await invite(testApp));
+    expect(result.exitCode).toBe(0);
+    expect(result.asked).toEqual(['Invitation code or link: ']);
+  });
+
+  it('refuses a code given after its name, says to use standard input, and revokes nothing', async () => {
+    const testApp = createTestApp();
+    const code = await invite(testApp);
+    for (const args of [[code], [code, 'two'], [`${TEST_MEMBER_APP_URL}/invitation#${code}`]]) {
+      // Even with the code also on standard input.
+      const result = await runCommand(testApp, ['invite:revoke', ...args], code);
+      expect(result.exitCode).toBe(1);
+      expect(result.printed).toEqual([]);
+      expect(result.asked).toEqual([]);
+      const complaint = result.complaints.join('\n');
+      expect(complaint).toContain('standard input');
+      expect(complaint).toContain('shell history');
+      expect(complaint).not.toContain(code);
+    }
+    expect((await check(testApp, code)).status).toBe(200);
+  });
+
+  it('runs as the operator runs it: the code piped to standard input, the database address its only setting', async () => {
+    const testApp = createTestApp();
+    testApp.clock.set(new Date());
+    const [first, second] = [await invite(testApp), await invite(testApp)];
+    const environment = { DATABASE_URL: testDatabaseUrl() };
+
+    const asArgument = await runNode('src/operator.ts', environment, ['invite:revoke', first], {
+      input: `${first}\n`,
+    });
+    expect(asArgument.exitCode).toBe(1);
+    expect(asArgument.stdout).toBe('');
+    expect(asArgument.stderr).toContain('send it as one line on standard input');
+    expect(asArgument.stdout + asArgument.stderr).not.toContain(first);
+    expect((await check(testApp, first)).status).toBe(200);
+
+    const revoked = await runNode('src/operator.ts', environment, ['invite:revoke'], {
+      input: `${first}\n`,
+    });
+    expect(revoked.stderr).toBe('');
+    expect(revoked.exitCode).toBe(0);
+    expect(revoked.stdout).toContain('The invitation is revoked.');
+    expect(revoked.stdout).not.toContain(first);
+    expect((await check(testApp, first)).status).toBe(400);
+    expect((await check(testApp, second)).status).toBe(200);
+
+    // The whole link, as it was sent to the person.
+    const byLink = await runNode('src/operator.ts', environment, ['invite:revoke'], {
+      input: `${TEST_MEMBER_APP_URL}/invitation#${second}\n`,
+    });
+    expect(byLink.exitCode).toBe(0);
+    expect((await check(testApp, second)).status).toBe(400);
+  });
+
   it('exits 1 for an invitation that was already revoked', async () => {
     const testApp = createTestApp();
     const code = await invite(testApp);
-    expect((await runCommand(testApp, ['invite:revoke', code])).exitCode).toBe(0);
-    expect((await runCommand(testApp, ['invite:revoke', code])).exitCode).toBe(1);
+    expect((await runCommand(testApp, ['invite:revoke'], code)).exitCode).toBe(0);
+    expect((await runCommand(testApp, ['invite:revoke'], code)).exitCode).toBe(1);
   });
 });
 

@@ -177,6 +177,11 @@ export const en = {
     'If you delete your account, we remove it straight away. You are signed out on every phone and computer, and your email address can no longer be used to sign in.',
   'member.deleteAccount.kept':
     'We keep one record for {days} days and then delete it too. It holds your email address, the date you joined, the date you deleted your account, and what you agreed to when you joined.',
+  // What deleting an account cannot remove at once: copies outside our own
+  // database. The email service's number comes from the contract, where it is
+  // changed together with the service.
+  'member.deleteAccount.copies':
+    'Backup copies of our database are overwritten within about a week, and the company that delivers our emails keeps its record of emails sent to you for up to {emailDays} days.',
   // Both reasons, and that the first is not settled: whether the rule applies
   // to us is a question for a lawyer. Reword when it is answered.
   'member.deleteAccount.why':
@@ -200,10 +205,14 @@ export const en = {
   // Emails. Subjects are neutral: they never contain the code, the product
   // name or what the product is for, because a subject can be read on a locked
   // phone. Each body is plain text, one entry per paragraph, with no tracking
-  // image and no link other than to the product.
+  // image and no link other than to the product. A body opens with a line
+  // that is neutral in the same way, before the line with the code: a locked
+  // phone and the email service's own list of sent emails both show how a
+  // message starts.
 
   // The email carrying a code to sign in or to finish creating an account.
   'email.signIn.subject': 'Your sign-in code',
+  'email.signIn.opening': 'Here is the code you asked for.',
   'email.signIn.code': 'Your code for signing in to {productName} is {code}',
   'email.signIn.validity': 'It works for {minutes} minutes and can be used once.',
   'email.signIn.neverShare':
@@ -213,6 +222,7 @@ export const en = {
 
   // The email carrying a code to confirm deleting an account.
   'email.deleteAccount.subject': 'Your confirmation code',
+  'email.deleteAccount.opening': 'Here is the code you asked for.',
   'email.deleteAccount.code': 'Your code for deleting your {productName} account is {code}',
   'email.deleteAccount.validity': 'It works for {minutes} minutes and can be used once.',
   'email.deleteAccount.neverShare':

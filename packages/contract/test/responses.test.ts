@@ -61,6 +61,15 @@ describe('responses are parsed leniently by clients', () => {
     });
   });
 
+  it('reads readiness with and without the time of the last purge, which is optional', () => {
+    expect(readinessResponseSchema.parse({ status: 'ready' })).toEqual({ status: 'ready' });
+    expect(
+      readinessResponseSchema.parse({ status: 'ready', lastPurgeAt: '2026-12-01T09:30:00.000Z' }),
+    ).toEqual({ status: 'ready', lastPurgeAt: '2026-12-01T09:30:00.000Z' });
+    // The time decides nothing: there is no status but ready.
+    expect(readinessResponseSchema.safeParse({ status: 'purge_late' }).success).toBe(false);
+  });
+
   it('ignores unknown fields in an error response', () => {
     const parsed = errorResponseSchema.parse({
       code: 'invalid_request',

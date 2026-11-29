@@ -270,6 +270,7 @@ describe('stopping the service', () => {
     const order: string[] = [];
     const shutDown = createShutdown({
       logger: testApp.dependencies.logger,
+      stopSchedule: () => Promise.resolve(),
       stopListening: () => {
         order.push('stopped listening');
         return Promise.resolve();
@@ -306,12 +307,14 @@ describe('stopping the service', () => {
     const steps: string[] = [];
     const shutDown = createShutdown({
       logger: createLogger(() => undefined),
+      stopSchedule: () => Promise.resolve(void steps.push('schedule')),
       stopListening: () => Promise.resolve(void steps.push('listen')),
       background: { drain: () => Promise.resolve(void steps.push('drain')) },
       closeDatabase: () => Promise.resolve(void steps.push('database')),
     });
     await Promise.all([shutDown('SIGTERM'), shutDown('SIGINT'), shutDown('SIGTERM')]);
-    expect(steps).toEqual(['listen', 'drain', 'database']);
+    // The schedule first, so that nothing scheduled begins while the rest stops.
+    expect(steps).toEqual(['schedule', 'listen', 'drain', 'database']);
   });
 
   it('still closes the database when an earlier step fails, and says which step did', async () => {
@@ -319,13 +322,30 @@ describe('stopping the service', () => {
     const steps: string[] = [];
     const shutDown = createShutdown({
       logger: createLogger((line) => lines.push(line)),
+      stopSchedule: () => Promise.resolve(void steps.push('schedule')),
       stopListening: () => Promise.reject(new Error('not listening')),
       background: { drain: () => Promise.resolve(void steps.push('drain')) },
       closeDatabase: () => Promise.resolve(void steps.push('database')),
     });
     await shutDown('SIGTERM');
-    expect(steps).toEqual(['drain', 'database']);
+    expect(steps).toEqual(['schedule', 'drain', 'database']);
     expect(lines.join('\n')).toContain('"step":"stop_listening"');
+  });
+
+  it('still stops listening and closes the database when the schedule cannot be stopped', async () => {
+    const lines: string[] = [];
+    const steps: string[] = [];
+    const shutDown = createShutdown({
+      logger: createLogger((line) => lines.push(line)),
+      stopSchedule: () => Promise.reject(new Error('still purging')),
+      stopListening: () => Promise.resolve(void steps.push('listen')),
+      background: { drain: () => Promise.resolve(void steps.push('drain')) },
+      closeDatabase: () => Promise.resolve(void steps.push('database')),
+    });
+    await shutDown('SIGTERM');
+    expect(steps).toEqual(['listen', 'drain', 'database']);
+    expect(lines.join('\n')).toContain('"step":"stop_schedule"');
+    expect(lines.join('\n')).not.toContain('still purging');
   });
 
   it('on SIGTERM lets the real service finish sending a code it has answered for, and exits cleanly', async () => {

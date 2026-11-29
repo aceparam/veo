@@ -10,13 +10,17 @@ export interface EmailMessage {
 }
 
 /**
- * How the service sends email. The sender that really delivers is added with
- * deployment; until then there is the development sender below, and the
- * tests use one that records.
+ * How the service sends email. There are two senders: the development sender
+ * below, which prints, and the one in `resend.ts`, which hands the message to
+ * the email delivery service. The tests use one that records.
  */
 export interface EmailSender {
-  /** Resolves when the message has been accepted for delivery, and rejects when it has not. */
-  send(message: EmailMessage): Promise<void>;
+  /**
+   * Resolves when the message has been accepted for delivery, and rejects
+   * when it has not. `signal` is aborted when the time allowed for sending is
+   * over: a sender that talks to another machine stops then.
+   */
+  send(message: EmailMessage, signal?: AbortSignal): Promise<void>;
 }
 
 /** How to reach the operator. Every email ends with it. */
@@ -66,6 +70,12 @@ const { t } = createTranslator('en');
 /** The catalogue entries of one email, a paragraph each. */
 interface CodeEmailWording {
   readonly subject: MessageKey;
+  /**
+   * The first line of the body. It says nothing: no code and no product
+   * name. A locked phone and the delivery service's own list of sent emails
+   * both show how a message starts.
+   */
+  readonly opening: MessageKey;
   readonly code: MessageKey;
   readonly validity: MessageKey;
   readonly neverShare: MessageKey;
@@ -74,6 +84,7 @@ interface CodeEmailWording {
 
 const signInWording: CodeEmailWording = {
   subject: 'email.signIn.subject',
+  opening: 'email.signIn.opening',
   code: 'email.signIn.code',
   validity: 'email.signIn.validity',
   neverShare: 'email.signIn.neverShare',
@@ -82,6 +93,7 @@ const signInWording: CodeEmailWording = {
 
 const deleteAccountWording: CodeEmailWording = {
   subject: 'email.deleteAccount.subject',
+  opening: 'email.deleteAccount.opening',
   code: 'email.deleteAccount.code',
   validity: 'email.deleteAccount.validity',
   neverShare: 'email.deleteAccount.neverShare',
@@ -99,6 +111,8 @@ function codeEmail(
     // The subject takes no values: it cannot contain the code.
     subject: t(wording.subject),
     text: [
+      // Takes no values either: the code cannot be in the first line.
+      t(wording.opening),
       t(wording.code, { code }),
       t(wording.validity, { minutes: SIGN_IN_CODE_LIFETIME_MINUTES }),
       t(wording.neverShare),

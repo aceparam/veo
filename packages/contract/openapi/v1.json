@@ -1140,6 +1140,10 @@
             "enum": [
               "ready"
             ]
+          },
+          "lastPurgeAt": {
+            "description": "When the scheduled purge of expired records last succeeded, as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z. Absent until it has succeeded once since the service started.",
+            "type": "string"
           }
         },
         "required": [

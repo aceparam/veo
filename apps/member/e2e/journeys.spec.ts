@@ -252,6 +252,7 @@ test.describe('deleting the account', () => {
     await expectAccessibleScreen(page, 'delete-account-screen');
     await expect(page).toHaveURL('/delete-account');
     await expect(page.getByText(t('member.deleteAccount.kept', { days: 180 }))).toBeVisible();
+    await expect(page.getByText(t('member.deleteAccount.copies', { emailDays: 30 }))).toBeVisible();
     await expect(page.getByText(t('member.deleteAccount.cannotUndo'))).toBeVisible();
     expect(api.requestsTo('POST /v1/account/deletion-codes')).toHaveLength(0);
     await press(page, button(page, t('member.deleteAccount.sendCode')));

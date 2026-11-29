@@ -57,18 +57,37 @@ export interface Delivery {
 
 /** The email was not accepted within the time allowed. */
 export class EmailTimeoutError extends Error {
+  /** The kind of failure, for the log. */
+  readonly code = 'email_timeout';
+
   constructor() {
     super('The email was not accepted in time.');
     this.name = 'EmailTimeoutError';
   }
 }
 
-function withTimeout(sending: Promise<void>, timeoutMs: number): Promise<void> {
+/**
+ * Gives a send the time allowed and no more. When the time is over the send
+ * counts as failed and its signal is aborted, so a sender that is waiting on
+ * another machine gives up the connection. A sender that takes no notice of
+ * the signal is left to finish or fail on its own; either way its result no
+ * longer matters.
+ */
+function withTimeout(
+  send: (signal: AbortSignal) => Promise<void>,
+  timeoutMs: number,
+): Promise<void> {
+  const limit = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new EmailTimeoutError()), timeoutMs);
+    timer = setTimeout(() => {
+      const error = new EmailTimeoutError();
+      reject(error);
+      limit.abort(error);
+    }, timeoutMs);
   });
-  // If the timeout wins, the send is left to finish or fail on its own.
+  // Inside the chain, so a sender that throws at once is handled like one that rejects.
+  const sending = Promise.resolve().then(() => send(limit.signal));
   sending.catch(() => undefined);
   return Promise.race([sending, timeout]).finally(() => clearTimeout(timer));
 }
@@ -90,8 +109,7 @@ export async function deliverCode(
   const id = await storeCode(delivery.db, code);
   try {
     await withTimeout(
-      // Inside the chain, so a sender that throws at once is handled like one that rejects.
-      Promise.resolve().then(() => delivery.emailSender.send(message)),
+      (signal) => delivery.emailSender.send(message, signal),
       delivery.sendTimeoutMs ?? EMAIL_SEND_TIMEOUT_MS,
     );
   } catch (error) {

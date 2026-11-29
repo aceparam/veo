@@ -2,9 +2,14 @@ import { parseArgs } from 'node:util';
 
 import { emailAddressSchema, invitationCodeSchema } from '@app/contract';
 
+import { deleteMemberAccount } from '../account-deletion/index.ts';
 import { recordAccountEvent } from '../account-events/index.ts';
 import type { Member } from '../accounts/index.ts';
-import { lockMemberByEmail, setMemberStatus } from '../accounts/index.ts';
+import {
+  CLOSED_ACCOUNT_RETENTION_MS,
+  lockMemberByEmail,
+  setMemberStatus,
+} from '../accounts/index.ts';
 import type { Clock } from '../clock/index.ts';
 import type { Db, Executor } from '../database/index.ts';
 import {
@@ -18,10 +23,20 @@ import {
 import { purgeStaleData } from '../retention/index.ts';
 import { endAllSessions } from '../sessions/index.ts';
 import { discardCodesFor } from '../sign-in/index.ts';
+import type { Ask } from './input.ts';
+
+export type { Ask, LineStreams } from './input.ts';
+export { createAsk } from './input.ts';
 
 // The operator's commands. They are the only way to create or revoke an
 // invitation and to suspend or restore an account: no route does either.
-// Each runs with the service's own configuration, against its database.
+// Each runs against the service's database, and reads no more of the
+// service's settings than it needs.
+//
+// A command that acts on one person or one invitation is given the email
+// address or the code on standard input, never after its name: what is
+// typed after a command stays in the shell's history and shows in the list
+// of running programs.
 
 export const operatorCommands = [
   'invite:create',
@@ -29,9 +44,19 @@ export const operatorCommands = [
   'account:suspend',
   'account:restore',
   'account:end-sessions',
+  'account:delete',
   'data:purge',
 ] as const;
 export type OperatorCommand = (typeof operatorCommands)[number];
+
+/**
+ * Whether a command needs the address of the member web app, which is the
+ * one setting any command reads besides the database address. Only the
+ * command that prints invitation links does.
+ */
+export function needsMemberAppUrl(command: OperatorCommand): boolean {
+  return command === 'invite:create';
+}
 
 export const USAGE = [
   'Commands:',
@@ -39,18 +64,31 @@ export const USAGE = [
   '                                        A label is 1 to 24 lower-case letters, digits or hyphens.',
   '                                        It is a note for you, such as "pilot-1": not a person\'s name.',
   '                                        The codes are printed once. Do not keep the output.',
-  '  invite:revoke <code>                  Revoke an invitation that has not been used.',
-  '  account:suspend <email>               Suspend an account and end its sessions.',
-  '  account:restore <email>               Lift the suspension of an account.',
-  '  account:end-sessions <email>          End every session of an account.',
+  '  invite:revoke                         Revoke an invitation that has not been used.',
+  '  account:suspend                       Suspend an account and end its sessions.',
+  '  account:restore                       Lift the suspension of an account.',
+  '  account:end-sessions                  End every session of an account.',
+  '  account:delete                        Delete an account, as its owner can from the app. This cannot be undone.',
   '  data:purge                            Delete everything that has been kept as long as it may be.',
+  '',
+  'invite:revoke asks for the invitation code or link, and the four account commands ask for',
+  'the email address. Type it when asked, or send it as one line on standard input. Do not put',
+  'it after the command: there it would stay in the shell history.',
+  '',
+  'Every command needs DATABASE_URL. invite:create also needs MEMBER_APP_URL. None needs more.',
 ].join('\n');
 
 export interface OperatorDependencies {
   readonly db: Db;
   readonly clock: Clock;
-  /** Where the member web app is served, with no trailing slash. Invitation links start with it. */
-  readonly memberAppUrl: string;
+  /**
+   * Where the member web app is served, with no trailing slash. Invitation
+   * links start with it. `null` when it was not read, which is right for
+   * every command but `invite:create`.
+   */
+  readonly memberAppUrl: string | null;
+  /** Reads the one line a command is given on standard input: an email address or a code. */
+  readonly ask: Ask;
   /** Writes one line of the command's answer. */
   readonly print: (line: string) => void;
   /** Writes one line saying what was wrong with the command. */
@@ -60,20 +98,46 @@ export interface OperatorDependencies {
 /** What a command was asked wrongly, in words for the operator. Nothing is changed when it is thrown. */
 class UsageError extends Error {}
 
-function isCommand(name: string | undefined): name is OperatorCommand {
+export function isOperatorCommand(name: string | undefined): name is OperatorCommand {
   return operatorCommands.includes(name as OperatorCommand);
 }
 
-/** The one value a command takes after its name, such as an email address. */
-function onlyValue(rest: readonly string[], what: string): string {
-  const [value, ...more] = rest;
-  if (value === undefined || more.length > 0)
-    throw new UsageError(`Give ${what}, and nothing else.`);
-  return value;
+/** What to tell the operator about a command that does not exist. It never repeats what was typed. */
+export function unknownCommandComplaint(name: string | undefined): string[] {
+  return [name === undefined ? 'No command was given.' : 'That is not a command.', USAGE];
 }
 
-function emailFrom(rest: readonly string[]): string {
-  const parsed = emailAddressSchema.safeParse(onlyValue(rest, 'one email address'));
+/**
+ * The one line a command is given on standard input. Anything after the
+ * command's name is refused, without being looked at and without being
+ * repeated: it is most likely the address or the code, put where it would
+ * be kept.
+ */
+async function lineFor(
+  rest: readonly string[],
+  ask: Ask,
+  what: { readonly name: string; readonly question: string },
+): Promise<string> {
+  if (rest.length > 0) {
+    throw new UsageError(
+      `Nothing goes after this command. Do not put ${what.name} on the command line, where it stays in the shell history and shows in the list of running programs: run the command by itself and type ${what.name} when asked, or send it as one line on standard input.`,
+    );
+  }
+  const line = await ask(what.question);
+  if (line === null || line.trim() === '') {
+    throw new UsageError(
+      `Nothing was given. Type ${what.name} when asked, or send it as one line on standard input.`,
+    );
+  }
+  return line;
+}
+
+async function emailFrom(rest: readonly string[], ask: Ask): Promise<string> {
+  const line = await lineFor(rest, ask, {
+    name: 'the email address',
+    question: 'Email address of the account: ',
+  });
+  const parsed = emailAddressSchema.safeParse(line);
   if (!parsed.success) throw new UsageError('That is not an email address.');
   return parsed.data;
 }
@@ -108,6 +172,10 @@ async function createInvitationsCommand(
     );
   }
 
+  if (memberAppUrl === null) {
+    throw new UsageError('invite:create needs MEMBER_APP_URL, to print the invitation links.');
+  }
+
   const now = clock();
   const codes = await createInvitations(db, {
     count: Number(count),
@@ -128,9 +196,14 @@ async function createInvitationsCommand(
 
 async function revokeInvitationCommand(
   rest: readonly string[],
-  { db, clock, print }: OperatorDependencies,
+  { db, clock, print, ask }: OperatorDependencies,
 ): Promise<void> {
-  const parsed = invitationCodeSchema.safeParse(onlyValue(rest, 'one invitation code'));
+  const parsed = invitationCodeSchema.safeParse(
+    await lineFor(rest, ask, {
+      name: 'the invitation code',
+      question: 'Invitation code or link: ',
+    }),
+  );
   if (!parsed.success) throw new UsageError('That is not an invitation code.');
   // The code may be given as the whole link.
   const code = parsed.data.includes('#')
@@ -160,9 +233,9 @@ async function memberFor(db: Executor, email: string): Promise<Member> {
 
 async function suspendCommand(
   rest: readonly string[],
-  { db, clock, print }: OperatorDependencies,
+  { db, clock, print, ask }: OperatorDependencies,
 ): Promise<void> {
-  const email = emailFrom(rest);
+  const email = await emailFrom(rest, ask);
   const now = clock();
   const ended = await db.transaction(async (tx) => {
     const found = await memberFor(tx, email);
@@ -179,9 +252,9 @@ async function suspendCommand(
 
 async function restoreCommand(
   rest: readonly string[],
-  { db, clock, print }: OperatorDependencies,
+  { db, clock, print, ask }: OperatorDependencies,
 ): Promise<void> {
-  const email = emailFrom(rest);
+  const email = await emailFrom(rest, ask);
   const now = clock();
   await db.transaction(async (tx) => {
     const found = await memberFor(tx, email);
@@ -193,9 +266,9 @@ async function restoreCommand(
 
 async function endSessionsCommand(
   rest: readonly string[],
-  { db, clock, print }: OperatorDependencies,
+  { db, clock, print, ask }: OperatorDependencies,
 ): Promise<void> {
-  const email = emailFrom(rest);
+  const email = await emailFrom(rest, ask);
   const now = clock();
   const ended = await db.transaction(async (tx) => {
     const found = await memberFor(tx, email);
@@ -204,6 +277,31 @@ async function endSessionsCommand(
     return sessions;
   });
   print(`Sessions ended: ${ended}. The person has to sign in again everywhere.`);
+}
+
+/**
+ * Deletes an account for a person who asked for it and cannot do it
+ * themselves, for example because the account is suspended. The deletion is
+ * the one the app's own route performs, so what is left behind is the same:
+ * the closed-account record for its 180 days and one record that an account
+ * was deleted.
+ */
+async function deleteCommand(
+  rest: readonly string[],
+  { db, clock, print, ask }: OperatorDependencies,
+): Promise<void> {
+  const email = await emailFrom(rest, ask);
+  const now = clock();
+  await db.transaction(async (tx) => {
+    const found = await memberFor(tx, email);
+    // The row is locked, so the member is still there.
+    if (!(await deleteMemberAccount(tx, found, now))) {
+      throw new Error('A member that was locked could not be deleted.');
+    }
+  });
+  const keptUntil = new Date(now.getTime() + CLOSED_ACCOUNT_RETENTION_MS).toISOString();
+  print('The account is deleted and its sessions are ended. This cannot be undone.');
+  print(`One closed-account record is kept until ${keptUntil}, as after deletion from the app.`);
 }
 
 async function purgeCommand(
@@ -230,6 +328,7 @@ const run: Record<
   'account:suspend': suspendCommand,
   'account:restore': restoreCommand,
   'account:end-sessions': endSessionsCommand,
+  'account:delete': deleteCommand,
   'data:purge': purgeCommand,
 };
 
@@ -238,17 +337,16 @@ const run: Record<
  * code: 0 when the command did what was asked, 1 when it was asked wrongly
  * or had nothing to act on, and then nothing was changed.
  *
- * What a command prints never includes an email address: the operator typed
- * it, and the output may be kept in a terminal's history or a log.
+ * What a command prints never includes an email address or anything else
+ * it was given: the output may be kept in a terminal's history or a log.
  */
 export async function runOperatorCommand(
   args: readonly string[],
   dependencies: OperatorDependencies,
 ): Promise<number> {
   const [name, ...rest] = args;
-  if (!isCommand(name)) {
-    dependencies.complain(name === undefined ? 'No command was given.' : 'That is not a command.');
-    dependencies.complain(USAGE);
+  if (!isOperatorCommand(name)) {
+    for (const line of unknownCommandComplaint(name)) dependencies.complain(line);
     return 1;
   }
   try {

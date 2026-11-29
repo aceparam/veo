@@ -13,6 +13,7 @@
     "account:suspend": "node --env-file-if-exists=.env src/operator.ts account:suspend",
     "account:restore": "node --env-file-if-exists=.env src/operator.ts account:restore",
     "account:end-sessions": "node --env-file-if-exists=.env src/operator.ts account:end-sessions",
+    "account:delete": "node --env-file-if-exists=.env src/operator.ts account:delete",
     "data:purge": "node --env-file-if-exists=.env src/operator.ts data:purge",
     "db:generate": "drizzle-kit generate",
     "contract:install-tool": "node scripts/install-oasdiff.ts",

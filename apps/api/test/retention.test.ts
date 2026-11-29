@@ -249,7 +249,8 @@ describe('the data:purge command', () => {
     const exitCode = await runOperatorCommand(['data:purge'], {
       db,
       clock: () => T0,
-      memberAppUrl: 'https://member.example.test',
+      memberAppUrl: null,
+      ask: () => Promise.resolve(null),
       print: (line) => printed.push(line),
       complain: (line) => printed.push(`error: ${line}`),
     });
@@ -263,14 +264,12 @@ describe('the data:purge command', () => {
     expect(await count('account_event')).toBe(0);
   });
 
-  it('runs as the operator runs it, with the service’s own configuration', async () => {
+  it('runs as the operator runs it, given the database address and nothing else', async () => {
     // The command reads the real time, so the rows are stale by the real time.
     await staleRows(new Date());
-    const finished = await runNode(
-      'src/operator.ts',
-      { ...serviceEnvironment, DATABASE_URL: testDatabaseUrl() },
-      ['data:purge'],
-    );
+    const finished = await runNode('src/operator.ts', { DATABASE_URL: testDatabaseUrl() }, [
+      'data:purge',
+    ]);
 
     expect(finished.stderr).toBe('');
     expect(finished.exitCode).toBe(0);
@@ -279,12 +278,29 @@ describe('the data:purge command', () => {
     expect(await count('sign_in_code')).toBe(0);
   });
 
-  it('refuses to run without the service’s configuration, naming what is missing', async () => {
-    const finished = await runNode('src/operator.ts', { DATABASE_URL: testDatabaseUrl() }, [
-      'data:purge',
-    ]);
+  it('refuses to run without the database address, naming it and nothing else', async () => {
+    const { DATABASE_URL: _removed, ...rest } = {
+      ...serviceEnvironment,
+      DATABASE_URL: testDatabaseUrl(),
+    };
+    const finished = await runNode('src/operator.ts', rest, ['data:purge']);
     expect(finished.exitCode).toBe(1);
+    expect(finished.stdout).toBe('');
     expect(finished.stderr).toContain('The command was not run.');
-    expect(finished.stderr).toContain('SIGN_IN_CODE_KEY is required but is not set');
+    expect(finished.stderr).toContain('DATABASE_URL is required but is not set');
+    expect(finished.stderr).not.toContain('SIGN_IN_CODE_KEY');
+  });
+
+  it('takes nothing after its name and nothing from standard input', async () => {
+    await staleRows(new Date());
+    const finished = await runNode(
+      'src/operator.ts',
+      { DATABASE_URL: testDatabaseUrl() },
+      ['data:purge', 'everything'],
+      { input: 'asha@example.com\n' },
+    );
+    expect(finished.exitCode).toBe(1);
+    expect(finished.stderr).toContain('data:purge takes nothing after its name.');
+    expect(await count('sign_in_code')).toBe(1);
   });
 });

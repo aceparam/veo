@@ -4,7 +4,7 @@ import { deleteAccountEventsOf, recordAccountEvent } from '../account-events/ind
 import { closeAccount, lockMemberById } from '../accounts/index.ts';
 import type { BackgroundTasks } from '../background/index.ts';
 import type { Clock } from '../clock/index.ts';
-import type { Db } from '../database/index.ts';
+import type { Db, Executor } from '../database/index.ts';
 import { parseInput, readJsonBody, sendError, sendTooManyRequests } from '../errors/index.ts';
 import type { Logger } from '../logging/index.ts';
 import type { LimitSizes, RateLimiter } from '../rate-limits/index.ts';
@@ -73,6 +73,39 @@ export function createDeletionCodeHandler(options: DeletionCodeOptions): SignedI
   };
 }
 
+/**
+ * Deletes a member's account. This is the one place that does it: the
+ * member deleting their own account with a code, and the operator's
+ * `account:delete` command, both end here, so the two leave exactly the same
+ * behind.
+ *
+ * The closed-account record is written, with the date after which it is
+ * deleted in its turn. The member is deleted, and with the member every
+ * session and agreement. Any code waiting for the address is removed. The
+ * events recorded for the account so far are deleted, and the deletion is
+ * recorded: that record is then the only event left for the account's
+ * identifier, and the closed-account record does not hold the identifier.
+ * The invitation the member used stays used and is no longer linked to
+ * anyone.
+ *
+ * Call it inside a transaction that has locked the member's row first
+ * (`lockMemberById` or `lockMemberByEmail`), as everything that ends
+ * sessions does. Returns `false`, having changed nothing, when there is no
+ * such member.
+ */
+export async function deleteMemberAccount(
+  tx: Executor,
+  member: { readonly id: string; readonly email: string },
+  now: Date,
+): Promise<boolean> {
+  if (!(await closeAccount(tx, member.id, now))) return false;
+  await discardCodesFor(tx, member.email);
+  // The account's history goes with it. Only the deletion stays on record.
+  await deleteAccountEventsOf(tx, member.id);
+  await recordAccountEvent(tx, { memberId: member.id, kind: 'account_deleted', at: now });
+  return true;
+}
+
 export interface DeleteAccountOptions {
   readonly db: Db;
   readonly clock: Clock;
@@ -88,13 +121,8 @@ export interface DeleteAccountOptions {
  *
  * The code is tried like any other: counted first, at most five times, and
  * accepted only if it was issued to this member's address for deleting an
- * account. Then, in one transaction: the code is used up, the closed-account
- * record is written, the member is deleted and with it every session and
- * agreement, any other code waiting for the address is removed, the events
- * recorded for the account so far are deleted, and the deletion is recorded.
- * That record is then the only event left for the account's identifier, and
- * the closed-account record does not hold the identifier. The invitation
- * the member used stays used and is no longer linked to anyone.
+ * account. Then, in one transaction, the code is used up and the account is
+ * deleted as `deleteMemberAccount` describes.
  *
  * With a code that is not accepted, nothing is deleted.
  */
@@ -131,12 +159,7 @@ export function createDeleteAccountHandler(options: DeleteAccountOptions): Signe
       if (!(await lockMemberById(tx, memberId))) return false;
       // Gone already when another request used it at the same moment.
       if (!(await consumeCode(tx, matched))) return false;
-      if (!(await closeAccount(tx, memberId, now))) return false;
-      await discardCodesFor(tx, email);
-      // The account's history goes with it. Only the deletion stays on record.
-      await deleteAccountEventsOf(tx, memberId);
-      await recordAccountEvent(tx, { memberId, kind: 'account_deleted', at: now });
-      return true;
+      return deleteMemberAccount(tx, { id: memberId, email }, now);
     });
     if (!deleted) return refuse();
 

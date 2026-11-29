@@ -74,11 +74,15 @@ export function waitMessage(minutes: number | undefined): string {
     : t('member.error.tooManyRequests.many', { minutes });
 }
 
-/** The email carrying a sign-in code: a neutral subject, and one entry per paragraph of the body. */
+/**
+ * The email carrying a sign-in code: a neutral subject, and one entry per
+ * paragraph of the body, which opens with a neutral line before the code.
+ */
 export function signInEmail(code: string, contactAddress: string, replyDays: number) {
   return {
     subject: t('email.signIn.subject'),
     text: [
+      t('email.signIn.opening'),
       t('email.signIn.code', { code }),
       t('email.signIn.validity', { minutes: 10 }),
       t('email.signIn.neverShare'),
@@ -111,9 +115,9 @@ export function signInEmail(code: string, contactAddress: string, replyDays: num
 | `member.signIn.*`         | The sign-in screen: title, introduction, the button, `again` for a session that ended during use, and the note and link for a person with an invitation.                                                                                                                                                                                          |
 | `member.code.*`           | Entering a code: title, explanation, `validity`, the field and its error, the button, the one `notAccepted` message, `expired` for the app's own timer, `sendAgain`, `sentAgain`, `noEmail` and `changeEmail`.                                                                                                                                    |
 | `member.account.*`        | The account screen: title, the address and joining date, the three agreements (`agreements.age18OrOver`, `.emailUse`, `.terms`) with `agreements.when`, `contact` (how to reach us and ask for a copy of what we hold), sign out, delete, and the way back.                                                                                       |
-| `member.deleteAccount.*`  | Deleting the account: what is `removed`, what is `kept`, `why`, `cannotUndo`, the `confirmation` sentence and buttons, the code screen (`code.title`, `.body`, `.sentAgain`, `.submit`) and the final screen (`done.title`, `.body`, `.action`).                                                                                                  |
-| `email.signIn.*`          | The email carrying a code to sign in or to finish creating an account: `subject`, then `code`, `validity`, `neverShare` and `notRequested`, one per paragraph.                                                                                                                                                                                    |
-| `email.deleteAccount.*`   | The email carrying a code to confirm deleting an account, with the same five entries in its own wording.                                                                                                                                                                                                                                          |
+| `member.deleteAccount.*`  | Deleting the account: what is `removed`, what is `kept`, the `copies` that outlast deletion elsewhere (backups and the email service's records), `why`, `cannotUndo`, the `confirmation` sentence and buttons, the code screen (`code.title`, `.body`, `.sentAgain`, `.submit`) and the final screen (`done.title`, `.body`, `.action`).          |
+| `email.signIn.*`          | The email carrying a code to sign in or to finish creating an account: `subject`, then `opening`, `code`, `validity`, `neverShare` and `notRequested`, one per paragraph.                                                                                                                                                                         |
+| `email.deleteAccount.*`   | The email carrying a code to confirm deleting an account, with the same six entries in its own wording.                                                                                                                                                                                                                                           |
 | `email.contact.*`         | The end of every email: `address`, and `replyTime.one` or `replyTime.many`.                                                                                                                                                                                                                                                                       |
 | `site.landing.*`          | Public site landing page: document title, meta description, heading, what the product is, who it is for, and its current status.                                                                                                                                                                                                                  |
 | `site.notFound.*`         | Public site not-found page: document title, heading, explanation, and the link back to the landing page.                                                                                                                                                                                                                                          |
@@ -145,11 +149,16 @@ placeholder that is not listed for it in `test/placeholders.ts`.
   screen is the same for an address that cannot sign in.
 - Email subjects contain no code, no placeholder and no product name, and do
   not say what the product is for: a subject can be read on a locked phone.
+- The body of an email with a code opens with a line that is neutral in the
+  same way (`opening`), before the line with the code. A locked phone and the
+  email service's own list of sent emails both show how a message starts.
 - The short notice on the sign-up screen is information. The person is not
   asked to accept it; the three boxes are separate.
 - The notice says everything that is kept, not only the address, and that a
   record stays for a time after an account is deleted. The delete screen
   gives both reasons for that record and says the first is not yet settled.
+  It also says what deletion cannot reach at once: backup copies, and the
+  email service's own record of the emails it delivered.
   A coded form of an address is never called anonymous.
 
 ### The wording people agree to

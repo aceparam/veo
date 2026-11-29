@@ -18,11 +18,15 @@ export function waitMessage(minutes: number | undefined): string {
     : t('member.error.tooManyRequests.many', { minutes });
 }
 
-/** The email carrying a sign-in code: a neutral subject, and one entry per paragraph of the body. */
+/**
+ * The email carrying a sign-in code: a neutral subject, and one entry per
+ * paragraph of the body, which opens with a neutral line before the code.
+ */
 export function signInEmail(code: string, contactAddress: string, replyDays: number) {
   return {
     subject: t('email.signIn.subject'),
     text: [
+      t('email.signIn.opening'),
       t('email.signIn.code', { code }),
       t('email.signIn.validity', { minutes: 10 }),
       t('email.signIn.neverShare'),

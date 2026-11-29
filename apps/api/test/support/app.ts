@@ -171,6 +171,11 @@ export interface TestAppOptions {
   readonly db?: Db;
   /** Replaces the stand-in for the email service, for example to share one between two APIs. */
   readonly emails?: TestEmailSender;
+  /**
+   * Sends through this instead of the stand-in: the real sender, led to a
+   * stub. `testApp.emails` then stays empty.
+   */
+  readonly emailSender?: EmailSender;
   /** Replaces the time allowed for sending an email, to see what a slow email service causes. */
   readonly emailSendTimeoutMs?: number;
   readonly configuration?: Partial<AppDependencies['configuration']>;
@@ -178,6 +183,8 @@ export interface TestAppOptions {
   readonly clock?: TestClock;
   /** Replaces some or all limit sizes, so a test reaches a limit in a few requests. */
   readonly limits?: Partial<LimitSizes>;
+  /** When the scheduled purge last succeeded, as the readiness route is told. Default: never yet. */
+  readonly lastPurgeAt?: () => Date | null;
   /** Replaces how the network origin of a request is found. Default: `testNetworkOrigin`. */
   readonly networkOrigin?: NetworkOriginResolver;
   /**
@@ -221,7 +228,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     clock: clock.now,
     limits: { ...defaultLimitSizes, ...options.limits },
     networkOrigin: options.networkOrigin ?? testNetworkOrigin,
-    emailSender: emails,
+    emailSender: options.emailSender ?? emails,
+    lastPurgeAt: options.lastPurgeAt ?? (() => null),
     background,
     ...(options.emailSendTimeoutMs === undefined
       ? {}

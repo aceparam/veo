@@ -9,6 +9,16 @@ import { signInCodeSchema } from './sign-in.ts';
  */
 export const CLOSED_ACCOUNT_RETENTION_DAYS = 180;
 
+/**
+ * For how many days, at most, the company that delivers our emails keeps its
+ * own record of an email it sent for us, with the address it went to. The
+ * delete-account screen states this number, because deleting an account
+ * cannot remove that record. It is that company's period and not a setting
+ * of this service: change it only when the delivery service or its period
+ * changes, together with the privacy notice.
+ */
+export const EMAIL_SERVICE_RETENTION_DAYS = 30;
+
 /** A moment in time, as text. */
 export const timestampSchema = z.string().meta({
   description: 'A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z.',

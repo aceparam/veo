@@ -62,6 +62,11 @@ export interface AppDependencies {
   readonly emailSender: EmailSender;
   /** Runs work after a response. Whoever starts the service drains it before stopping. */
   readonly background: BackgroundTasks;
+  /**
+   * When the scheduled purge last succeeded, or `null` when it has not yet.
+   * The readiness route reports it and decides nothing by it.
+   */
+  readonly lastPurgeAt: () => Date | null;
   /** Replaces the time allowed for sending an email. For tests. */
   readonly emailSendTimeoutMs?: number;
 }
@@ -147,7 +152,7 @@ export function createApp(dependencies: AppDependencies): App {
   // and TypeScript refuses to compile until every route is in its table.
   const openRoutes: Record<OpenRouteName, RouteHandler> = {
     health: healthHandler,
-    readiness: createReadinessHandler(dependencies.database),
+    readiness: createReadinessHandler(dependencies.database, dependencies.lastPurgeAt),
     config: createConfigHandler(configuration),
     checkInvitation: createCheckInvitationHandler({ db, clock, limiter }),
     requestSignInCode: createRequestSignInCodeHandler({

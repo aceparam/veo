@@ -174,11 +174,12 @@ async function isWaitedForBy(pid: number): Promise<boolean> {
  * The command is given time: it either finishes, or is seen waiting for the
  * sign-in. Returns whether it finished while the sign-in was still open.
  */
-async function overlap(testApp: TestApp, email: string, code: string, command: readonly string[]) {
+async function overlap(testApp: TestApp, email: string, code: string, command: string) {
   const held = await signInHeldOpen(testApp, email, code);
   try {
     let finished = false;
-    const ran = runCommand(testApp, command).finally(() => {
+    // The command is given the address on standard input, as the operator gives it.
+    const ran = runCommand(testApp, [command], email).finally(() => {
       finished = true;
     });
     await waitFor(
@@ -199,10 +200,7 @@ describe('a sign-in that is held open after writing its session', () => {
     const testApp = createTestApp();
     const { member, code } = await memberWithCode(testApp);
 
-    const { answer, result } = await overlap(testApp, member.email, code, [
-      'account:suspend',
-      member.email,
-    ]);
+    const { answer, result } = await overlap(testApp, member.email, code, 'account:suspend');
 
     // The sign-in was there first, so it was answered, and the command ended
     // its session along with the one from signing up.
@@ -213,7 +211,7 @@ describe('a sign-in that is held open after writing its session', () => {
     expect(fresh).not.toBeNull();
     expect((await account(testApp, fresh ?? browser)).status).toBe(401);
 
-    expect((await runCommand(testApp, ['account:restore', member.email])).exitCode).toBe(0);
+    expect((await runCommand(testApp, ['account:restore'], member.email)).exitCode).toBe(0);
 
     // Restored, and still signed out everywhere: no session came back to life.
     const sessions = await sessionsOf(member.email);
@@ -230,10 +228,7 @@ describe('a sign-in that is held open after writing its session', () => {
     const testApp = createTestApp();
     const { member, code } = await memberWithCode(testApp);
 
-    const { answer, result } = await overlap(testApp, member.email, code, [
-      'account:end-sessions',
-      member.email,
-    ]);
+    const { answer, result } = await overlap(testApp, member.email, code, 'account:end-sessions');
 
     expect(answer.status).toBe(200);
     expect(result).toMatchObject({ exitCode: 0, complaints: [] });
@@ -249,14 +244,21 @@ describe('a sign-in that is held open after writing its session', () => {
 
   it('makes the command wait: it does not finish while the sign-in is open', async () => {
     const testApp = createTestApp();
-    for (const command of ['account:suspend', 'account:restore', 'account:end-sessions']) {
+    for (const command of [
+      'account:suspend',
+      'account:restore',
+      'account:end-sessions',
+      'account:delete',
+    ]) {
       // Restoring an account that is not suspended changes nothing, and
       // still has to take its turn.
       const { member, code } = await memberWithCode(testApp);
-      const { finishedWhileSignInWasOpen, result } = await overlap(testApp, member.email, code, [
-        command,
+      const { finishedWhileSignInWasOpen, result } = await overlap(
+        testApp,
         member.email,
-      ]);
+        code,
+        command,
+      );
       expect(finishedWhileSignInWasOpen, command).toBe(false);
       expect(result.exitCode, command).toBe(0);
     }
@@ -298,8 +300,8 @@ describe('a sign-in that runs into a command, many times over', () => {
         round,
         () => call(testApp, 'verifySignInCode', { body: { email: member.email, code } }),
         async () => {
-          const result = await runCommand(testApp, ['account:suspend', member.email]);
-          await runCommand(testApp, ['account:restore', member.email]);
+          const result = await runCommand(testApp, ['account:suspend'], member.email);
+          await runCommand(testApp, ['account:restore'], member.email);
           return result;
         },
       );
@@ -332,7 +334,7 @@ describe('a sign-in that runs into a command, many times over', () => {
       const [answer, ended] = await meeting(
         round,
         () => call(testApp, 'verifySignInCode', { body: { email: member.email, code } }),
-        () => runCommand(testApp, ['account:end-sessions', member.email]),
+        () => runCommand(testApp, ['account:end-sessions'], member.email),
       );
       expect(ended.exitCode).toBe(0);
       // Ending sessions leaves codes alone, so the sign-in is always answered.

@@ -30,8 +30,9 @@ export interface RequestCodeOptions {
   readonly documents: Documents | null;
   readonly contact: EmailContact;
   /**
-   * Deletes what has been kept as long as it may be. There is no scheduler,
-   * so every request for a code does this first.
+   * Deletes what has been kept as long as it may be. Every request for a
+   * code does this first, on top of the schedule the service runs, so that
+   * the periods hold whatever becomes of the schedule.
    */
   readonly purge: (now: Date) => Promise<unknown>;
   /** Replaces the time allowed for sending an email. For tests. */

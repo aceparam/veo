@@ -24,6 +24,16 @@ export {
   DEVELOPMENT_EMAIL_EVENT,
   signInEmail,
 } from './email.ts';
+export type { EmailFailureKind, ResendSenderSettings } from './resend.ts';
+export {
+  createResendEmailSender,
+  EmailDeliveryError,
+  emailFailureKinds,
+  EmailRecipientError,
+  RESEND_SEND_URL,
+} from './resend.ts';
+export type { EmailSenderChoice } from './sender.ts';
+export { createConfiguredEmailSender } from './sender.ts';
 export type { RequestCodeOptions } from './request-code.ts';
 export { createRequestSignInCodeHandler } from './request-code.ts';
 export type { VerifyCodeOptions } from './verify-code.ts';

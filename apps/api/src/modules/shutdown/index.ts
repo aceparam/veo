@@ -59,6 +59,11 @@ export function stoppable(server: Server): () => Promise<void> {
 
 export interface ShutdownSteps {
   readonly logger: Logger;
+  /**
+   * Ends work that runs on a schedule (the purge): nothing scheduled begins
+   * from now on, and it resolves when a run already under way has finished.
+   */
+  readonly stopSchedule: () => Promise<void>;
   /** Stops accepting requests and resolves when those in progress have been answered. */
   readonly stopListening: () => Promise<void>;
   /** The work started after responses, which must be allowed to finish. */
@@ -67,10 +72,11 @@ export interface ShutdownSteps {
 }
 
 /**
- * Stops the service in an order that loses nothing: first no new requests,
+ * Stops the service in an order that loses nothing: first the schedule, so
+ * that no purge begins while the service is stopping; then no new requests;
  * then the work that was started after a response is allowed to finish (an
- * email being sent, whose code is otherwise stored but never arrives), and
- * only then is the database closed, because that work uses it.
+ * email being sent, whose code is otherwise stored but never arrives); and
+ * only then is the database closed, because all of that work uses it.
  *
  * Calling it again while it runs returns the same promise. A step that fails
  * is logged by name and does not stop the steps after it.
@@ -92,6 +98,7 @@ export function createShutdown(steps: ShutdownSteps): (signal: string) => Promis
   return (signal) => {
     stopping ??= (async () => {
       steps.logger.info('stopping', { signal });
+      await attempt('stop_schedule', steps.stopSchedule);
       await attempt('stop_listening', steps.stopListening);
       await attempt('drain_background', () => steps.background.drain());
       await attempt('close_database', steps.closeDatabase);

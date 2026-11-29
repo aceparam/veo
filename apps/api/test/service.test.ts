@@ -189,6 +189,55 @@ describe('the running service and its limits', () => {
     }
   });
 
+  it('counts a header value that is not an address in one shared bucket, and warns once per request without the value', async () => {
+    const service = await startService({
+      ...serviceEnvironment,
+      TRUSTED_PROXY_HEADER: PROXY_HEADER,
+      DATABASE_URL: testDatabaseUrl(),
+    });
+    try {
+      // Twenty requests, each from "another" address: the same address with a
+      // new port, as a proxy that passes the port along reports a caller.
+      for (let made = 0; made < 18; made += 1) {
+        const response = await check(service, { [PROXY_HEADER]: `203.0.113.77:${50_000 + made}` });
+        expect(response.status).toBe(400);
+      }
+      // Text and a missing header are counted with them.
+      expect((await check(service, { [PROXY_HEADER]: 'leaktest-not-an-address' })).status).toBe(
+        400,
+      );
+      expect((await check(service, {})).status).toBe(400);
+      const limited = await check(service, { [PROXY_HEADER]: '203.0.113.77:59999' });
+      expect(limited.status).toBe(429);
+      expect((await check(service, { [PROXY_HEADER]: '198.51.100.9:443' })).status).toBe(429);
+
+      // A caller whose address arrives as an address is not held up, and is not warned about.
+      expect((await check(service, { [PROXY_HEADER]: '203.0.113.77' })).status).toBe(400);
+    } finally {
+      const finished = await service.stop();
+      expect(finished.exitCode).toBe(0);
+
+      const lines = finished.stdout
+        .split('\n')
+        .filter((line) => line !== '')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const warnings = lines.filter((line) => line.event === 'caller_address_unusable');
+      // One for each of the 22 requests without a usable address; none for the last.
+      expect(warnings).toHaveLength(22);
+      expect(warnings.filter((line) => line.reason === 'not_an_address')).toHaveLength(21);
+      expect(warnings.filter((line) => line.reason === 'missing')).toHaveLength(1);
+      for (const warning of warnings) {
+        expect(warning.level).toBe('warn');
+        expect(Object.keys(warning).sort()).toEqual(['event', 'level', 'reason', 'time']);
+      }
+      for (const text of [finished.stdout, finished.stderr]) {
+        expect(text).not.toContain('203.0.113.77');
+        expect(text).not.toContain('198.51.100.9');
+        expect(text).not.toContain('leaktest');
+      }
+    }
+  });
+
   it('serves the documents shown at sign-up when they are configured', async () => {
     const service = await startService({
       ...serviceEnvironment,

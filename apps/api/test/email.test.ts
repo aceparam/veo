@@ -23,17 +23,31 @@ describe('the email carrying a code to sign in', () => {
     expect(email.to).toBe(TO);
   });
 
+  it('opens with a line that gives nothing away: the code and the product’s name come after it', () => {
+    expect(paragraphs[0]).toBe('Here is the code you asked for.');
+    expect(email.text.startsWith('Here is the code you asked for.\n\n')).toBe(true);
+    const firstLine = email.text.split('\n')[0] ?? '';
+    expect(firstLine).not.toContain(CODE);
+    expect(firstLine).not.toMatch(/\d/);
+    expect(firstLine).not.toContain(productName);
+    // It is the same whatever the code, so the code cannot be in it.
+    expect(signInEmail(TO, '999999', TEST_CONTACT).text.split('\n')[0]).toBe(firstLine);
+    // The line with the code is the second paragraph, and the first to name the product.
+    expect(email.text.indexOf(CODE)).toBeGreaterThan(firstLine.length);
+    expect(email.text.indexOf(productName)).toBeGreaterThan(firstLine.length);
+  });
+
   it('states the code, that it works for 10 minutes, never to share it, and what to do if it was not asked for', () => {
-    expect(paragraphs[0]).toContain(CODE);
-    expect(paragraphs[1]).toContain('10 minutes');
-    expect(paragraphs[2]).toMatch(/Nobody from .+ will ever ask you for this code/);
-    expect(paragraphs[2]).toContain('Do not give it to anyone');
-    expect(paragraphs[3]).toContain('If you did not ask for this code');
+    expect(paragraphs[1]).toContain(CODE);
+    expect(paragraphs[2]).toContain('10 minutes');
+    expect(paragraphs[3]).toMatch(/Nobody from .+ will ever ask you for this code/);
+    expect(paragraphs[3]).toContain('Do not give it to anyone');
+    expect(paragraphs[4]).toContain('If you did not ask for this code');
   });
 
   it('ends with the contact address and how soon a reply can be expected', () => {
-    expect(paragraphs[4]).toContain('help@example.com');
-    expect(paragraphs[5]).toBe('We reply within 3 working days.');
+    expect(paragraphs[5]).toContain('help@example.com');
+    expect(paragraphs[6]).toBe('We reply within 3 working days.');
     expect(signInEmail(TO, CODE, { email: 'help@example.com', replyDays: 1 }).text).toContain(
       'We reply within 1 working day.',
     );
@@ -62,6 +76,7 @@ describe('the email carrying a code to sign in', () => {
   it('takes every sentence from the message catalogue', () => {
     expect(email.subject).toBe(t('email.signIn.subject'));
     expect(paragraphs).toEqual([
+      t('email.signIn.opening'),
       t('email.signIn.code', { code: CODE }),
       t('email.signIn.validity', { minutes: 10 }),
       t('email.signIn.neverShare'),
@@ -80,10 +95,19 @@ describe('the email carrying a code to delete an account', () => {
   const email = deleteAccountEmail(TO, CODE, TEST_CONTACT);
   const paragraphs = email.text.split('\n\n');
 
+  it('opens with the same neutral line, which does not say what the code is for', () => {
+    expect(paragraphs[0]).toBe('Here is the code you asked for.');
+    const firstLine = email.text.split('\n')[0] ?? '';
+    expect(firstLine).not.toContain(CODE);
+    expect(firstLine).not.toMatch(/\d/);
+    expect(firstLine).not.toContain(productName);
+    expect(firstLine.toLowerCase()).not.toMatch(/delet|account/);
+  });
+
   it('has wording of its own, which says the code deletes the account', () => {
-    expect(paragraphs[0]).toContain('deleting your');
-    expect(paragraphs[0]).toContain(CODE);
-    expect(paragraphs[3]).toContain(
+    expect(paragraphs[1]).toContain('deleting your');
+    expect(paragraphs[1]).toContain(CODE);
+    expect(paragraphs[4]).toContain(
       'If you did not ask to delete your account, do not use this code',
     );
     expect(email.text).not.toBe(signInEmail(TO, CODE, TEST_CONTACT).text);
@@ -98,6 +122,7 @@ describe('the email carrying a code to delete an account', () => {
 
   it('states the 10 minutes, the warning and the contact address like the other', () => {
     expect(paragraphs).toEqual([
+      t('email.deleteAccount.opening'),
       t('email.deleteAccount.code', { code: CODE }),
       t('email.deleteAccount.validity', { minutes: 10 }),
       t('email.deleteAccount.neverShare'),
