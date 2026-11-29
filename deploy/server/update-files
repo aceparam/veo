@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Brings the server's own files (the container arrangement and these scripts)
-# up to a later commit of the repository.
+# up to another commit of the repository.
 #
 #   sudo pilot-update-files <commit>
 #
@@ -9,17 +9,76 @@
 # deploy changes the two images and nothing else. Do it when a change says
 # that deploy/compose.yaml or deploy/server changed, before deploying that
 # change.
+#
+# THESE FILES RUN AS ROOT ON THE SERVER, and nothing but this command and the
+# person typing it stands between a commit and that. So:
+#
+# - Only a commit that is on the main branch is accepted. The repository's
+#   address also serves commits that are on no branch of it (from a pull
+#   request, or from somebody else's copy); such a commit is refused.
+# - Before anything is installed, the files that would change are listed, and
+#   the word INSTALL has to be typed. Have the change to these files looked
+#   at (the runbook says by whom) before typing it.
 set -euo pipefail
+
+# Where the server keeps its copy of the repository, and where its file
+# system begins. Nothing on the server sets these; the checks on every change
+# point them at throwaway directories.
+SOURCE="${PILOT_SOURCE:-/opt/pilot/src}"
+ROOT="${PILOT_INSTALL_ROOT:-}"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "This must be run as root. Put \"sudo\" in front of the command." >&2
   exit 1
 fi
 if [[ $# -ne 1 || ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
-  echo "Usage: pilot-update-files <the 40-character identifier of a commit>" >&2
+  echo "Usage: pilot-update-files <the 40-character identifier of a commit on the main branch>" >&2
   exit 2
 fi
+commit="$1"
 
-git -C /opt/pilot/src fetch --quiet origin "$1"
-git -C /opt/pilot/src checkout --quiet --detach "$1"
-exec /opt/pilot/src/deploy/server/install.sh
+# The main branch as the repository has it now, and nothing else.
+if ! git -C "$SOURCE" fetch --quiet origin refs/heads/main; then
+  echo "The repository could not be reached. Nothing was changed." >&2
+  exit 1
+fi
+if ! git -C "$SOURCE" merge-base --is-ancestor "$commit" FETCH_HEAD 2> /dev/null; then
+  echo "That commit is not on the main branch of the repository. Nothing was changed." >&2
+  exit 1
+fi
+
+# What would change in the files this server uses.
+installed=''
+if [[ -r "$ROOT/opt/pilot/VERSION" ]]; then
+  installed="$(head -c 40 "$ROOT/opt/pilot/VERSION")"
+fi
+echo "The files of this server that differ in that commit:"
+echo
+if [[ "$installed" =~ ^[0-9a-f]{40}$ ]] && git -C "$SOURCE" cat-file -e "$installed^{commit}" 2> /dev/null; then
+  if [[ -z "$(git -C "$SOURCE" diff --stat "$installed" "$commit" -- deploy/compose.yaml deploy/server)" ]]; then
+    echo " (none: the files this server uses are the same in both)"
+  else
+    git -C "$SOURCE" --no-pager diff --stat "$installed" "$commit" -- deploy/compose.yaml deploy/server
+  fi
+  if ! git -C "$SOURCE" merge-base --is-ancestor "$installed" "$commit" 2> /dev/null; then
+    echo
+    echo "NOTE: that commit is OLDER than the one installed now. This goes back."
+  fi
+else
+  echo " (not known: this server has no record of the commit its files are from, so every file is replaced)"
+fi
+echo
+
+reply=''
+if [[ -t 0 ]]; then
+  IFS= read -r -p 'Type INSTALL in capital letters to install them, or anything else to stop: ' reply || true
+else
+  IFS= read -r reply || true
+fi
+if [[ "$reply" != INSTALL ]]; then
+  echo "Stopped. Nothing was changed." >&2
+  exit 1
+fi
+
+git -C "$SOURCE" checkout --quiet --detach "$commit"
+exec "$SOURCE/deploy/server/install.sh"

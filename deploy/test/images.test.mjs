@@ -23,10 +23,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import tls from 'node:tls';
+
+import { makeAuthorityAndCertificate } from './lib/certificates.mjs';
 
 const API_IMAGE = process.env.API_IMAGE || 'app-api:ci';
 const WEB_IMAGE = process.env.WEB_IMAGE || 'app-web:ci';
@@ -129,8 +132,24 @@ const environmentOf = (variables) =>
 // A placeholder password for a database that exists only during a run.
 const DATABASE_PASSWORD = 'local-dev-only';
 
-/** Starts a Postgres container and waits until it accepts connections. Returns its address for the API. */
+/** Where a container that checks the database's certificate finds the authority. */
+const DATABASE_AUTHORITY = '/etc/test/database-ca.crt';
+
+/**
+ * Starts a Postgres container and waits until it accepts connections.
+ * Returns its address for a command (`url`), and what a deployed API is
+ * given: the same address ending in the full check of the database's
+ * certificate (`checkedUrl`), and the authority to check it against, as
+ * arguments for `docker run` (`authority`). The API refuses to start with the
+ * real sender and anything less.
+ */
 async function startDatabase(name) {
+  const directory = path.join(scratch, name);
+  mkdirSync(directory, { recursive: true });
+  // A directory of this run alone; the files in it are read from containers.
+  chmodSync(scratch, 0o755);
+  chmodSync(directory, 0o755);
+  makeAuthorityAndCertificate(directory, { authority: 'authority', file: 'server', name });
   start(
     name,
     ...environmentOf({
@@ -138,7 +157,17 @@ async function startDatabase(name) {
       POSTGRES_PASSWORD: DATABASE_PASSWORD,
       POSTGRES_DB: 'app_image',
     }),
+    '--volume',
+    `${path.join(directory, 'server.crt')}:/test/server.crt:ro`,
+    '--volume',
+    `${path.join(directory, 'server.key')}:/test/server.key:ro`,
+    '--entrypoint',
+    'sh',
     POSTGRES_IMAGE,
+    '-ec',
+    // Postgres only reads a key that belongs to its own user.
+    'install -o postgres -g postgres -m 0600 /test/server.key /etc/postgres-server.key; ' +
+      'exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/test/server.crt -c ssl_key_file=/etc/postgres-server.key',
   );
   await until('Postgres to accept connections', () => {
     const ready = spawnSync(
@@ -158,7 +187,12 @@ async function startDatabase(name) {
     );
     return ready.status === 0;
   });
-  return `postgres://app:${DATABASE_PASSWORD}@${name}:5432/app_image`;
+  const url = `postgres://app:${DATABASE_PASSWORD}@${name}:5432/app_image`;
+  return {
+    url,
+    checkedUrl: `${url}?sslmode=verify-full&sslrootcert=${DATABASE_AUTHORITY}`,
+    authority: ['--volume', `${path.join(directory, 'authority.crt')}:${DATABASE_AUTHORITY}:ro`],
+  };
 }
 
 /** Runs a container to its end with one line on its standard input. */
@@ -185,9 +219,11 @@ describe('the API image', () => {
 
   const database = `${run}-postgres`;
   let databaseUrl = '';
+  let checkedDatabase;
 
   before(async () => {
-    databaseUrl = await startDatabase(database);
+    checkedDatabase = await startDatabase(database);
+    databaseUrl = checkedDatabase.url;
   });
 
   it('runs as an unprivileged user, in the API directory, with the service as its command', () => {
@@ -318,6 +354,21 @@ describe('the API image', () => {
     assert.doesNotMatch(output, new RegExp(DATABASE_PASSWORD));
   });
 
+  it('refuses to start with the real sender and a database address that does not ask for the certificate to be checked', () => {
+    for (const address of [databaseUrl, `${databaseUrl}?sslmode=require`]) {
+      const { status, output } = dockerRun(
+        ...settings,
+        '--env',
+        `DATABASE_URL=${address}`,
+        API_IMAGE,
+      );
+      assert.equal(status, 1, output);
+      assert.match(output, /DATABASE_URL must say sslmode=verify-full/);
+      assert.doesNotMatch(output, /listening/);
+      assert.doesNotMatch(output, new RegExp(DATABASE_PASSWORD));
+    }
+  });
+
   it('applies the migrations as a one-off container that is given only the database address', () => {
     const migrate = () =>
       dockerRun(
@@ -412,7 +463,14 @@ describe('the API image', () => {
 
   it('starts with the real sender on every address of its container, answers the health routes, and stops within a second of SIGTERM when idle', async () => {
     const name = `${run}-api`;
-    start(name, ...settings, '--env', `DATABASE_URL=${databaseUrl}`, API_IMAGE);
+    start(
+      name,
+      ...settings,
+      '--env',
+      `DATABASE_URL=${checkedDatabase.checkedUrl}`,
+      ...checkedDatabase.authority,
+      API_IMAGE,
+    );
     await until('the API to listen', () => logsOf(name).includes('"event":"listening"'));
 
     // Asked from another container, as the web server will.
@@ -1027,6 +1085,37 @@ describe('the web image', () => {
         'Host:',
         `http://${webAddress}/`,
       ]);
+      // The two calls that the part of Caddy which obtains certificates
+      // answers itself, and writes down under loggers that are not left out.
+      // Anybody can make them. A connection that offers the certificate
+      // authority's own protocol on port 443:
+      await new Promise((resolve) => {
+        const socket = tls.connect({
+          host: webAddress,
+          port: 443,
+          servername: MEMBER,
+          ALPNProtocols: ['acme-tls/1'],
+          ca: readFileSync(authority),
+        });
+        socket.setTimeout(5000, () => socket.destroy());
+        socket.on('secureConnect', () => socket.destroy());
+        socket.on('error', () => {});
+        socket.on('close', resolve);
+      });
+      // And a request, over plain HTTP, for an address the authority would ask for:
+      spawnSync('curl', [
+        '--silent',
+        '--noproxy',
+        '*',
+        '--max-time',
+        '5',
+        '--output',
+        '/dev/null',
+        '--resolve',
+        `${MEMBER}:80:${webAddress}`,
+        ...caller,
+        `http://${MEMBER}/.well-known/acme-challenge/ADDRESS-THAT-MUST-NOT-BE-LOGGED`,
+      ]);
       // Long enough for the abandoned request to be given up on.
       await sleep(9000);
 
@@ -1049,9 +1138,13 @@ describe('the web image', () => {
         '__Host-session',
         'curl/',
         '/v1/',
+        'acme-challenge',
+        '"remote"',
+        'remote_addr',
         'remote_ip',
         'remote_port',
         'client_ip',
+        'user_agent',
         '"uri"',
         '"request"',
         'User-Agent',
@@ -1061,6 +1154,21 @@ describe('the web image', () => {
       }
       // What it does write is start-up and certificates.
       assert.match(log, /"logger":"tls\.obtain"/);
+      // The connection that offered the authority's protocol was written
+      // down, so the search above looked at a line about a caller: it holds
+      // the name that was asked for, and not who asked. (The request over
+      // plain HTTP is only written down by a server that is waiting for a
+      // public authority, which this one, with ".localhost" names, is not.)
+      const challenge = log.split('\n').find((line) => line.includes('"msg":"tls-alpn challenge"'));
+      assert.ok(challenge, 'the connection offering acme-tls/1 was not written down at all');
+      assert.deepEqual(Object.keys(JSON.parse(challenge)).sort(), [
+        'error',
+        'level',
+        'logger',
+        'msg',
+        'server_name',
+        'ts',
+      ]);
     });
   });
 
@@ -1141,7 +1249,11 @@ describe('the two images together', () => {
   }
 
   before(async () => {
-    const databaseUrl = await startDatabase(database);
+    const {
+      url: databaseUrl,
+      checkedUrl,
+      authority: databaseAuthority,
+    } = await startDatabase(database);
     const migrated = dockerRun(
       '--network',
       network,
@@ -1158,9 +1270,10 @@ describe('the two images together', () => {
       api,
       '--network-alias',
       'api',
+      ...databaseAuthority,
       ...environmentOf({
         ...deployedSettings,
-        DATABASE_URL: databaseUrl,
+        DATABASE_URL: checkedUrl,
         SIGN_IN_CODE_KEY: randomBytes(48).toString('base64url'),
         RESEND_API_KEY: [
           're',

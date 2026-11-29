@@ -32,7 +32,7 @@
 //
 // The options below exist for the tests of this file, which run it against
 // the arrangement on a developer's machine or in CI. The workflow passes
-// none of them, and scripts/workflows.test.mjs fails if it starts to.
+// none of them, and scripts/deploy-arrangement.test.mjs fails if it starts to.
 //
 //   --domain, --address              instead of the two variables
 //   --dns-server <host:port>         ask this server where the names point

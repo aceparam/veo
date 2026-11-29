@@ -14,19 +14,23 @@
 #
 # What it does, in order:
 #
-#    1. system packages: updates, then Docker and git from the distribution
-#    2. time: kept by the network; the clock in UTC
-#    3. IPv6: off
-#    4. a swap file of 1 GB
-#    5. the journal: persistent, 30 days and no longer, nothing copied elsewhere
-#    6. Docker: containers survive a restart of Docker; logs go to the journal
-#    7. logging in: keys only, no passwords, no root; two users
-#    8. automatic security updates, restarting at night when one needs it
-#    9. the server's own files, from the repository at the commit named below
-#   10. a note that it finished
+#    1. logging in: keys only, no passwords, no root; two users. FIRST, before
+#       anything that can fail, so that a server on which this script stopped
+#       half way is not left open to a password
+#    2. system packages: updates, then Docker, git and psql from the distribution
+#    3. time: kept by the network; the clock in UTC
+#    4. IPv6: off
+#    5. a swap file of 1 GB
+#    6. no copy of a crashed program's memory is ever written to the disk
+#    7. the journal: persistent, nothing older than 30 days, nothing copied elsewhere
+#    8. Docker: containers survive a restart of Docker; logs go to the journal
+#    9. automatic security updates, restarting at night when one needs it
+#   10. the server's own files, from the repository at the commit named below
+#   11. a last look at how logging in is set, and a note that it finished
 #
 # Written for Ubuntu 24.04. It stops at the first step that fails, and
-# /var/log/pilot-start-up.log says where.
+# /var/log/pilot-start-up.log says where. A SERVER ON WHICH IT DID NOT FINISH
+# IS DESTROYED AND MADE AGAIN, never repaired: deploy/PROVISIONING.md says so.
 set -euo pipefail
 
 # --- The two things to fill in ---------------------------------------------------
@@ -56,91 +60,42 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 
-step "1. System packages"
-apt-get update
-apt-get --yes upgrade
-# Docker and its Compose plugin as the distribution packages them: signed by
-# the distribution, and kept up to date by the automatic security updates
-# below. No other package source is added.
-apt-get --yes install docker.io docker-compose-v2 git ca-certificates unattended-upgrades
-# The arrangement needs a Compose that can wait for a container to be ready.
-docker compose version
-compose_version="$(docker compose version --short)"
-compose_major="${compose_version%%.*}"
-compose_rest="${compose_version#*.}"
-if [[ "${compose_major#v}" -lt 2 || ("${compose_major#v}" -eq 2 && "${compose_rest%%.*}" -lt 24) ]]; then
-  echo "Docker Compose $compose_version is older than 2.24, which the arrangement needs."
-  exit 1
-fi
-
-step "2. Time"
-timedatectl set-timezone Etc/UTC
-timedatectl set-ntp true
-
-step "3. IPv6 off"
-# The domain has no IPv6 record. With Docker's default networking every
-# IPv6 caller would look like the same one to the service (design decision 3).
-cat > /etc/sysctl.d/60-pilot-no-ipv6.conf <<'SETTINGS'
-net.ipv6.conf.all.disable_ipv6 = 1
-net.ipv6.conf.default.disable_ipv6 = 1
-SETTINGS
-sysctl --system > /dev/null
-
-step "4. Swap"
-# The server has 1 GB of memory. Swap keeps a short peak from stopping it.
-if [[ ! -e /swapfile ]]; then
-  fallocate --length 1G /swapfile
-  chmod 0600 /swapfile
-  mkswap /swapfile
-  swapon /swapfile
-  echo '/swapfile none swap sw 0 0' >> /etc/fstab
-fi
-cat > /etc/sysctl.d/60-pilot-swap.conf <<'SETTINGS'
-vm.swappiness = 10
-SETTINGS
-sysctl --system > /dev/null
-
-step "5. The journal"
-# The service's log lines are kept for 30 days and then deleted (design
-# decision 8). A new file every day, so that what is deleted is never more
-# than a day past the limit. Nothing is passed on to the older log service,
-# which would keep a second copy with rules of its own.
-install --directory --mode 0755 /etc/systemd/journald.conf.d
-cat > /etc/systemd/journald.conf.d/pilot.conf <<'SETTINGS'
-[Journal]
-Storage=persistent
-MaxRetentionSec=30day
-MaxFileSec=1day
-SystemMaxUse=2G
-ForwardToSyslog=no
-SETTINGS
-systemctl restart systemd-journald
-
-step "6. Docker"
-# - Containers keep running while Docker itself is restarted by an update.
-# - Anything a container writes goes to the journal unless the arrangement
-#   says otherwise, so no container keeps a log file that grows for ever.
-# - Docker's own IPv6 stays off.
-install --directory --mode 0755 /etc/docker
-cat > /etc/docker/daemon.json <<'SETTINGS'
-{
-  "live-restore": true,
-  "log-driver": "journald",
-  "ipv6": false
+# Waits up to five minutes for another program that is installing packages
+# (the system updates itself on its first start) instead of failing at once.
+apt() {
+  apt-get -o DPkg::Lock::Timeout=300 "$@"
 }
-SETTINGS
-systemctl enable docker
-systemctl restart docker
 
-step "7. Logging in"
+# Stops unless logging in with a password, and as root, is off: asked of the
+# SSH server itself, which says what it will really do with every file it reads.
+assert_logging_in_is_locked() {
+  local effective
+  effective="$(sshd -T)"
+  if ! grep --quiet --line-regexp 'passwordauthentication no' <<< "$effective" ||
+    ! grep --quiet --line-regexp 'permitrootlogin no' <<< "$effective" ||
+    ! grep --quiet --line-regexp 'kbdinteractiveauthentication no' <<< "$effective"; then
+    echo "LOGGING IN IS NOT LOCKED DOWN: the SSH server would still accept a password or root. Destroy this server."
+    exit 1
+  fi
+}
+
+step "1. Logging in"
 # Two users, neither with a password:
 #   admin    the founder, through the host's web console; may use sudo.
 #   deploy   the deploy workflow. Its key runs one script and nothing else.
+# `admin` is given a number of its own. The programs inside the containers
+# run as user number 1000, which is the number a first user would get; one
+# that broke out of its container must not find itself to be the user that
+# may use sudo.
 if ! id admin > /dev/null 2>&1; then
-  adduser --disabled-password --gecos '' admin
+  adduser --disabled-password --gecos '' --uid 2001 admin
 fi
 if ! id deploy > /dev/null 2>&1; then
   adduser --system --group --shell /bin/bash --home /home/deploy deploy
+fi
+if [[ "$(id -u admin)" -eq 1000 || "$(id -u deploy)" -eq 1000 ]]; then
+  echo "A user of this server has the number 1000, which the containers use."
+  exit 1
 fi
 cat > /etc/sudoers.d/pilot <<'SETTINGS'
 # The founder, who logs in with a key and has no password to type.
@@ -175,16 +130,155 @@ Match User deploy
     AuthorizedKeysFile /etc/ssh/pilot-deploy-keys
     ForceCommand /opt/pilot/bin/deploy-gate
     PermitTTY no
+    DisableForwarding yes
     AllowTcpForwarding no
     PermitTunnel no
     PermitUserRC no
 SETTINGS
 chmod 0644 /etc/ssh/sshd_config.d/00-pilot.conf
 sshd -t
+assert_logging_in_is_locked
 # (Restarted, not reloaded: on this distribution the service may not be running yet.)
 systemctl restart ssh
 
-step "8. Automatic security updates"
+# No shell keeps a history of what was typed, for any user. A secret or an
+# address that is pasted when no question is waiting for it lands at the
+# shell's prompt; it must not also be written to a file. (Read by every
+# interactive shell, whether or not it is a login.)
+cat > /etc/pilot-no-history.sh <<'SETTINGS'
+# No history of what is typed is kept on this server (deploy/server/start-up.sh).
+unset HISTFILE
+export LESSHISTFILE=-
+SETTINGS
+chmod 0644 /etc/pilot-no-history.sh
+if ! grep --quiet --fixed-strings '/etc/pilot-no-history.sh' /etc/bash.bashrc; then
+  printf '\n. /etc/pilot-no-history.sh\n' >> /etc/bash.bashrc
+fi
+ln -sfn /etc/pilot-no-history.sh /etc/profile.d/pilot-no-history.sh
+# Ending last in each of the two users' own files, after anything they set.
+for home in /root /home/admin; do
+  printf '\n. /etc/pilot-no-history.sh\n' >> "$home/.bashrc"
+  rm -f "$home/.bash_history"
+done
+chown admin:admin /home/admin/.bashrc
+
+step "2. System packages"
+apt update
+apt --yes upgrade
+# Docker and its Compose plugin as the distribution packages them: signed by
+# the distribution, and kept up to date by the automatic security updates
+# below. No other package source is added. `postgresql-client` is psql, which
+# `pilot-prepare-database` uses once; it runs no database here.
+apt --yes install docker.io docker-compose-v2 git ca-certificates unattended-upgrades postgresql-client
+# The arrangement needs a Compose that can wait for a container to be ready.
+docker compose version
+compose_version="$(docker compose version --short)"
+compose_major="${compose_version%%.*}"
+compose_rest="${compose_version#*.}"
+if [[ "${compose_major#v}" -lt 2 || ("${compose_major#v}" -eq 2 && "${compose_rest%%.*}" -lt 24) ]]; then
+  echo "Docker Compose $compose_version is older than 2.24, which the arrangement needs."
+  exit 1
+fi
+
+step "3. Time"
+timedatectl set-timezone Etc/UTC
+timedatectl set-ntp true
+
+step "4. IPv6 off"
+# The domain has no IPv6 record. With Docker's default networking every
+# IPv6 caller would look like the same one to the service (design decision 3).
+cat > /etc/sysctl.d/60-pilot-no-ipv6.conf <<'SETTINGS'
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+SETTINGS
+sysctl --system > /dev/null
+
+step "5. Swap"
+# The server has 1 GB of memory. Swap keeps a short peak from stopping it.
+if [[ ! -e /swapfile ]]; then
+  fallocate --length 1G /swapfile
+  chmod 0600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+cat > /etc/sysctl.d/60-pilot-swap.conf <<'SETTINGS'
+vm.swappiness = 10
+SETTINGS
+sysctl --system > /dev/null
+
+step "6. No crash dumps"
+# When a program crashes, the system can write a copy of its memory to the
+# disk. For the API that copy would hold members' addresses and all three
+# secrets. So: the distribution's crash collector is switched off and cannot
+# be started; whatever a crash produces is handed to a program that throws it
+# away; and no program may write such a file itself.
+if [[ -e /etc/default/apport ]]; then
+  sed --in-place 's/^enabled=.*/enabled=0/' /etc/default/apport
+fi
+systemctl stop apport.service > /dev/null 2>&1 || true
+systemctl mask apport.service > /dev/null 2>&1 || true
+cat > /etc/sysctl.d/60-pilot-no-crash-dumps.conf <<'SETTINGS'
+kernel.core_pattern = |/bin/false
+fs.suid_dumpable = 0
+SETTINGS
+sysctl --system > /dev/null
+cat > /etc/security/limits.d/60-pilot-no-crash-dumps.conf <<'SETTINGS'
+* hard core 0
+root hard core 0
+SETTINGS
+install --directory --mode 0755 /etc/systemd/system.conf.d
+cat > /etc/systemd/system.conf.d/60-pilot-no-crash-dumps.conf <<'SETTINGS'
+[Manager]
+DefaultLimitCORE=0
+SETTINGS
+if [[ "$(sysctl --values kernel.core_pattern)" != '|/bin/false' ]]; then
+  echo "Crash dumps are not switched off: something else decides what happens to them."
+  exit 1
+fi
+
+step "7. The journal"
+# No log line is kept longer than 30 days (design decision 8). The journal
+# deletes whole files, and looks for files to delete when it begins a new
+# one, which it is told to do once a day. A file goes at the first such
+# moment after its FIRST line has passed the limit, so a line can outlive the
+# limit by up to a day. Hence a limit of 29 days: the oldest line that can
+# exist is then just under 30 days old. (Worked out from how the journal is
+# documented and written; nobody has watched it happen. Look after a month.)
+# Nothing is passed on to the older log service, which would keep a second
+# copy with rules of its own.
+install --directory --mode 0755 /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/pilot.conf <<'SETTINGS'
+[Journal]
+Storage=persistent
+MaxRetentionSec=29day
+MaxFileSec=1day
+SystemMaxUse=2G
+ForwardToSyslog=no
+SETTINGS
+systemctl restart systemd-journald
+
+step "8. Docker"
+# - Containers keep running while Docker itself is restarted by an update.
+# - Anything a container writes goes to the journal unless the arrangement
+#   says otherwise, so no container keeps a log file that grows for ever.
+# - Docker's own IPv6 stays off.
+# - No container may write a copy of a crashed program's memory (step 6).
+install --directory --mode 0755 /etc/docker
+cat > /etc/docker/daemon.json <<'SETTINGS'
+{
+  "live-restore": true,
+  "log-driver": "journald",
+  "ipv6": false,
+  "default-ulimits": {
+    "core": { "Name": "core", "Hard": 0, "Soft": 0 }
+  }
+}
+SETTINGS
+systemctl enable docker
+systemctl restart docker
+
+step "9. Automatic security updates"
 # Installed every day. When one needs the server restarted, it restarts at
 # 21:30 UTC, which is 03:00 in India; the service is back in about a minute.
 cat > /etc/apt/apt.conf.d/20auto-upgrades <<'SETTINGS'
@@ -199,19 +293,30 @@ Unattended-Upgrade::Remove-Unused-Dependencies "true";
 SETTINGS
 systemctl enable --now unattended-upgrades
 
-step "9. The server's own files"
+step "10. The server's own files"
 # The container arrangement and the scripts, from the repository at the
-# commit named at the top. Images older than the running version and the one
+# commit named at the top. These files run as root, so the commit must be on
+# the repository's main branch: the same address also serves commits that are
+# on no branch of it (from a pull request, or from somebody else's copy), and
+# one of those is refused. Images older than the running version and the one
 # before it are removed by the deploy script at every deploy.
 install --directory --owner root --group root --mode 0755 /opt/pilot
 if [[ ! -d /opt/pilot/src/.git ]]; then
   git init --quiet /opt/pilot/src
   git -C /opt/pilot/src remote add origin "$REPOSITORY_URL"
 fi
-git -C /opt/pilot/src fetch --quiet --depth 1 origin "$COMMIT"
+git -C /opt/pilot/src fetch --quiet origin refs/heads/main
+if ! git -C /opt/pilot/src merge-base --is-ancestor "$COMMIT" FETCH_HEAD 2> /dev/null; then
+  echo "COMMIT at the top of this script is not a commit on the main branch of the repository."
+  exit 1
+fi
 git -C /opt/pilot/src checkout --quiet --detach "$COMMIT"
 /opt/pilot/src/deploy/server/install.sh
 
-step "10. Finished"
+step "11. Finished"
+# Looked at once more, now that the updates have been through: an update of
+# the SSH server must not have brought a password back.
+sshd -t
+assert_logging_in_is_locked
 date --utc +%Y-%m-%dT%H:%M:%SZ > /var/lib/pilot/start-up-finished
 echo "The server is set up. Nothing is deployed yet, and no secret is set."

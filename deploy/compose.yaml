@@ -45,13 +45,17 @@
 name: pilot
 
 # What every container here is denied: writing to its own files, every
-# special permission, and gaining any by running a program.
+# special permission, gaining any by running a program, and leaving a copy
+# of its memory behind when it crashes. For the API such a copy would hold
+# members' addresses and all three secrets.
 x-confined: &confined
   read_only: true
   cap_drop:
     - ALL
   security_opt:
     - no-new-privileges:true
+  ulimits:
+    core: 0
 
 # The database's certificate authority, which DATABASE_URL names in
 # `sslrootcert`, so that the connection is to the real database and nothing

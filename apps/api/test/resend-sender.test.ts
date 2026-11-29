@@ -303,7 +303,7 @@ describe('where the real sender sends', () => {
 
   const resendEnvironment = {
     ...serviceEnvironment,
-    DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app',
+    DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app?sslmode=verify-full',
     EMAIL_SENDER: 'resend',
     RESEND_API_KEY: TEST_SENDING_CREDENTIAL,
     EMAIL_FROM: TEST_FROM_ADDRESS,
@@ -399,7 +399,7 @@ describe('the name email is sent under', () => {
 
   const resendEnvironment = {
     ...serviceEnvironment,
-    DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app',
+    DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app?sslmode=verify-full',
     EMAIL_SENDER: 'resend',
     RESEND_API_KEY: TEST_SENDING_CREDENTIAL,
     EMAIL_FROM: TEST_FROM_ADDRESS,
@@ -584,7 +584,7 @@ describe('the name email is sent under', () => {
     const withName = (name: string, port: number) => ({
       ...resendEnvironment,
       // Nothing listens there: the sender is built before the database is used.
-      DATABASE_URL: 'postgres://app:unused@127.0.0.1:9/unused',
+      DATABASE_URL: 'postgres://app:unused@127.0.0.1:9/unused?sslmode=verify-full',
       TEST_PRODUCT_NAME: name,
       HOST: '127.0.0.1',
       PORT: String(port),

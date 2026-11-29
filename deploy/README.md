@@ -41,7 +41,8 @@ later task of the same change.
 | `test/arrangement.test.mjs`         | Tests of the arrangement and the server's scripts: what is published, the journal, the operator's tools, the caller's address, deploying and going back. |
 | `test/monitor.test.mjs`             | Tests that each monitoring check passes when all is well and fails when what it watches is broken.                                                       |
 | `test/arrangement.mjs`              | The arrangement from the command line: `up`, `describe`, `down`. `test/lib/arrangement.mjs` is what all of the above share.                              |
-| `test/stub-email.mjs`               | The stand-in for the email delivery service. `test/ci/` holds the rules of the checks' database.                                                         |
+| `test/lib/certificates.mjs`         | Makes an authority and a certificate for one run, wherever a check gives the API a database or an email service whose certificate it must verify.        |
+| `test/stub-email.mjs`               | The stand-in for the email delivery service. `test/ci/` holds the rules of the checks' database, and how its user for the service is made.               |
 
 The root `.dockerignore` belongs to both image builds. It lets nothing into a
 build unless the file or directory is named there.
@@ -189,7 +190,9 @@ because no API is running yet.
 
 The API must run under the name `api` on the same network, and publishes no
 port. It starts only with the real email sender, which needs the delivery
-service's credential; see `apps/api/README.md` for every variable. The
+service's credential and a database address that says `sslmode=verify-full`,
+so a database with a certificate the API can check; see `apps/api/README.md`
+for every variable. The arrangement below gives it both. The
 operator commands run as one-off containers and read an address or an
 invitation code from standard input:
 
@@ -216,15 +219,16 @@ way the server does, use the arrangement below.
   than an email may take, so one that is being sent when a deploy starts is
   still handed over.
 - Both write to the **system journal** (`journalctl -t pilot-api`,
-  `-t pilot-web`), which keeps the lines for 30 days whatever happens to the
-  containers. With Docker's own log files they would be deleted at every
-  deploy.
+  `-t pilot-web`), which keeps the lines for up to 30 days whatever happens
+  to the containers. With Docker's own log files they would be deleted at
+  every deploy.
 - **`operator`, `migrate` and `settings`** are never started by `up`. The
   scripts run each once and remove it, and Docker stores nothing they print.
   They are given the database address and not the other two secrets.
 - Images are named by digest only (`pilot-api@${API_DIGEST}`); the scripts
   set the digest. Every container has a read-only file system, no special
-  permission and no way to gain one.
+  permission and no way to gain one, and may not leave a copy of its memory
+  behind when it crashes.
 
 Where the API's configuration comes from is at the top of `compose.yaml`:
 the settings out of the web image, and two files only root can read.
@@ -244,15 +248,27 @@ node deploy/test/arrangement.mjs down        # removes everything it made
 `up` starts a registry on this machine (port 5010), pushes the two images to
 it, and deploys them with `server/deploy.sh`, so the images are pulled and
 run by digest as on the server. `compose.ci.yaml` adds what a server gets
-from elsewhere: a Postgres that, like the managed one, accepts encrypted
-connections only, and a stand-in for the email delivery service. **The API
-cannot be pointed at the stand-in.** It sends to `https://api.resend.com` as
-always; inside the arrangement's network, and nowhere else, that name is the
-stand-in, which holds a certificate for it from an authority made for the
-run. The API there trusts that authority in addition to the public ones
-(`NODE_EXTRA_CA_CERTS`); certificate checking is never switched off. The
-commands run the server's scripts, which run as root, so they put `sudo` in
-front of themselves.
+from elsewhere: a Postgres and a stand-in for the email delivery service.
+
+**The database is as a managed one is left by its host's control panel.** It
+accepts encrypted connections only. An administrator, `doadmin`, owns the
+database; the service's user, `app`, was merely created and may create
+nothing. So `up` does what the founder does on the server: a deploy, which
+must stop with `deploy: failed (migration)`; then `server/prepare-database`,
+with the administrator's password; then the deploy that works. If the first
+deploy does not fail, `up` stops and says that the checks no longer stand
+for the server.
+
+**The API cannot be pointed at the stand-in.** It sends to
+`https://api.resend.com` as always; inside the arrangement's network, and
+nowhere else, that name is the stand-in, which holds a certificate for it
+from an authority made for the run. The API there trusts that authority in
+addition to the public ones (`NODE_EXTRA_CA_CERTS`); certificate checking is
+never switched off. The database's certificate is from a second authority,
+which the API is not told to trust that way: it is accepted only because the
+stored connection string names its file, as on the server. The commands run
+the server's scripts, which run as root, so they put `sudo` in front of
+themselves.
 
 On a machine with no system journal, `compose.no-journal.yaml` is added by
 itself and the tool says so: the log is then kept with the container, and
@@ -263,18 +279,19 @@ nothing about the journal is proved there.
 Everything the server runs is in `server/`, installed to `/opt/pilot/bin` and
 put on the PATH as `pilot-<name>`. All of it runs as root.
 
-| Script           | On the server          | What it does                                                                                                                                                                         |
-| ---------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `start-up.sh`    | given as "user data"   | Sets a new server up, once: updates, Docker, IPv6 off, swap, the journal's 30 days, key-only login for two users, automatic security updates, these files. **Has never run.**        |
-| `deploy.sh`      | `pilot-deploy`         | Deploys two images by digest: pull, migrate, start, wait until ready; goes back to the previous pair by itself if the new one is not. Prints one line.                               |
-| `redeploy`       | `pilot-redeploy`       | `previous` goes back to the version before; `current` starts the running one again, which is how a replaced secret takes effect.                                                     |
-| `operator`       | `pilot-operator`       | Runs an operator command. It asks for the address or the invitation code, which is never typed after the command, and asks again before deleting an account.                         |
-| `set-secret`     | `pilot-set-secret`     | Makes the signing key without showing it, and takes the database's connection string and the email credential at prompts that do not show them. Writes two files only root can read. |
-| `diagnose`       | `pilot-diagnose`       | Prints what somebody helping needs: versions, containers, readiness, disk, three counts from the API's log, recent log lines. Never a setting or a secret.                           |
-| `new-deploy-key` | `pilot-new-deploy-key` | Makes the key the deploy workflow logs in with, ties it to the deploy script alone, shows the private half once and removes it.                                                      |
-| `deploy-gate`    | what that key runs     | Accepts two digests and hands them to `deploy.sh`; refuses anything else.                                                                                                            |
-| `update-files`   | `pilot-update-files`   | Brings these files up to a later commit. A deploy changes the two images and nothing else, so a change to `compose.yaml` or to a script reaches the server this way.                 |
-| `install.sh`     | run by the two above   | Copies `compose.yaml` and the scripts into place.                                                                                                                                    |
+| Script             | On the server            | What it does                                                                                                                                                                                                                                                    |
+| ------------------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start-up.sh`      | given as "user data"     | Sets a new server up, once. First of all: key-only login for two users, no root, no history of what is typed. Then updates, Docker and psql, IPv6 off, swap, no crash dumps, the journal's 30 days, automatic security updates, these files. **Has never run.** |
+| `deploy.sh`        | `pilot-deploy`           | Deploys two images by digest: pull (unless both are on the disk), migrate, start, wait until ready; goes back to the previous pair by itself if the new one is not. Prints one line.                                                                            |
+| `redeploy`         | `pilot-redeploy`         | `previous` goes back to the version before; `current` starts the running one again, which is how a replaced secret takes effect. Neither needs the registry.                                                                                                    |
+| `operator`         | `pilot-operator`         | Runs an operator command. It asks for the address, the invitation code or (with `--label`) an invitation's label, none of which is ever typed after the command, and asks again before deleting an account.                                                     |
+| `set-secret`       | `pilot-set-secret`       | Makes the signing key without showing it, and takes the database's connection string and the email credential at prompts that do not show them. Asks again when it refuses a value. Writes two files only root can read.                                        |
+| `prepare-database` | `pilot-prepare-database` | Once, before the first deploy: signs in as the database's administrator, whose password it asks for and keeps nowhere, and gives the service's user the two rights it needs to create its tables. Asks for nothing when they are there.                         |
+| `diagnose`         | `pilot-diagnose`         | Prints what somebody helping needs: versions, containers, readiness, disk, three counts from the API's log, recent log lines. Never a setting or a secret.                                                                                                      |
+| `new-deploy-key`   | `pilot-new-deploy-key`   | Makes the key the deploy workflow logs in with, ties it to the deploy script alone, shows the private half once and removes it.                                                                                                                                 |
+| `deploy-gate`      | what that key runs       | Accepts two digests and hands them to `deploy.sh`; refuses anything else.                                                                                                                                                                                       |
+| `update-files`     | `pilot-update-files`     | Brings these files up to another commit, which must be on the main branch; lists what changes and asks before installing. A deploy changes the two images and nothing else, so a change to `compose.yaml` or to a script reaches the server this way.           |
+| `install.sh`       | run by the two above     | Copies `compose.yaml` and the scripts into place.                                                                                                                                                                                                               |
 
 What is kept where on the server:
 
@@ -291,6 +308,15 @@ What is kept where on the server:
 **What a deploy says.** `deploy.sh` prints `deploy: ok` or
 `deploy: failed (<kind>)` and nothing else, because the deploy workflow shows
 it where anyone can read it. The kinds are listed at the top of the script.
+
+**What a deploy refuses before it changes anything** (`settings`): a stored
+database address that does not end the way `set-secret` writes it, with the
+full check of the database's certificate; and a web image whose settings for
+the API hold a name the server does not know. The names it knows are in
+`server/lib.sh` and are the ones `tools/settings.mjs` can produce; a tool
+test fails when the two differ. **A change that adds a setting there must
+reach the server with `pilot-update-files` before the deploy that carries
+it.**
 
 **An email address or an invitation code is never on a command line.**
 `operator` reads it at a prompt and gives it to the command on standard
@@ -324,11 +350,14 @@ Each of these is tested against the running image by `test/images.test.mjs`.
 - **HTTPS only.** Plain HTTP is redirected. HTTP/3 is off.
 - **While the API restarts**, a request is held for up to eight seconds, then
   answered 502.
-- **Nothing about a caller is logged.** There is no access log, and the
-  loggers that would write a request down when something fails are excluded:
-  see the comment in `Caddyfile`. The cost is that Caddy records nothing at
-  all about a failed request; the API's own log and the container's state are
-  where to look.
+- **Nothing about a caller is logged.** There is no access log, the loggers
+  that would write a request down when something fails are excluded, and
+  every line that is written passes through a filter that removes the fields
+  a caller's address, user agent or requested address travel in, because the
+  part of Caddy that obtains certificates writes those under loggers that
+  must stay: see the comment in `Caddyfile`. The cost is that Caddy records
+  nothing at all about a failed request; the API's own log and the
+  container's state are where to look.
 - **Certificates** are kept in `/data`, which must be a volume that outlives
   the container. The image holds none.
 - **No search engines.** `X-Robots-Tag: noindex, nofollow` on every answer,
@@ -347,14 +376,16 @@ pnpm --filter @app/member test:one-origin   # a person's journey in a browser, o
 `pnpm test:images` expects the images `app-api:ci` and `app-web:ci`, the web
 image built with `DOMAIN=localhost`, `CONTACT_EMAIL=help@example.com` and
 `CONTACT_REPLY_DAYS=2`; the first lines of `test/images.test.mjs` give the
-commands. `API_IMAGE` and `WEB_IMAGE` name other tags. It reaches the
+commands. `API_IMAGE` and `WEB_IMAGE` name other tags. It needs `openssl`,
+for the certificate of the database the API is run against. It reaches the
 containers at their own addresses, uses no port of the machine, and removes
 everything it starts. It runs on Linux.
 
 `pnpm test:arrangement` and `test:one-origin` need the same two images, with
 the web image also built with `DOCUMENT_TERMS_VERSION`,
 `DOCUMENT_PRIVACY_NOTICE_VERSION` and `DOCUMENT_AGE_DECLARATION_VERSION` (any
-values), `openssl`, and `script` from util-linux. They run the server's
+values), `openssl`, `script` from util-linux, `git`, and `psql` (the
+distribution's `postgresql-client`, as on the server). They run the server's
 scripts as root and put `sudo` in front when they are not. They use port 5010
 of this machine for the registry, and the browser test also 80 and 443. Each
 removes everything it made. In CI they are the `arrangement` and
@@ -367,11 +398,18 @@ What they prove, and what they cannot:
   machine has a journal); the caller's-address rule in both directions;
   operator commands leave no address or code in the history, the list of
   running programs, the journal or Docker's files; `set-secret` and
-  `diagnose`; a broken version is replaced by the previous one; going back
-  across a migration; each monitoring check failing on its own fault.
-- **Not proved until there is a server:** that the journal deletes after 30
-  days (a setting in `start-up.sh`); `start-up.sh` as a whole; the deploy and
-  monitoring workflows; certificates from a public authority.
+  `diagnose`; that a service user who owns nothing cannot migrate, and can
+  once `prepare-database` has run, which leaves the administrator's password
+  nowhere; a broken version is replaced by the previous one; going back
+  across a migration, and without the registry; each monitoring check
+  failing on its own fault.
+- **Not proved until there is a server:** that the journal holds nothing
+  older than 30 days (a setting in `start-up.sh`: 29 days, because the
+  journal deletes a day's file at the first daily change of file after the
+  file's first line has passed the limit); `start-up.sh` as a whole; what a
+  real managed database lets its administrator grant; the deploy and
+  monitoring workflows; certificates from a public authority, and what
+  Caddy writes while it obtains them.
 
 After changing `Caddyfile`, format it the way Caddy does, or the image test
 fails:

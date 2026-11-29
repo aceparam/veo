@@ -33,11 +33,69 @@ PREVIOUS_FILE="$PILOT_STATE/previous"
 # The form of an image digest, and the only form a version is ever named in.
 DIGEST_PATTERN='^sha256:[0-9a-f]{64}$'
 
+# How every stored database address ends: the database's certificate is
+# checked fully, against the authority's file as the service's containers see
+# it (design decision 1). set-secret writes this ending; deploy.sh refuses to
+# deploy with a stored address that does not have it; prepare-database
+# connects the same way.
+DATABASE_AUTHORITY_IN_CONTAINERS=/etc/pilot/database-ca.crt
+DATABASE_PROTECTION="sslmode=verify-full&sslrootcert=$DATABASE_AUTHORITY_IN_CONTAINERS"
+
+# Every setting a web image may hand the API (see the top of compose.yaml),
+# and so every name deploy.sh accepts from one. A name that is not here stops
+# the deploy: a web image must never be able to set, say, NODE_OPTIONS for the
+# API. The list is what `apiVariables` in deploy/tools/settings.mjs can
+# produce, and scripts/deploy-arrangement.test.mjs fails when the two differ.
+# A change that adds a setting there adds it here, and reaches the server
+# with `pilot-update-files` BEFORE the deploy that needs it.
+API_SETTING_NAMES=(
+  CORS_ALLOWED_ORIGINS
+  MEMBER_APP_ORIGIN
+  MEMBER_APP_URL
+  CONTACT_EMAIL
+  CONTACT_REPLY_DAYS
+  TRUSTED_PROXY_HEADER
+  EMAIL_SENDER
+  EMAIL_FROM
+  MINIMUM_VERSION_ANDROID
+  MINIMUM_VERSION_IOS
+  DOCUMENT_TERMS_VERSION
+  DOCUMENT_TERMS_URL
+  DOCUMENT_PRIVACY_NOTICE_VERSION
+  DOCUMENT_PRIVACY_NOTICE_URL
+  DOCUMENT_AGE_DECLARATION_VERSION
+)
+
 require_root() {
   if [[ "$(id -u)" -ne 0 ]]; then
     echo "This must be run as root. Put \"sudo\" in front of the command." >&2
     exit 1
   fi
+}
+
+# The value of NAME in a file of NAME=value or NAME='value' lines, or nothing.
+# Never print what this returns: the files it reads hold the secrets.
+value_of() {
+  local file="$1" name="$2" line value=''
+  [[ -r "$file" ]] || return 0
+  while IFS= read -r line; do
+    if [[ "$line" == "$name="* ]]; then
+      value="${line#*=}"
+      value="${value#\'}"
+      value="${value%\'}"
+    fi
+  done < "$file"
+  printf '%s' "$value"
+}
+
+# Takes the spaces and tabs off both ends of a line that was typed or pasted,
+# and the carriage return some terminals add. Prints the rest.
+trimmed() {
+  local text="$1"
+  text="${text//$'\r'/}"
+  text="${text#"${text%%[![:space:]]*}"}"
+  text="${text%"${text##*[![:space:]]}"}"
+  printf '%s' "$text"
 }
 
 # Runs Docker Compose on the arrangement, without colours or progress bars.

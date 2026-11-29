@@ -96,14 +96,14 @@ switch (command) {
     break;
   case 'invite': {
     requireRunning();
-    // On a terminal of its own, as the operator runs it: it refuses anything else.
-    const { status, output } = scriptOnTerminal(arrangement, 'operator', [
-      'invite:create',
-      '--count',
-      '1',
-      '--label',
-      'one-origin',
-    ]);
+    // On a terminal of its own, as the operator runs it: it refuses anything
+    // else. The label is typed at the wrapper's question, not after the command.
+    const { status, output } = scriptOnTerminal(
+      arrangement,
+      'operator',
+      ['invite:create', '--count', '1', '--label'],
+      ['one-origin'],
+    );
     const link = /^Link: (\S+)$/m.exec(output)?.[1];
     const code = /^Code: (\S+)$/m.exec(output)?.[1];
     if (status !== 0 || link === undefined || code === undefined) {

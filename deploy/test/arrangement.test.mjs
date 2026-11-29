@@ -24,8 +24,19 @@
 // machine without a system journal the two tests about it say so and are
 // skipped.
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -54,6 +65,7 @@ import {
   MEMBER_ORIGIN,
   must,
   onTerminal,
+  prepareDatabase,
   publish,
   readDeployLog,
   request,
@@ -93,13 +105,13 @@ const json = (value) => ({
 
 /** Creates one invitation through the operator wrapper, on a terminal, and returns its code. */
 function createInvitation() {
-  const { status, output } = scriptOnTerminal(arrangement, 'operator', [
-    'invite:create',
-    '--count',
-    '1',
-    '--label',
-    'arrangement-test',
-  ]);
+  // The label is typed at the wrapper's question, never after the command.
+  const { status, output } = scriptOnTerminal(
+    arrangement,
+    'operator',
+    ['invite:create', '--count', '1', '--label'],
+    ['arrangement-test'],
+  );
   assert.equal(status, 0, output);
   const code = /^Code: (\S+)$/m.exec(output)?.[1];
   assert.ok(code, `invite:create printed no code:\n${output}`);
@@ -171,7 +183,7 @@ async function accountWith(cookie) {
  * address in it is in no list of running programs and in nothing Docker
  * writes down, which these tests search.
  */
-function sql(statement) {
+function sql(statement, { user = 'app', database = 'app' } = {}) {
   const result = run(
     'docker',
     [
@@ -180,9 +192,9 @@ function sql(statement) {
       containerOf(arrangement, 'postgres'),
       'psql',
       '--username',
-      'app',
+      user,
       '--dbname',
-      'app',
+      database,
       '--tuples-only',
       '--no-align',
       '--quiet',
@@ -292,6 +304,39 @@ describe('the container arrangement', () => {
         service,
       );
     }
+    // Neither may leave a copy of its memory behind when it crashes.
+    for (const service of ['api', 'web']) {
+      assert.deepEqual(
+        JSON.parse(inspect(containerOf(arrangement, service), '{{json .HostConfig.Ulimits}}')),
+        [{ Name: 'core', Hard: 0, Soft: 0 }],
+        service,
+      );
+      const limit = run('docker', [
+        'exec',
+        containerOf(arrangement, service),
+        'sh',
+        '-c',
+        'grep "Max core file size" /proc/1/limits',
+      ]);
+      assert.match(limit.stdout, /^Max core file size\s+0\s+0\s/, service);
+    }
+    // Nor may a container that runs one command: asked of a program inside each.
+    for (const service of ['operator', 'migrate', 'settings']) {
+      const limit = compose(arrangement, [
+        '--profile',
+        'one-off',
+        'run',
+        '--rm',
+        '--no-deps',
+        '-T',
+        '--entrypoint',
+        'sh',
+        service,
+        '-c',
+        'grep "Max core file size" /proc/self/limits',
+      ]);
+      assert.match(limit.stdout, /^Max core file size\s+0\s+0\s/, `${service}: ${limit.output}`);
+    }
     assert.equal(inspect(containerOf(arrangement, 'api'), '{{.Config.StopTimeout}}'), '30');
     assert.equal(inspect(containerOf(arrangement, 'api'), '{{.State.Health.Status}}'), 'healthy');
   });
@@ -386,6 +431,347 @@ describe('the container arrangement', () => {
       'the new container to log',
       () => apiEvents(arrangement).filter((entry) => entry.event === 'listening').length >= 2,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("the database, as its host leaves it and as the server's script prepares it", () => {
+  const asAdministrator = { user: 'doadmin' };
+  const etcFor = (name, address) => {
+    const etc = path.join(scratch, name);
+    mkdirSync(etc, { recursive: true });
+    cpSync(path.join(arrangement.etc, 'database-ca.crt'), path.join(etc, 'database-ca.crt'));
+    writeFileSync(
+      path.join(etc, 'database.env'),
+      `DATABASE_URL='${address}?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt'\n`,
+      { mode: 0o600 },
+    );
+    return { PILOT_ETC: etc };
+  };
+  /** Nothing the script made in memory is left behind. */
+  const nothingLeftInMemory = () =>
+    assert.deepEqual(
+      readdirSync('/dev/shm').filter((name) => name.startsWith('pilot-database.')),
+      [],
+    );
+
+  it("stands for a managed database: the service's user owns nothing and is nobody special", () => {
+    assert.equal(
+      sql(
+        "select rolsuper, rolcreaterole, rolcreatedb, rolbypassrls from pg_roles where rolname = 'app'",
+      ),
+      'f|f|f|f',
+    );
+    assert.equal(
+      sql("select pg_get_userbyid(datdba) from pg_database where datname = 'app'"),
+      'doadmin',
+    );
+    assert.notEqual(
+      sql("select pg_get_userbyid(nspowner) from pg_namespace where nspname = 'public'"),
+      'app',
+    );
+    // Not a member of any other user either.
+    assert.equal(sql("select count(*) from pg_auth_members where member = 'app'::regrole"), '0');
+  });
+
+  it('stopped the first deploy at the migrations until the script had run, and then let it through', () => {
+    // What bringing the arrangement up did, in order: a deploy, the script, a deploy.
+    assert.equal(running.preparation.deployBefore, 'deploy: failed (migration)');
+    assert.match(running.preparation.helper, /^PREPARED: /m);
+    assert.match(running.preparation.helper, /NOW RESET THE ADMINISTRATOR'S PASSWORD/);
+    for (const secret of [running.administratorPassword, running.databasePassword]) {
+      assert.ok(!running.preparation.helper.includes(secret), 'the script showed a password');
+    }
+    assert.deepEqual(currentPair(arrangement), running.digests);
+  });
+
+  it("gave the service's user two rights and nothing else, and it owns what it then created", () => {
+    // Exactly what was granted: CREATE on the database, USAGE and CREATE on the schema.
+    assert.match(
+      sql("select datacl::text from pg_database where datname = 'app'"),
+      /[{,]app=C\/doadmin[,}]/,
+    );
+    assert.match(
+      sql("select nspacl::text from pg_namespace where nspname = 'public'"),
+      /[{,]app=UC\/[a-z_]+[,}]/,
+    );
+    // Still not the owner, still nobody special.
+    assert.equal(
+      sql("select pg_get_userbyid(datdba) from pg_database where datname = 'app'"),
+      'doadmin',
+    );
+    assert.equal(
+      sql("select rolsuper, rolcreaterole, rolcreatedb from pg_roles where rolname = 'app'"),
+      'f|f|f',
+    );
+    // The migrations ran as the service's user: every table is its own.
+    assert.ok(Number(sql("select count(*) from pg_tables where schemaname = 'public'")) >= 8);
+    assert.equal(
+      sql(
+        "select count(*) from pg_tables where schemaname in ('public', 'drizzle') and tableowner <> 'app'",
+      ),
+      '0',
+    );
+  });
+
+  it('asks for nothing, and changes nothing, when run again', () => {
+    const before = sql("select datacl::text from pg_database where datname = 'app'");
+    // Whatever is on its standard input is not read.
+    const again = prepareDatabase(arrangement, { input: 'not-read-at-all\n' });
+    assert.equal(again.status, 0, again.output);
+    assert.match(
+      again.output,
+      /^ALREADY PREPARED: .* Nothing was asked for and nothing was changed\.$/m,
+    );
+    assert.doesNotMatch(again.output, /password/i);
+    assert.equal(sql("select datacl::text from pg_database where datname = 'app'"), before);
+    nothingLeftInMemory();
+  });
+
+  it("says what the database's own log is set to write, for the founder's table", () => {
+    const again = prepareDatabase(arrangement);
+    assert.match(again.output, /^ {2}log_min_duration_statement = -1$/m);
+    assert.match(again.output, /^ {2}log_statement = none$/m);
+    assert.match(again.output, /^ {2}log_error_verbosity = default$/m);
+  });
+
+  it('with a wrong password changes nothing and shows nothing, and with the right one prepares a database from scratch', async () => {
+    // A second database, as the host's control panel would make it.
+    sql('create database second_database', asAdministrator);
+    const second = etcFor(
+      'etc-second',
+      `postgres://app:${running.databasePassword}@postgres:5432/second_database`,
+    );
+    const mayCreate = () =>
+      sql("select has_database_privilege('app', 'second_database', 'CREATE')", asAdministrator);
+    assert.equal(mayCreate(), 'f');
+
+    const wrong = prepareDatabase(arrangement, {
+      input: 'planted-wrong-password\n',
+      environment: second,
+    });
+    assert.equal(wrong.status, 1, wrong.output);
+    assert.match(wrong.output, /COULD NOT SIGN IN as "doadmin"/);
+    assert.match(wrong.output, /Nothing was changed/);
+    assert.ok(!wrong.output.includes('planted-wrong-password'));
+    assert.equal(mayCreate(), 'f');
+    nothingLeftInMemory();
+
+    // Nothing at all at the question: it stops.
+    const nothing = prepareDatabase(arrangement, { input: '\n', environment: second });
+    assert.equal(nothing.status, 1);
+    assert.match(nothing.output, /Nothing was entered\. Nothing was changed\./);
+
+    // On a terminal, as the founder runs it: a wrong password, the question
+    // again, the right password. Every program running on this machine is
+    // written down meanwhile.
+    const sampler = run('sh', [
+      '-c',
+      `(for sample in $(seq 1 1500); do ps -eo args; sleep 0.02; done) > "${scratch}/prepare-processes" 2>/dev/null & echo $!`,
+    ]);
+    let typed;
+    try {
+      typed = await onTerminal(
+        commandLine(['bash', path.join(SERVER_SCRIPTS, 'prepare-database')]),
+        environmentOf(arrangement, {
+          ...second,
+          PILOT_DATABASE_ADDRESS: addressOf(arrangement, 'postgres'),
+        }),
+        [
+          { wait: /not shown while you paste\): /, type: 'planted-second-wrong-password' },
+          {
+            wait: /Paste the password again[\s\S]*not shown while you paste\): /,
+            type: `  ${running.administratorPassword}  `,
+          },
+        ],
+        { timeoutMs: 60_000 },
+      );
+    } finally {
+      run('kill', [sampler.stdout.trim()]);
+    }
+    assert.equal(typed.status, 0, typed.output);
+    assert.equal(typed.typed, 2, typed.output);
+    assert.match(typed.output, /^PREPARED: /m);
+    assert.match(typed.output, /NOW RESET THE ADMINISTRATOR'S PASSWORD/);
+    for (const secret of [
+      running.administratorPassword,
+      running.databasePassword,
+      'planted-second-wrong-password',
+    ]) {
+      assert.ok(!typed.output.includes(secret), 'a password was shown on the terminal');
+    }
+    assert.equal(mayCreate(), 't');
+    assert.equal(
+      sql("select has_schema_privilege('app', 'public', 'CREATE')", {
+        ...asAdministrator,
+        database: 'second_database',
+      }),
+      't',
+    );
+    nothingLeftInMemory();
+
+    // No list of running programs held a password: not the administrator's,
+    // not the service's own, which the script also signs in with.
+    const processes = readFileSync(path.join(scratch, 'prepare-processes'), 'utf8');
+    assert.match(processes, /psql --no-psqlrc --no-password /, 'the sampler never saw psql run');
+    for (const secret of [running.administratorPassword, running.databasePassword]) {
+      assert.ok(!processes.includes(secret), 'a list of running programs held a password');
+    }
+    // Nor the journal, where there is one.
+    if (arrangement.journal) {
+      const journal = must('journalctl', [
+        '--since',
+        '-10min',
+        '--output',
+        'json',
+        '--no-pager',
+        '--quiet',
+      ]);
+      assert.ok(!journal.includes(running.administratorPassword), 'the journal holds the password');
+    }
+  });
+
+  it('refuses when the service is set up to sign in as the administrator, or as a user that can make users', () => {
+    for (const [what, environment] of [
+      [
+        'the administrator by name',
+        etcFor(
+          'etc-administrator',
+          `postgres://doadmin:${running.administratorPassword}@postgres:5432/app`,
+        ),
+      ],
+      [
+        'the administrator under the name given',
+        [
+          etcFor('etc-named', `postgres://app:${running.databasePassword}@postgres:5432/app`),
+          ['--administrator', 'app'],
+        ],
+      ],
+    ]) {
+      const [variables, args] = Array.isArray(environment) ? environment : [environment, []];
+      const refused = prepareDatabase(arrangement, {
+        args,
+        input: `${running.administratorPassword}\n`,
+        environment: variables,
+      });
+      assert.equal(refused.status, 1, `${what}: ${refused.output}`);
+      assert.match(refused.output, /^REFUSED: .* Nothing was changed\.$/m, what);
+    }
+    // A user that can create users, whatever it is called.
+    sql(
+      "create role powerful login createrole password 'planted-powerful-password'",
+      asAdministrator,
+    );
+    try {
+      const refused = prepareDatabase(arrangement, {
+        input: `${running.administratorPassword}\n`,
+        environment: etcFor(
+          'etc-powerful',
+          'postgres://powerful:planted-powerful-password@postgres:5432/app',
+        ),
+      });
+      assert.equal(refused.status, 1, refused.output);
+      assert.match(refused.output, /^REFUSED: the user the service signs in as can create users/m);
+      assert.match(refused.output, /Nothing was asked for and nothing was changed/);
+    } finally {
+      sql('drop role powerful', asAdministrator);
+    }
+  });
+
+  it('signs in to nothing whose certificate is not from the stored authority, and asks for nothing then', () => {
+    const environment = etcFor(
+      'etc-other-authority',
+      `postgres://app:${running.databasePassword}@postgres:5432/app`,
+    );
+    // Another authority: the one the email stand-in's certificate is from.
+    cpSync(
+      path.join(arrangement.ci, 'email-authority.crt'),
+      path.join(environment.PILOT_ETC, 'database-ca.crt'),
+    );
+    const refused = prepareDatabase(arrangement, {
+      input: `${running.administratorPassword}\n`,
+      environment,
+    });
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.output, /^COULD NOT SIGN IN to the database as the service's own user/m);
+    assert.match(refused.output, /Nothing was asked for and nothing was changed/);
+    // And a name the certificate is not for, at the same address.
+    const otherName = prepareDatabase(arrangement, {
+      input: `${running.administratorPassword}\n`,
+      environment: etcFor(
+        'etc-other-name',
+        `postgres://app:${running.databasePassword}@database.example:5432/app`,
+      ),
+    });
+    assert.equal(otherName.status, 1, otherName.output);
+    assert.match(otherName.output, /^COULD NOT SIGN IN to the database as the service's own user/m);
+  });
+
+  it('refuses a stored address it did not write, and a name that is not a plain name, without repeating either', () => {
+    for (const address of [
+      `postgres://app:${running.databasePassword}@postgres:5432/app?sslmode=require`,
+      `postgres://app:${running.databasePassword}@postgres:5432/app`,
+      `postgres://App%22%3B:${running.databasePassword}@postgres:5432/app?sslmode=verify-full`,
+      `postgres://app:${running.databasePassword}@postgres:5432/app%22%3Bdrop?sslmode=verify-full`,
+    ]) {
+      const etc = path.join(scratch, 'etc-odd');
+      mkdirSync(etc, { recursive: true });
+      cpSync(path.join(arrangement.etc, 'database-ca.crt'), path.join(etc, 'database-ca.crt'));
+      writeFileSync(path.join(etc, 'database.env'), `DATABASE_URL='${address}'\n`, { mode: 0o600 });
+      const refused = prepareDatabase(arrangement, {
+        input: `${running.administratorPassword}\n`,
+        environment: { PILOT_ETC: etc },
+      });
+      assert.equal(refused.status, 1, refused.output);
+      assert.match(refused.output, /Nothing was changed/);
+      assert.ok(!refused.output.includes(running.databasePassword));
+      assert.doesNotMatch(refused.output, /App|drop|postgres:\/\//);
+    }
+    const badName = prepareDatabase(arrangement, { args: ['--administrator', 'do"admin'] });
+    assert.equal(badName.status, 2);
+    assert.ok(!badName.output.includes('do"admin'));
+  });
+
+  it('is trusted by the API through the stored address alone: the authority the API trusts for everything else is another one', () => {
+    const stored = readFileSync(path.join(arrangement.etc, 'database-ca.crt'), 'utf8');
+    const forEmail = readFileSync(path.join(arrangement.ci, 'email-authority.crt'), 'utf8');
+    assert.notEqual(stored, forEmail);
+    assert.equal(stored, readFileSync(path.join(arrangement.ci, 'database-authority.crt'), 'utf8'));
+    const api = containerOf(arrangement, 'api');
+    assert.match(
+      inspect(api, '{{json .Config.Env}}'),
+      /"NODE_EXTRA_CA_CERTS=\/etc\/ci\/email-authority\.crt"/,
+    );
+    assert.equal(
+      must('docker', ['exec', api, 'cat', '/etc/ci/email-authority.crt']).trim(),
+      forEmail.trim(),
+    );
+    // With what the API's process trusts by itself, the database's
+    // certificate is not accepted; with the authority the address names, it is.
+    const attempt = (address) =>
+      run(
+        'docker',
+        [
+          'exec',
+          '--interactive',
+          api,
+          'node',
+          '--input-type=module',
+          '--eval',
+          `import pg from 'pg';
+         let address = '';
+         for await (const chunk of process.stdin) address += chunk;
+         const client = new pg.Client({ connectionString: address.trim() });
+         try { await client.connect(); console.log('connected'); await client.end(); } catch (error) { console.log('refused', error.code); }`,
+        ],
+        { input: `${address}\n` },
+      );
+    const base = `postgres://app:${running.databasePassword}@postgres:5432/app?sslmode=verify-full`;
+    assert.match(
+      attempt(base).output,
+      /refused (SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY)/,
+    );
+    assert.match(attempt(`${base}&sslrootcert=/etc/pilot/database-ca.crt`).output, /connected/);
   });
 });
 
@@ -641,16 +1027,91 @@ describe("the operator's tools", () => {
     assert.equal(sql(`select status from member where email = '${person.address}'`), 'active');
   });
 
+  it("asks for an invitation's label, and never takes one after the command", async () => {
+    // Typed after the command, a label would be in the history and in the
+    // system's record of what was run with sudo. It is refused, unrepeated.
+    for (const args of [
+      ['invite:create', '--label', 'asha-rao'],
+      ['invite:create', '--count', '1', '--label', 'asha-rao'],
+      ['invite:create', '--label=asha-rao'],
+    ]) {
+      const refused = scriptOnTerminal(arrangement, 'operator', args);
+      assert.equal(refused.status, 2, args.join(' '));
+      assert.ok(!refused.output.includes('asha-rao'), 'the refusal repeats the label');
+      assert.doesNotMatch(refused.output, /Code:|Link:/);
+    }
+    assert.equal(sql("select count(*) from invitation where label = 'asha-rao'"), '0');
+
+    // Asked for, it says what a label must not be; one that is not a label
+    // is asked for again, and the one that is reaches the invitation.
+    const session = await inAShell('label', [
+      atThePrompt(`bash ${operator} invite:create --count 1 --label`),
+      { wait: /NEVER A PERSON'S NAME[^\n]*: /, type: 'Asha Rao' },
+      { wait: /Type it again[\s\S]*NEVER A PERSON'S NAME[^\n]*: /, type: '  pilot-7  ' },
+    ]);
+    const code = /^Code: (\S+)$/m.exec(session.output)?.[1];
+    assert.ok(code, session.output);
+    assert.equal(sql("select count(*) from invitation where label = 'pilot-7'"), '1');
+    assert.equal(sql("select count(*) from invitation where label ilike '%asha%'"), '0');
+    // The history holds the command, and neither label.
+    assert.match(session.history, /invite:create --count 1 --label\n/);
+    assert.doesNotMatch(session.history, /pilot-7|Asha/);
+    // With no label asked for, there is no question.
+    const plain = scriptOnTerminal(arrangement, 'operator', ['invite:create', '--count', '1']);
+    assert.equal(plain.status, 0, plain.output);
+    assert.doesNotMatch(plain.output, /label/i);
+  });
+
   it('must be run as root', () => {
-    const asNobody = run(
-      'setpriv',
-      ['--reuid=65534', '--regid=65534', '--clear-groups', 'bash', operator, 'data:purge'],
-      {
-        env: environmentOf(arrangement),
-      },
+    // On the server the scripts are in /opt/pilot/bin, which anybody can
+    // read. The copy of the repository these tests run from may be somewhere
+    // another user cannot even look into (a home directory, on a CI runner),
+    // so the scripts are put where the server has them: in a directory of
+    // root's that everybody can read.
+    const installed = path.join(scratch, 'as-installed');
+    cpSync(SERVER_SCRIPTS, installed, { recursive: true });
+    for (const directory of [scratch, installed]) chmodSync(directory, 0o755);
+    const asNobody = (name, ...args) =>
+      run(
+        'setpriv',
+        [
+          '--reuid=65534',
+          '--regid=65534',
+          '--clear-groups',
+          'bash',
+          path.join(installed, name),
+          ...args,
+        ],
+        { env: environmentOf(arrangement) },
+      );
+    // The user it is run as can read the script: it is the script that refuses.
+    assert.equal(
+      run('setpriv', [
+        '--reuid=65534',
+        '--regid=65534',
+        '--clear-groups',
+        'test',
+        '-r',
+        path.join(installed, 'operator'),
+      ]).status,
+      0,
+      'the scripts are not where another user can read them',
     );
-    assert.equal(asNobody.status, 1, asNobody.output);
-    assert.match(asNobody.output, /must be run as root/);
+    for (const [name, ...args] of [
+      ['operator', 'data:purge'],
+      ['set-secret'],
+      ['diagnose'],
+      ['redeploy', 'current'],
+      ['prepare-database'],
+      ['update-files', '0'.repeat(40)],
+      ['new-deploy-key'],
+    ]) {
+      const refused = asNobody(name, ...args);
+      assert.equal(refused.status, 1, `${name}: ${refused.output}`);
+      assert.match(refused.output, /must be run as root/, name);
+    }
+    const deploy = asNobody('deploy.sh', running.digests.api, running.digests.web);
+    assert.equal(deploy.output, 'deploy: failed (not-root)\n');
   });
 
   it('asks before deleting an account, and deletes nothing without the word', () => {
@@ -805,6 +1266,8 @@ describe("the operator's tools", () => {
     const environment = { PILOT_ETC: etc };
     const stored = (file) => readFileSync(path.join(etc, file), 'utf8');
     const good = 'postgresql://app:planted-pass-word@db.example.com:25060/app?sslmode=require';
+    const goodDatabase =
+      'postgresql://app:second-planted-pass@db.example.com:25060/app?sslmode=require';
 
     before(() => {
       mkdirSync(etc, { recursive: true });
@@ -865,6 +1328,97 @@ describe("the operator's tools", () => {
       );
     });
 
+    it('asks again after a value it refuses, so that what is pasted next meets a question and not the shell', async () => {
+      // The founder pastes something wrong, reads why, and pastes again.
+      // Had the script ended at the first refusal, the second paste would
+      // have landed at the shell's prompt: on the screen, and run as a command.
+      const credential = `re_second_${randomBytes(8).toString('hex')}`;
+      const bad = 'postgres://pasted:at-the-wrong-question@db.example.com/app';
+      const session = await inAShell('set-secret', [
+        atThePrompt(
+          `PILOT_ETC=${etc} bash ${path.join(SERVER_SCRIPTS, 'set-secret')} RESEND_API_KEY`,
+        ),
+        { wait: /not shown while you paste\): /, type: bad },
+        { wait: /Paste it again[\s\S]*not shown while you paste\): /, type: `  ${credential}\t ` },
+      ]);
+      assert.match(session.output, /RESEND_API_KEY: that is not a credential/);
+      assert.match(session.output, /RESEND_API_KEY: stored\./);
+      // Neither was shown, neither is in the history, and nothing was run by the shell.
+      for (const value of [bad, credential, 'at-the-wrong-question']) {
+        assert.ok(!session.output.includes(value), 'a pasted value was shown');
+        assert.ok(!session.history.includes(value), 'a pasted value is in the history');
+      }
+      assert.doesNotMatch(session.output, /command not found|No such file or directory/);
+      // The second one is what is stored, without the spaces around it.
+      assert.match(stored('api.env'), new RegExp(`^RESEND_API_KEY='${credential}'$`, 'm'));
+
+      // The same for the connection string: refused, asked again, stored.
+      const second = await inAShell('set-secret-database', [
+        atThePrompt(
+          `PILOT_ETC=${etc} bash ${path.join(SERVER_SCRIPTS, 'set-secret')} DATABASE_URL`,
+        ),
+        {
+          wait: /not shown while you paste\): /,
+          type: 'postgres://app:pasted-pw@db.example.com/app?sslmode=disable',
+        },
+        { wait: /Paste it again[\s\S]*not shown while you paste\): /, type: ` ${goodDatabase} ` },
+      ]);
+      assert.match(second.output, /DATABASE_URL: stored\./);
+      for (const value of ['pasted-pw', 'second-planted-pass', 'db.example.com']) {
+        assert.ok(!second.output.includes(value), 'a pasted value was shown');
+        assert.ok(!second.history.includes(value), 'a pasted value is in the history');
+      }
+      assert.equal(
+        stored('database.env'),
+        "DATABASE_URL='postgresql://app:second-planted-pass@db.example.com:25060/app?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt'\n",
+      );
+    });
+
+    it('gives up on an empty line, and when there is nothing more to read, changing nothing', () => {
+      const before = stored('api.env');
+      for (const input of ['\n', '', '   \n', 'not a credential\n', 'not a credential\n\n']) {
+        const result = script(arrangement, 'set-secret', ['RESEND_API_KEY'], {
+          input,
+          environment,
+        });
+        assert.equal(result.status, 1, JSON.stringify(input));
+        assert.match(result.output, /RESEND_API_KEY: nothing was entered\. Nothing was changed\./);
+        assert.equal(stored('api.env'), before);
+      }
+    });
+
+    it('does not ask for the connection string at all while the authority certificate is missing', () => {
+      const empty = path.join(scratch, 'secrets-without-authority');
+      mkdirSync(empty, { recursive: true });
+      const alone = script(arrangement, 'set-secret', ['DATABASE_URL'], {
+        input: `${good}\n`,
+        environment: { PILOT_ETC: empty },
+      });
+      assert.equal(alone.status, 1);
+      assert.match(alone.output, /STOP, AND DO NOT PASTE THE CONNECTION STRING/);
+      assert.match(alone.output, /Nothing was asked for and nothing was changed/);
+      assert.doesNotMatch(alone.output, /not shown while you paste/);
+      assert.ok(!existsSync(path.join(empty, 'database.env')));
+
+      // Setting everything at once: the connection string is skipped, and
+      // the question after it is still asked, so that a paste meets a
+      // question. A connection string pasted there is not taken for a credential.
+      const all = script(arrangement, 'set-secret', [], {
+        input: `${good}\n`,
+        environment: { PILOT_ETC: empty },
+      });
+      assert.equal(all.status, 1, all.output);
+      assert.match(all.output, /STOP, AND DO NOT PASTE THE CONNECTION STRING/);
+      assert.match(all.output, /RESEND_API_KEY: that is not a credential/);
+      assert.match(all.output, /^NOT SET: DATABASE_URL RESEND_API_KEY\./m);
+      assert.ok(!all.output.includes('planted-pass-word'));
+      assert.ok(!existsSync(path.join(empty, 'database.env')));
+      assert.doesNotMatch(
+        readFileSync(path.join(empty, 'api.env'), 'utf8'),
+        /RESEND_API_KEY|postgres/,
+      );
+    });
+
     it('refuses a connection string the API would refuse, and leaves the stored one as it was', () => {
       const before = stored('database.env');
       for (const refused of [
@@ -909,7 +1463,7 @@ describe("the operator's tools", () => {
       assert.notEqual(keyNow(), first);
       assert.ok(!replaced.output.includes(keyNow()));
       // The other secret in the same file is still there.
-      assert.match(stored('api.env'), /^RESEND_API_KEY='re_planted_/m);
+      assert.match(stored('api.env'), /^RESEND_API_KEY='re_second_/m);
     });
 
     it('takes a replaced secret into the service with one command', async () => {
@@ -920,6 +1474,153 @@ describe("the operator's tools", () => {
       assert.notEqual(containerOf(arrangement, 'api'), before, 'the API was not restarted');
       assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
     });
+  });
+
+  it('keeps no history of what is typed, with the lines the start-up script gives every shell', async () => {
+    // The start-up script has never run. Its lines for the shells are taken
+    // out of it and given to a shell here, the way /etc/bash.bashrc gives
+    // them to every shell on the server.
+    const startUp = readFileSync(path.join(SERVER_SCRIPTS, 'start-up.sh'), 'utf8');
+    const lines = /cat > \/etc\/pilot-no-history\.sh <<'SETTINGS'\n([\s\S]*?)\nSETTINGS\n/.exec(
+      startUp,
+    )?.[1];
+    assert.ok(lines, 'the start-up script has no lines about the history');
+    const settings = path.join(scratch, 'no-history.sh');
+    writeFileSync(settings, `${lines}\nPS1='at-the-prompt> '\n`);
+    const history = path.join(scratch, 'server-shell.history');
+    const typed = 'echo planted-line-that-must-not-be-kept';
+    const session = await onTerminal(
+      `bash --noprofile --rcfile ${settings} -i`,
+      // A shell that would keep a history: it is told where, as a login does.
+      environmentOf(arrangement, { HISTFILE: history, HISTCONTROL: '' }),
+      [
+        { wait: /at-the-prompt> /, type: typed },
+        { wait: /at-the-prompt> /, type: 'exit' },
+      ],
+    );
+    assert.equal(session.typed, 2, session.output);
+    assert.match(session.output, /^planted-line-that-must-not-be-kept$/m);
+    assert.ok(!existsSync(history), 'the shell wrote a history');
+    // The same shell without those lines does write one, so the search is a real one.
+    const kept = await inAShell('with-history', [atThePrompt(typed)]);
+    assert.ok(kept.history.includes(typed));
+  });
+
+  it("brings the server's files up to a commit on the main branch only, after showing what changes and asking", () => {
+    // A repository standing in for the one on GitHub, which serves any commit
+    // it holds to whoever asks for it by its identifier, whether or not the
+    // commit is on a branch.
+    const origin = path.join(scratch, 'origin');
+    const root = path.join(scratch, 'server-root');
+    const source = path.join(root, 'opt', 'pilot', 'src');
+    const git = (directory, ...args) =>
+      execFileSync(
+        'git',
+        [
+          '-C',
+          directory,
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.com',
+          '-c',
+          'commit.gpgsign=false',
+          ...args,
+        ],
+        {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      ).trim();
+    mkdirSync(path.join(origin, 'deploy'), { recursive: true });
+    git(origin, 'init', '--quiet', '--initial-branch=main');
+    git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+    cpSync(SERVER_SCRIPTS, path.join(origin, 'deploy', 'server'), { recursive: true });
+    cpSync(
+      path.join(REPOSITORY, 'deploy', 'compose.yaml'),
+      path.join(origin, 'deploy', 'compose.yaml'),
+    );
+    const commit = (message) => {
+      git(origin, 'add', '--all');
+      git(origin, 'commit', '--quiet', '--message', message);
+      return git(origin, 'rev-parse', 'HEAD');
+    };
+    const first = commit('The files as they are');
+    writeFileSync(
+      path.join(origin, 'deploy', 'server', 'redeploy'),
+      '#!/usr/bin/env bash\necho "the second version"\n',
+    );
+    const second = commit('A later version of one script');
+    // A commit that is on no branch of the repository: made, and then left behind.
+    git(origin, 'checkout', '--quiet', '--detach');
+    writeFileSync(
+      path.join(origin, 'deploy', 'server', 'redeploy'),
+      '#!/usr/bin/env bash\necho "planted by somebody else"\n',
+    );
+    const stray = commit('From somebody else, on no branch');
+    git(origin, 'checkout', '--quiet', 'main');
+    assert.equal(git(origin, 'rev-parse', 'main'), second);
+
+    // The server, set up from the first commit, as the start-up script does it.
+    const environment = { PILOT_INSTALL_ROOT: root, PILOT_SOURCE: source };
+    mkdirSync(source, { recursive: true });
+    git(source, 'init', '--quiet');
+    git(source, 'remote', 'add', 'origin', origin);
+    git(source, 'fetch', '--quiet', 'origin', 'refs/heads/main');
+    git(source, 'checkout', '--quiet', '--detach', first);
+    const installed = run('bash', [path.join(source, 'deploy', 'server', 'install.sh')], {
+      env: environmentOf(arrangement, environment),
+    });
+    assert.equal(installed.status, 0, installed.output);
+    const version = () => readFileSync(path.join(root, 'opt', 'pilot', 'VERSION'), 'utf8').trim();
+    const redeploy = () => readFileSync(path.join(root, 'opt', 'pilot', 'bin', 'redeploy'), 'utf8');
+    assert.equal(version(), first);
+    assert.equal(
+      statSync(path.join(root, 'opt', 'pilot', 'bin', 'prepare-database')).mode & 0o777,
+      0o755,
+    );
+    assert.equal(statSync(path.join(root, 'etc', 'pilot')).mode & 0o777, 0o700);
+    const update = (identifier, input) =>
+      script(arrangement, 'update-files', [identifier], { input, environment });
+
+    // The stray commit can be fetched by its identifier, which is why it must be refused.
+    git(path.join(scratch), 'init', '--quiet', 'probe');
+    git(path.join(scratch, 'probe'), 'fetch', '--quiet', origin, stray);
+    const refused = update(stray, 'INSTALL\n');
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(
+      refused.output,
+      /That commit is not on the main branch of the repository\. Nothing was changed\./,
+    );
+    assert.equal(version(), first);
+    assert.doesNotMatch(redeploy(), /planted by somebody else/);
+    // Nor a commit that does not exist, nor something that is not an identifier.
+    assert.equal(update('f'.repeat(40), 'INSTALL\n').status, 1);
+    assert.equal(update('main', 'INSTALL\n').status, 2);
+    assert.equal(update(`${second}; id`, 'INSTALL\n').status, 2);
+
+    // A commit on main: what changes is shown, and nothing happens without the word.
+    const declined = update(second, 'yes\n');
+    assert.equal(declined.status, 1, declined.output);
+    assert.match(declined.output, /deploy\/server\/redeploy \| +\d+ /);
+    assert.match(declined.output, /1 file changed/);
+    assert.match(declined.output, /Stopped\. Nothing was changed\./);
+    assert.equal(version(), first);
+    assert.doesNotMatch(redeploy(), /the second version/);
+    assert.equal(update(second, '').status, 1);
+    assert.equal(version(), first);
+
+    const accepted = update(second, 'INSTALL\n');
+    assert.equal(accepted.status, 0, accepted.output);
+    assert.match(accepted.output, /The server's files are in place\./);
+    assert.equal(version(), second);
+    assert.match(redeploy(), /the second version/);
+
+    // Going back to an earlier commit on main is allowed, and is said to be going back.
+    const back = update(first, 'INSTALL\n');
+    assert.equal(back.status, 0, back.output);
+    assert.match(back.output, /NOTE: that commit is OLDER than the one installed now/);
+    assert.equal(version(), first);
   });
 
   describe('diagnose', () => {
@@ -1016,6 +1717,30 @@ describe("the operator's tools", () => {
       // The second guard works: the web server's own lines name the domain,
       // and the report shows them without it.
       assert.match(report, /"identifier":"app\.\[hidden\]"/);
+    });
+
+    it('blanks out the domain and the contact address however short they are', () => {
+      // A server whose domain has five characters and whose contact address
+      // has six: its settings, and a deploy log that names both.
+      const state = path.join(scratch, 'short-state');
+      mkdirSync(state, { recursive: true });
+      const pair = currentPair(arrangement);
+      writeFileSync(path.join(state, 'current'), `${pair.api}\n${pair.web}\n`);
+      writeFileSync(
+        path.join(state, 'api-settings.env'),
+        'MEMBER_APP_ORIGIN=https://app.ab.io\nCONTACT_EMAIL=a@b.io\n',
+      );
+      writeFileSync(
+        path.join(state, 'deploy.log'),
+        '2026-11-29T10:00:00Z planted line naming ab.io and a@b.io and app.ab.io\n',
+      );
+      const result = script(arrangement, 'diagnose', [], { environment: { PILOT_STATE: state } });
+      assert.equal(result.status, 0, result.output);
+      assert.match(
+        result.output,
+        /^2026-11-29T10:00:00Z planted line naming \[hidden\] and \[hidden\] and app\.\[hidden\]$/m,
+      );
+      assert.doesNotMatch(result.output, /ab\.io|a@b/);
     });
   });
 });
@@ -1222,6 +1947,173 @@ describe('deploying and going back', () => {
       .map((reference) => reference.split('@')[1]);
     const previous = readFileSync(path.join(arrangement.state, 'previous'), 'utf8').split('\n')[0];
     assert.deepEqual([...new Set(digests)].sort(), [first.api, previous].sort());
+  });
+
+  it('goes back, and starts the running version again, without the registry', async () => {
+    // Both pairs on record are on this machine's disk. The registry is taken
+    // away, as on the day the server's sign-in to it has run out, or the
+    // registry is down.
+    const previous = () => {
+      const [api, web] = readFileSync(path.join(arrangement.state, 'previous'), 'utf8')
+        .trim()
+        .split('\n');
+      return { api, web };
+    };
+    const wasRunning = currentPair(arrangement);
+    const wasBefore = previous();
+    assert.notEqual(wasBefore.api, wasRunning.api);
+    for (const reference of [
+      `${API_REPOSITORY}@${wasRunning.api}`,
+      `${WEB_REPOSITORY}@${wasRunning.web}`,
+      `${API_REPOSITORY}@${wasBefore.api}`,
+      `${WEB_REPOSITORY}@${wasBefore.web}`,
+    ]) {
+      assert.equal(run('docker', ['image', 'inspect', reference]).status, 0, reference);
+    }
+    must('docker', ['stop', 'pilot-test-registry']);
+    try {
+      // The registry really is gone: a version that is not on the disk cannot be fetched.
+      const absent = deploy(`sha256:${'0'.repeat(64)}`, wasRunning.web, quick);
+      assert.equal(absent.output, 'deploy: failed (pull)\n');
+      assert.deepEqual(currentPair(arrangement), wasRunning);
+
+      // The running version again, which is how a replaced secret takes effect.
+      const again = script(arrangement, 'redeploy', ['current']);
+      assert.equal(again.output, 'deploy: ok\n', readDeployLog(arrangement));
+      assert.match(
+        readDeployLog(arrangement),
+        /both images are on this server already: not pulling/,
+      );
+      assert.doesNotMatch(readDeployLog(arrangement), /Z pulling$/m);
+      assert.deepEqual(currentPair(arrangement), wasRunning);
+
+      // And the version before.
+      const back = script(arrangement, 'redeploy', ['previous']);
+      assert.equal(back.output, 'deploy: ok\n', readDeployLog(arrangement));
+      assert.deepEqual(currentPair(arrangement), wasBefore);
+      assert.equal(runningImage('api'), wasBefore.api);
+      assert.deepEqual(previous(), wasRunning);
+      assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+      assert.equal((await accountWith(person.cookie)).json.email, person.address);
+
+      // And forward again, so that what follows finds things as they were.
+      const forward = script(arrangement, 'redeploy', ['previous']);
+      assert.equal(forward.output, 'deploy: ok\n', readDeployLog(arrangement));
+      assert.deepEqual(currentPair(arrangement), wasRunning);
+    } finally {
+      must('docker', ['start', 'pilot-test-registry']);
+    }
+  });
+
+  it('does not deploy with a stored database address that was not written by set-secret', async () => {
+    const file = path.join(arrangement.etc, 'database.env');
+    const written = readFileSync(file, 'utf8');
+    const containers = [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')];
+    const pair = currentPair(arrangement);
+    const base = `postgres://app:${running.databasePassword}@postgres:5432/app`;
+    try {
+      for (const edited of [
+        // Edited by hand: nothing about how the connection is protected ...
+        `DATABASE_URL='${base}'\n`,
+        // ... or less than the full check, or the check with something after it,
+        `DATABASE_URL='${base}?sslmode=require'\n`,
+        `DATABASE_URL='${base}?sslmode=verify-full'\n`,
+        `DATABASE_URL='${base}?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt&sslmode=require'\n`,
+        `DATABASE_URL='${base}?xsslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt'\n`,
+        // ... or two addresses, of which the container would take the last.
+        `${written}DATABASE_URL='${base}'\n`,
+        '',
+      ]) {
+        writeFileSync(file, edited, { mode: 0o600 });
+        const result = deploy(pair.api, pair.web, quick);
+        assert.equal(
+          result.output,
+          'deploy: failed (settings)\n',
+          edited.replaceAll(running.databasePassword, '…'),
+        );
+        assert.match(readDeployLog(arrangement), /set it again with set-secret, never by hand/);
+        assert.ok(!readDeployLog(arrangement).includes(running.databasePassword));
+      }
+      // Nothing was restarted.
+      assert.deepEqual(
+        [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')],
+        containers,
+      );
+    } finally {
+      writeFileSync(file, written, { mode: 0o600 });
+    }
+    assert.equal(deploy(pair.api, pair.web).output, 'deploy: ok\n');
+    assert.equal((await accountWith(person.cookie)).status, 200);
+  });
+
+  it('does not deploy a web image that hands the API a setting the server does not know', async () => {
+    const pair = currentPair(arrangement);
+    const settings = readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8');
+    const withSetting = async (name, line) =>
+      publish(
+        buildVariant(
+          `pilot-test-variant/web-${name}:latest`,
+          `FROM ${WEB_REPOSITORY}@${pair.web}\nCOPY api-settings.env /etc/deployment/api-settings.env\n`,
+          { 'api-settings.env': `${settings}${line}\n` },
+        ),
+        WEB_REPOSITORY,
+      );
+    const containers = [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')];
+    for (const [name, line] of [
+      // Each of these would change how the API's process itself runs.
+      ['node-options', 'NODE_OPTIONS=--require=/tmp/planted.js'],
+      ['host', 'HOST=127.0.0.1'],
+      ['extra-authority', 'NODE_EXTRA_CA_CERTS=/tmp/planted.crt'],
+      ['database', 'DATABASE_URL=postgres://planted@elsewhere/app'],
+    ]) {
+      const result = deploy(pair.api, await withSetting(name, line), quick);
+      assert.equal(result.output, 'deploy: failed (settings)\n', line);
+      assert.match(
+        readDeployLog(arrangement),
+        new RegExp(`a setting this server does not know: ${line.split('=')[0]}$`, 'm'),
+      );
+    }
+    assert.deepEqual(
+      [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')],
+      containers,
+    );
+    assert.deepEqual(currentPair(arrangement), pair);
+    // What the API was given is unchanged, and holds only names the server knows.
+    assert.equal(readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'), settings);
+    const names = settings
+      .trim()
+      .split('\n')
+      .map((line) => line.split('=')[0]);
+    assert.ok(names.includes('TRUSTED_PROXY_HEADER') && names.includes('DOCUMENT_TERMS_URL'));
+    assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+  });
+
+  it('finishes a deploy when the login that asked for it is lost', async () => {
+    const pair = currentPair(arrangement);
+    const logBefore = readDeployLog(arrangement);
+    // The deploy script, told half way that its terminal has gone.
+    const child = spawn('bash', [path.join(SERVER_SCRIPTS, 'deploy.sh'), pair.api, pair.web], {
+      env: environmentOf(arrangement),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (output += chunk));
+    const ended = new Promise((resolve) =>
+      child.on('close', (status, signal) => resolve({ status, signal })),
+    );
+    // (Begun for certain: its own log, not the one of the deploy before, says so.)
+    await until('the deploy to have begun', () => {
+      const now = readDeployLog(arrangement);
+      return now !== logBefore && /pulling$/m.test(now);
+    });
+    child.kill('SIGHUP');
+    await sleep(200);
+    child.kill('SIGHUP');
+    assert.deepEqual(await ended, { status: 0, signal: null }, output);
+    assert.equal(output, 'deploy: ok\n');
+    assert.match(readDeployLog(arrangement), / done$/m);
+    assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
   });
 
   it('refuses to run beside another deploy', async () => {

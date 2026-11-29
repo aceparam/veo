@@ -4,6 +4,10 @@ import { en } from '@app/i18n';
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { createDatabase } from '../src/modules/database/index.ts';
 import { hashSecret } from '../src/modules/secrets/index.ts';
 import { DEVELOPMENT_EMAIL_EVENT } from '../src/modules/sign-in/index.ts';
@@ -16,6 +20,7 @@ import {
   UNREACHABLE_DATABASE_URL,
 } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema, testDatabaseUrl } from './support/database.ts';
+import { startEncryptedDatabase } from './support/encrypted-database.ts';
 import { documentEnvironment, serviceEnvironment } from './support/environment.ts';
 import type { CallOptions } from './support/flows.ts';
 import {
@@ -476,6 +481,9 @@ describe('the running service', () => {
 describe('the running service with the real email sender', () => {
   it('prints no address, code, credential or answer of the delivery service at all, whether the email is accepted or not', async () => {
     const stub = await startResendStub();
+    // With the real sender the service insists on a database whose
+    // certificate it can check, so the test database gets an encrypted door.
+    const encrypted = await startEncryptedDatabase(testDatabaseUrl());
     const environment = {
       ...serviceEnvironment,
       ...documentEnvironment,
@@ -483,7 +491,7 @@ describe('the running service with the real email sender', () => {
       RESEND_API_KEY: TEST_SENDING_CREDENTIAL,
       EMAIL_FROM: TEST_FROM_ADDRESS,
       TRUSTED_PROXY_HEADER: 'X-Real-Client-Address',
-      DATABASE_URL: testDatabaseUrl(),
+      DATABASE_URL: encrypted.url,
     };
     const created = await runNode(
       'src/operator.ts',
@@ -588,10 +596,13 @@ describe('the running service with the real email sender', () => {
     } finally {
       finished = await service.stop();
       await stub.close();
+      await encrypted.close();
     }
 
     expect(finished.exitCode).toBe(0);
     expect(finished.stderr).toBe('');
+    // The service reached its database through the encrypted door and no other way.
+    expect(encrypted.encryptedConnections()).toBeGreaterThan(0);
     const lines = finished.stdout.split('\n').filter((line) => line !== '');
     expect(lines.length).toBeGreaterThan(8);
     expect(secrets.size).toBeGreaterThan(12);
@@ -603,4 +614,64 @@ describe('the running service with the real email sender', () => {
       expect(line).not.toContain(DEVELOPMENT_EMAIL_EVENT);
     }
   });
+});
+
+describe('a failure that nothing catches, in the running service', () => {
+  // The way a database statement fails: the message, and what is attached to
+  // it, repeat the values of the statement. Left to Node, all of it would be
+  // printed.
+  it.each([
+    ['an exception thrown outside any request', 'exception', 'uncaught_exception'],
+    ['a rejected promise that nobody waits for', 'rejection', 'unhandled_rejection'],
+  ])(
+    'is %s: the service writes its name and code, ends with status 1, and prints nothing of the address it carries',
+    async (_what, kind, event) => {
+      const directory = mkdtempSync(join(tmpdir(), 'api-test-crash-'));
+      const trigger = join(directory, 'now');
+      const service = await startService(
+        {
+          ...serviceEnvironment,
+          DATABASE_URL: UNREACHABLE_DATABASE_URL,
+          TEST_CRASH_TRIGGER: trigger,
+          TEST_CRASH_KIND: kind,
+          TEST_CRASH_ADDRESS: ASHA,
+        },
+        { nodeOptions: ['--import', './test/support/crash-preload.ts'] },
+      );
+      let finished;
+      try {
+        writeFileSync(trigger, '');
+        await expect
+          .poll(() => service.output(), { timeout: 10_000 })
+          .toContain(`"event":"${event}"`);
+      } finally {
+        // It has ended by itself; this only collects what it wrote.
+        finished = await service.stop();
+        rmSync(directory, { recursive: true, force: true });
+      }
+
+      expect(finished.exitCode).toBe(1);
+      // Node printed nothing of its own: no message, no `detail`, no `parameters`.
+      expect(finished.stderr).toBe('');
+      const lines = finished.stdout.split('\n').filter((line) => line !== '');
+      for (const line of lines) {
+        expect(line).not.toContain(ASHA);
+        expect(line).not.toContain('leaktest');
+        expect(line).not.toContain('@');
+        expect(JSON.parse(line)).toHaveProperty('level');
+      }
+      const written = lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line.event === event);
+      expect(written).toHaveLength(1);
+      expect(Object.keys(written[0] ?? {}).sort()).toEqual([
+        'errorName',
+        'event',
+        'level',
+        'reason',
+        'time',
+      ]);
+      expect(written[0]).toMatchObject({ level: 'error', errorName: 'Error', reason: '23505' });
+    },
+  );
 });

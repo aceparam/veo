@@ -380,11 +380,10 @@ describe('a real email sender', () => {
 
   it.each([
     'sslmode=verify-full',
-    'sslmode=verify-ca',
-    'sslmode=require',
     'sslmode=verify-full&sslrootcert=/etc/app/database-ca.crt',
     'uselibpqcompat=false&sslmode=verify-full',
-    'application_name=api',
+    'application_name=api&sslmode=verify-full',
+    'sslmode=verify-full&sslmode=verify-full',
   ])('accepts a database address that says %s', (parameters) => {
     expect(() =>
       loadConfiguration({
@@ -394,9 +393,51 @@ describe('a real email sender', () => {
     ).not.toThrow();
   });
 
-  it('accepts a database address that says nothing about encryption, as the checks on every change need', () => {
+  // Not switching the check off is not enough: the address has to ask for
+  // it. The driver connects without encryption when the address says nothing.
+  it.each([
+    ['nothing after the name of the database', ''],
+    ['nothing about how the connection is protected', '?application_name=api'],
+    [
+      'sslmode=require, which a later version of the driver will take to mean less',
+      '?sslmode=require',
+    ],
+    ['sslmode=verify-ca', '?sslmode=verify-ca'],
+    ['sslmode with nothing after it', '?sslmode='],
+    ['the name in capital letters, which the driver does not read', '?SSLMODE=verify-full'],
+    ['the value in capital letters', '?sslmode=VERIFY-FULL'],
+    ['a second sslmode that is not verify-full', '?sslmode=verify-full&sslmode=require'],
+    ['ssl=true and no sslmode', '?ssl=true'],
+    ['only the authority, and no sslmode', '?sslrootcert=/etc/app/database-ca.crt'],
+  ])('refuses a database address that says %s, by name', (_what, parameters) => {
+    for (const host of anyHost) {
+      const error = problemsOf({
+        ...deployed,
+        HOST: host,
+        DATABASE_URL: `postgres://app:not-a-real-password@db.example.test:5432/app${parameters}`,
+      });
+      expect(error.problems.map(({ variable }) => variable)).toEqual(['DATABASE_URL']);
+      expect(error.message).toContain('- DATABASE_URL must say sslmode=verify-full');
+      // The address holds the database password: none of it is repeated.
+      expect(error.message).not.toContain('not-a-real-password');
+      expect(error.message).not.toContain('db.example.test');
+    }
+  });
+
+  it('says one thing about a database address, not two: an address that switches the check off is refused for that', () => {
+    const error = problemsOf({
+      ...deployed,
+      DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app?sslmode=prefer',
+    });
+    expect(error.problems).toHaveLength(1);
+    expect(error.message).toContain('must not switch off the check');
+    expect(error.message).not.toContain('must say sslmode=verify-full');
+  });
+
+  it('asks nothing of the database address with the development sender, which the local database needs', () => {
+    expect(() => loadConfiguration({ ...complete })).not.toThrow();
     expect(() =>
-      loadConfiguration({ ...deployed, DATABASE_URL: complete.DATABASE_URL }),
+      loadConfiguration({ ...complete, DATABASE_URL: `${complete.DATABASE_URL}?sslmode=require` }),
     ).not.toThrow();
   });
 
@@ -637,6 +678,9 @@ describe('.env.example', () => {
   });
 });
 
+/** An address where nothing listens, written the way a deployed service's address must be. */
+const UNREACHABLE_AND_CHECKED = `${UNREACHABLE_DATABASE_URL}?sslmode=verify-full`;
+
 describe('start-up', () => {
   it.each(requiredVariables)(
     'stops with a message naming %s when it is missing, and does not listen',
@@ -740,6 +784,16 @@ describe('start-up', () => {
       "DATABASE_URL must not switch off the check of the database's certificate",
     ],
     [
+      'a database address that does not ask for the certificate to be checked',
+      { DATABASE_URL: UNREACHABLE_DATABASE_URL },
+      'DATABASE_URL must say sslmode=verify-full',
+    ],
+    [
+      'a database address that asks for encryption and not for the full check',
+      { DATABASE_URL: `${UNREACHABLE_DATABASE_URL}?sslmode=require` },
+      'DATABASE_URL must say sslmode=verify-full',
+    ],
+    [
       'certificate verification switched off for the database driver',
       { PGSSLMODE: 'no-verify' },
       'PGSSLMODE must not be disable, allow, prefer or no-verify',
@@ -758,7 +812,7 @@ describe('start-up', () => {
           'src/main.ts',
           {
             ...deployed,
-            DATABASE_URL: UNREACHABLE_DATABASE_URL,
+            DATABASE_URL: UNREACHABLE_AND_CHECKED,
             HOST: host,
             PORT: String(port),
             ...changes,
@@ -770,6 +824,8 @@ describe('start-up', () => {
         expect(finished.exitCode, host).toBe(1);
         expect(finished.stderr).toContain('The API cannot start.');
         expect(finished.stderr).toContain(message);
+        // That one thing, and nothing else, is what is wrong.
+        expect(finished.stderr.match(/^- /gm)).toHaveLength(1);
         expect(finished.stdout).not.toContain('listening');
         const everything = finished.stdout + finished.stderr;
         expect(everything).not.toContain(PLACEHOLDER_SIGN_IN_CODE_KEY);
@@ -781,7 +837,7 @@ describe('start-up', () => {
   );
 
   it('with the real sender and everything it requires, starts and answers', async () => {
-    const service = await startService({ ...deployed, DATABASE_URL: UNREACHABLE_DATABASE_URL });
+    const service = await startService({ ...deployed, DATABASE_URL: UNREACHABLE_AND_CHECKED });
     try {
       expect((await fetch(`${service.baseUrl}/v1/health`)).status).toBe(200);
     } finally {

@@ -52,11 +52,34 @@
 	# everything that speaks about a single request or connection is left out:
 	# what remains is start-up, shutdown and certificates.
 	#
+	# That is still not enough. The part of Caddy that obtains certificates
+	# writes under loggers that must stay ("tls", "tls.obtain", "http"), and
+	# some of its lines are about whoever connected: a caller that offers the
+	# certificate authority's own protocol on port 443, or asks for an address
+	# under /.well-known/acme-challenge/, is written down with their network
+	# address, and for the second with their user agent and the address asked
+	# for. Anybody can make such a call. So every line passes through a filter
+	# that removes the fields a caller's details travel in, whichever logger
+	# wrote them. The loggers above stay excluded as well: "http.stdlib" puts
+	# the address in the text of its message, where no filter finds it.
+	#
 	# Never add `log_credentials`, and never lower the level to DEBUG: both
 	# put more of a request into the log, not less.
 	log default {
 		output stderr
-		format json
+		format filter {
+			wrap json
+			fields {
+				remote delete
+				remote_addr delete
+				remote_ip delete
+				remote_port delete
+				client_ip delete
+				user_agent delete
+				uri delete
+				request delete
+			}
+		}
 		level INFO
 		exclude http.log http.handlers http.stdlib tls.handshake
 	}

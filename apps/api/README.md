@@ -98,7 +98,7 @@ missing or unusable, the service prints which one and exits without listening.
 
 | Variable                           | Required                                                 | What it is                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                     | yes                                                      | Postgres connection string. With any sender but `development` it must not switch off the check of the database's certificate; see below.                                                                                                                                                                                                                              |
+| `DATABASE_URL`                     | yes                                                      | Postgres connection string. With any sender but `development` it must say `sslmode=verify-full`, so that the database's certificate is checked; see below.                                                                                                                                                                                                            |
 | `CORS_ALLOWED_ORIGINS`             | yes                                                      | Browser origins allowed to call the API, separated by commas: the member web app and the public site. No path or trailing slash.                                                                                                                                                                                                                                      |
 | `MINIMUM_VERSION_ANDROID`          | yes                                                      | Oldest Android app version still served, as a semantic version.                                                                                                                                                                                                                                                                                                       |
 | `MINIMUM_VERSION_IOS`              | yes                                                      | Oldest iOS app version still served, as a semantic version.                                                                                                                                                                                                                                                                                                           |
@@ -159,29 +159,44 @@ use by real people, so nothing is left to `HOST`: the same refusals apply on
 | `TRUSTED_PROXY_HEADER`         | It is not set.                                                                                                                                                                        |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Either is not set (each is named).                                                                                                                                                    |
 | `DATABASE_URL`                 | It sets `sslmode`, or `ssl`, to `disable`, `allow`, `prefer` or `no-verify` (in any capitals, anywhere in the address, even beside another `sslmode`), or sets `uselibpqcompat=true`. |
+| `DATABASE_URL`                 | It does not say `sslmode=verify-full`: it says nothing about `sslmode`, or says `require`, `verify-ca` or anything else, or says `verify-full` beside another value.                  |
 | `PGSSLMODE`                    | The environment sets it to `disable`, `allow`, `prefer` or `no-verify`. The database driver reads this variable when the address says nothing about encryption.                       |
 | `NODE_TLS_REJECT_UNAUTHORIZED` | The environment sets it to `0`, which switches off certificate checking for every connection the process makes, the one to the email delivery service included.                       |
 
 About the database address:
 
-- Use `sslmode=verify-full`, with `sslrootcert` naming the file that holds
-  the database host's authority certificate when that authority is not a
-  public one. The installed driver also treats `require` and `verify-ca` as
-  full verification, and warns that its next major version will not; they
-  are accepted, and `verify-full` is what to write.
+- **The address must ask for the check by name:** `sslmode=verify-full`,
+  written exactly so, with `sslrootcert` naming the file that holds the
+  database host's authority certificate when that authority is not a public
+  one. Not switching the check off is not enough. An address that says
+  nothing about `sslmode` makes the driver connect without encryption to any
+  database that lets it, and the installed driver's `require` and `verify-ca`
+  mean full verification today and, by its own warning, will not in its next
+  major version. So all of those are refused, each with
+  `DATABASE_URL must say sslmode=verify-full`.
 - `uselibpqcompat=true` is refused because it makes `sslmode=require` mean
   what it means to libpq: encrypt, and do not check the certificate.
-- **An address that says nothing about encryption is accepted**, and connects
-  without any. That is what the checks on every change use, where Postgres
-  runs beside the service without a certificate. The guard catches a
-  shortcut that was typed in; it does not prove that the connection is
-  encrypted. The deployed database only accepts encrypted connections, so
-  there an address without `sslmode` fails to connect instead.
+- With the `development` sender none of this applies: the database on a
+  developer's machine has no certificate, and its address says nothing.
+- A check that runs the service with the real sender therefore gives it a
+  database whose certificate it can verify. The tests here put an encrypted
+  door in front of the test database (`test/support/encrypted-database.ts`);
+  the container checks in `deploy/test` run Postgres with a certificate.
 
 `migrate` and the operator commands do not apply these rules: they read only
 `DATABASE_URL` (and `MEMBER_APP_URL` for `invite:create`) and do not know
-which sender the service uses. They are given the same database address as
-the service, which has refused it at start if it was unsafe.
+which sender the service uses. On the server all three are given the one
+stored address, and the deploy script refuses to run any of them unless that
+address ends in `sslmode=verify-full` and the authority's file, as
+`pilot-set-secret` writes it (`deploy/server/deploy.sh`).
+
+**A failure that nothing catches.** An exception thrown outside any request,
+or a rejected promise that nobody waits for, ends the process with status 1
+and one log line: the event (`uncaught_exception` or `unhandled_rejection`),
+the error's name and its code. Never its message or anything attached to it:
+a failed database statement carries the statement's values there, an email
+address included, and Node left to itself would print all of it
+(`src/modules/last-resort`). Whatever runs the service starts it again.
 
 **Loopback behind a proxy or a tunnel.** Whether this is guarded now depends
 on the sender:
@@ -826,6 +841,13 @@ processes: `runNode` takes what to put on standard input, and can stop a
 process that should have ended by itself (`killAfterMs`), so that a failing
 test leaves nothing running.
 
+`test/support/encrypted-database.ts` puts an encrypted door, with a
+certificate from an authority made for the test, in front of the test
+database, for a test that runs the real service with the real sender. It
+needs the `openssl` command. `test/support/crash-preload.ts` makes the real
+service fail outside any request, the way a database statement fails, for
+the test of what is then logged.
+
 `test/support/resend-stub.ts` stands in for the email delivery service: a
 real HTTP server on this machine that keeps each request and answers as the
 test tells it (accept, refuse with a status, redirect, never answer). Its
@@ -896,6 +918,7 @@ another only through those exports, never through its tables.
 | Module                 | What it owns                                                                                                                                                                                                                                           |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `configuration`        | Reading and validating the environment, including the rules that depend on the email sender and, with the development sender, on whether the service listens on this machine alone. Also what `migrate` and each operator command read, which is less. |
+| `last-resort`          | Ending the process on a failure that nothing caught, with its name and code in the log and nothing else.                                                                                                                                               |
 | `logging`              | The structured logger.                                                                                                                                                                                                                                 |
 | `request-context`      | The request identifier and the request log.                                                                                                                                                                                                            |
 | `errors`               | The standard error shape, input validation, 404, 429 and 500 handling, and what may be logged about a failure.                                                                                                                                         |

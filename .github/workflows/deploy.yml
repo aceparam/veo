@@ -12,26 +12,40 @@
 #            checks (ci.yml) passed for exactly that commit.
 #   build    builds the two images from that commit and publishes them to the
 #            registry, where they are private. It needs the domain and the
-#            contact address, which are compiled into the web image and are
-#            secrets of the `production` environment.
+#            contact address, which are compiled into the web image. It reads
+#            them from the environment `pilot-settings`, which holds no key
+#            and waits for nobody.
 #   deploy   asks the server, over SSH, to deploy the two images by their
 #            digests. It holds the deploy key and nothing else: it checks out
 #            nothing and runs no action, only the commands written below.
 #
-# `build` and `deploy` both use the `production` environment, whose rules
-# make each of them wait for the founder's approval. So a deploy is approved
-# twice: once before anything is built, once before the server is touched.
+# TWO ENVIRONMENTS, and what each job may use:
+#
+#   pilot-settings   used by `build` here and by monitor.yml. Limited to the
+#                    main branch, NO required reviewers. Secrets: DOMAIN,
+#                    CONTACT_EMAIL, and SERVER_ADDRESS (for monitor.yml only).
+#                    Variables, which are not secret: CONTACT_REPLY_DAYS,
+#                    HSTS_MAX_AGE, MINIMUM_VERSION_ANDROID,
+#                    MINIMUM_VERSION_IOS and the three DOCUMENT_ versions.
+#                    Each is described in deploy/settings.example.env.
+#   production       used by `deploy` and by NOTHING ELSE, in any workflow.
+#                    Limited to the main branch, the founder as its only
+#                    required reviewer, administrators not exempt. Secrets:
+#                    DEPLOY_SSH_KEY, SERVER_HOST_KEY and SERVER_ADDRESS, and
+#                    no others.
+#
+# So a deploy is approved ONCE, by the founder, after the images are built
+# and before the server is touched. The job that builds, which checks out
+# the repository and runs its code, is never inside the environment that
+# holds the key. scripts/deploy-arrangement.test.mjs fails if a job names the
+# wrong environment or reads a secret that is not its own.
 #
 # WHAT REACHES THIS LOG, which anyone can read: the two digests, and one line
 # from the server, "deploy: ok" or "deploy: failed (<kind>)". Never a line of
 # a log, a setting, the domain or an address.
 #
-# The `production` environment holds, as secrets: DOMAIN, CONTACT_EMAIL,
-# SERVER_ADDRESS, SERVER_HOST_KEY and DEPLOY_SSH_KEY; and as variables, which
-# are not secret: CONTACT_REPLY_DAYS, HSTS_MAX_AGE, MINIMUM_VERSION_ANDROID,
-# MINIMUM_VERSION_IOS and the three DOCUMENT_ versions. Each is described in
-# deploy/settings.example.env. No secret of the running service is in GitHub
-# at all: those exist on the server only.
+# No secret of the running service is in GitHub at all: those exist on the
+# server only.
 name: Deploy
 
 on:
@@ -80,7 +94,8 @@ jobs:
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: production
+    # The settings, and no key: see the top of this file. Never `production`.
+    environment: pilot-settings
     permissions:
       contents: read
       packages: write
@@ -193,6 +208,19 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
+
+          # Before the key is touched: this run must still be for the head
+          # of main. An old run started again, or one left waiting for its
+          # approval while main moved on, would otherwise put an earlier
+          # version on the server under an approval that looks like any
+          # other. Asked of the repository itself, without a token.
+          head="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main 2> /dev/null | cut -f 1)" || head=''
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "deploy: failed (not-the-head-of-main)"
+            echo "The main branch is no longer at the commit this run was started for, or the repository could not be asked. Start a new deploy."
+            exit 1
+          fi
+
           umask 077
           keys="$(mktemp -d)"
           trap 'rm -rf "$keys"' EXIT
@@ -214,9 +242,10 @@ jobs:
             -o ServerAliveInterval=15 \
             "deploy@$SERVER_ADDRESS" "$API_DIGEST $WEB_DIGEST" 2> /dev/null)" || true
 
-          # One line is passed on, and only if it is one of the lines the
-          # deploy script can say. Anything else is not repeated here.
-          if printf '%s' "$result" | grep --quiet --line-regexp --extended-regexp 'deploy: (ok|failed \([a-z-]+\))'; then
+          # One line is passed on, and only if ALL of what the server said
+          # is one of the lines the deploy script can say. Anything else,
+          # or anything more, is not repeated here.
+          if [[ "$result" =~ ^deploy:\ (ok|failed\ \([a-z-]+\))$ ]]; then
             echo "$result"
           else
             echo "deploy: failed (no-answer)"

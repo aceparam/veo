@@ -3,7 +3,9 @@
 #
 #   deploy.sh <digest of the API image> <digest of the web image>
 #
-# 1. Pulls the two images.
+# 1. Pulls the two images, unless both are already on this server's disk: so
+#    going back to the previous version, or starting the running one again,
+#    needs neither the registry nor a sign-in to it that still works.
 # 2. Runs the database migrations in a container of the new API image that is
 #    given the database address and nothing else. If they fail it stops here,
 #    and the version that is running has not been touched.
@@ -21,13 +23,21 @@
 #   arguments                       not two digests
 #   not-root, busy                  not run as root; another deploy is running
 #   pull                            an image could not be fetched
-#   settings                        the web image holds no usable settings for the API
+#   settings                        the secrets are missing, the stored database address does
+#                                   not check the database's certificate (it was not written by
+#                                   set-secret), or the web image holds no usable settings for
+#                                   the API, or a setting this script does not know
 #   migration                       the migrations failed; nothing was changed
 #   not-ready-previous-restored     the new version did not become ready; the previous one runs again
 #   not-ready-previous-not-restored the new version did not become ready, and neither did the previous one
 #   not-ready-no-previous           the first version ever did not become ready
 #   internal                        anything else
 set -euo pipefail
+
+# A deploy that has begun is finished, whatever happens to the connection it
+# was asked over. Without this, a login that drops half way would stop the
+# script between starting a version and noting which one is running.
+trap '' HUP
 
 # shellcheck source=deploy/server/lib.sh
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
@@ -63,11 +73,50 @@ extract_settings() {
   compose run --rm --no-deps -T settings > "$found" 2>> "$LOG_FILE" < /dev/null || return 1
   [[ -s "$found" ]] || return 1
   # Lines of NAME=value and nothing else: no quote, space or `$` that
-  # whatever reads the file could take for more than text.
+  # whatever reads the file could take for more than text. And only names
+  # that are settings of the API (lib.sh): the file becomes the environment
+  # of the API's container, where other names mean other things.
+  local name known
   while IFS= read -r line; do
     [[ "$line" =~ ^[A-Z][A-Z0-9_]*=[A-Za-z0-9._~:/@%+,=-]*$ ]] || return 1
+    known=0
+    for name in "${API_SETTING_NAMES[@]}"; do
+      [[ "${line%%=*}" == "$name" ]] && known=1
+    done
+    if [[ "$known" -eq 0 ]]; then
+      note "the web image holds a setting this server does not know: ${line%%=*}"
+      return 1
+    fi
   done < "$found"
   chmod 0644 "$found"
+}
+
+# Whether the stored database address is one that set-secret wrote: exactly
+# one, ending in the full check of the database's certificate. All three
+# containers that are given the address (the API, the migrations, an operator
+# command) get it from this one file, so this one look covers them all.
+database_address_is_protected() {
+  local line found=0
+  while IFS= read -r line; do
+    [[ "$line" == DATABASE_URL=* ]] || continue
+    found=$((found + 1))
+    # The ending is the last thing in the address, as a setting of its own.
+    [[ "$line" == "DATABASE_URL='postgres"*"://"*"?$DATABASE_PROTECTION'" ||
+      "$line" == "DATABASE_URL='postgres"*"://"*"?"*"&$DATABASE_PROTECTION'" ]] || return 1
+  done < "$DATABASE_FILE"
+  [[ "$found" -eq 1 ]]
+}
+
+# Whether both images of the pair that API_DIGEST and WEB_DIGEST name are on
+# this server's disk already.
+images_are_here() {
+  local reference count=0
+  while IFS= read -r reference; do
+    [[ "$reference" == *@sha256:* ]] || return 1
+    docker image inspect "$reference" > /dev/null 2>&1 || return 1
+    count=$((count + 1))
+  done < <(compose config --images 2>> "$LOG_FILE")
+  [[ "$count" -ge 2 ]]
 }
 
 # Starts the pair that API_DIGEST and WEB_DIGEST name, with the settings from
@@ -122,6 +171,10 @@ main() {
     note "the secrets or the database's authority certificate are missing; see set-secret"
     fail settings
   fi
+  if ! database_address_is_protected; then
+    note "the stored database address does not end in the full check of the database's certificate; set it again with set-secret, never by hand"
+    fail settings
+  fi
 
   local had_api='' had_web=''
   if load_pair "$CURRENT_FILE"; then
@@ -129,8 +182,12 @@ main() {
   fi
   export API_DIGEST="$new_api" WEB_DIGEST="$new_web"
 
-  note "pulling"
-  compose pull --quiet web api >> "$LOG_FILE" 2>&1 < /dev/null || fail pull
+  if images_are_here; then
+    note "both images are on this server already: not pulling"
+  else
+    note "pulling"
+    compose pull --quiet web api >> "$LOG_FILE" 2>&1 < /dev/null || fail pull
+  fi
 
   # Before anything else changes: if the web image is not one of ours, stop.
   extract_settings || fail settings

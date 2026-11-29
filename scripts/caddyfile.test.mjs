@@ -38,7 +38,8 @@ describe("the caller's network address", () => {
       'header.X-',
     ]) {
       assert.ok(
-        !lines.some((line) => line.includes(forbidden)),
+        // Except where the log is told to remove a field of that name.
+        !lines.some((line) => line.includes(forbidden) && !/^[a-z_]+ delete$/.test(line)),
         `"${forbidden}" appears in the file`,
       );
     }
@@ -63,6 +64,26 @@ describe('what the web server writes down', () => {
       assert.ok(exclude.split(/\s+/).includes(logger), `${logger} is not excluded`);
     }
     assert.ok(!lines.some((line) => line.startsWith('include ')));
+  });
+
+  it("removes the fields a caller's details travel in from every line, whichever logger wrote it", () => {
+    // The part of Caddy that obtains certificates writes a caller's address
+    // and user agent under loggers that cannot be left out.
+    assert.ok(has('format filter {'));
+    assert.ok(has('wrap json'));
+    assert.ok(!has('format json'), 'a second format would replace the filter');
+    for (const field of [
+      'remote',
+      'remote_addr',
+      'remote_ip',
+      'remote_port',
+      'client_ip',
+      'user_agent',
+      'uri',
+      'request',
+    ]) {
+      assert.ok(has(`${field} delete`), `the field "${field}" is not removed`);
+    }
   });
 
   it('never records credentials, and never logs at the debug level', () => {

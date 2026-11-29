@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs an operator command on the running service (design decision 8).
 #
-#   pilot-operator invite:create [--count N] [--label LABEL]
+#   pilot-operator invite:create [--count N] [--label]
 #   pilot-operator invite:revoke
 #   pilot-operator account:suspend | account:restore | account:end-sessions | account:delete
 #   pilot-operator data:purge
@@ -21,6 +21,13 @@
 # which lets its holder create an account, so it refuses to run unless its
 # output is a terminal: a link must not land in a file or a pipe.
 #
+# AN INVITATION'S LABEL IS ASKED FOR TOO. `--label` takes nothing after it:
+# it makes this script ask for the label. Typed after the command it would be
+# kept in the shell's history and in the system's record of every command run
+# with sudo. A label is a note for the operator, such as "pilot-1". It is
+# stored with the invitation, so it must never be a person's name or anything
+# else that describes a person.
+#
 # `account:delete` cannot be undone, so this script asks before it runs it.
 set -euo pipefail
 
@@ -30,7 +37,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() {
   cat >&2 <<'USAGE'
 Usage:
-  pilot-operator invite:create [--count N] [--label LABEL]
+  pilot-operator invite:create [--count N] [--label]
   pilot-operator invite:revoke
   pilot-operator account:suspend
   pilot-operator account:restore
@@ -38,8 +45,9 @@ Usage:
   pilot-operator account:delete
   pilot-operator data:purge
 
-An email address or an invitation code is never typed after the command:
-you are asked for it.
+An email address, an invitation code or an invitation's label is never
+typed after the command: you are asked for it. `--label` takes nothing after
+it.
 USAGE
   exit 2
 }
@@ -71,17 +79,24 @@ shift
 
 needs=''
 options=()
+wants_label=0
 case "$command" in
   invite:create)
-    # The only command with options, and none of them names a person.
+    # The only command with options. Neither is followed by anything that
+    # could name a person: a count, and a label that is asked for below.
     while [[ $# -gt 0 ]]; do
       case "$1" in
-        --count) [[ $# -ge 2 && "$2" =~ ^[0-9]{1,2}$ ]] || usage ;;
-        --label) [[ $# -ge 2 && "$2" =~ ^[a-z0-9-]{1,24}$ ]] || usage ;;
+        --count)
+          [[ $# -ge 2 && "$2" =~ ^[0-9]{1,2}$ ]] || usage
+          options+=("$1" "$2")
+          shift 2
+          ;;
+        --label)
+          wants_label=1
+          shift
+          ;;
         *) usage ;;
       esac
-      options+=("$1" "$2")
-      shift 2
     done
     if [[ ! -t 1 ]]; then
       echo "invite:create prints invitation links, so it only runs with its output on a terminal: not into a file or a pipe." >&2
@@ -106,6 +121,24 @@ fi
 run() {
   compose run --rm --no-deps -T operator "$@"
 }
+
+if [[ "$wants_label" -eq 1 ]]; then
+  # Asked again until it is a label, so that nothing typed next lands at the
+  # shell's prompt. An empty line means no label.
+  while true; do
+    ask 'A label for these invitations, such as pilot-1. NEVER A PERSON'"'"'S NAME, and nothing else that describes a person. (Enter for none): '
+    label="$(trimmed "$REPLY_LINE")"
+    if [[ -z "$label" ]]; then
+      echo "No label." >&2
+      break
+    fi
+    if [[ "$label" =~ ^[a-z0-9-]{1,24}$ ]]; then
+      options+=(--label "$label")
+      break
+    fi
+    echo "A label is 1 to 24 lower-case letters, digits or hyphens. Type it again, or press Enter for none." >&2
+  done
+fi
 
 case "$needs" in
   '')

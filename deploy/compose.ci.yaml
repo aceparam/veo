@@ -14,17 +14,26 @@
 #   postgres    the database. On the server it is a managed one beside the
 #               server. Here it is a container that, like the managed one,
 #               accepts encrypted connections only, with a certificate from
-#               an authority made for the run.
+#               an authority made for the run. And, like the managed one, it
+#               has an administrator (`doadmin`) who owns the database, and a
+#               user for the service (`app`) that was merely created: it owns
+#               nothing and may create nothing, so the migrations fail until
+#               deploy/server/prepare-database has run, exactly as on the
+#               server (test/ci/create-service-user.sh).
 #   email       a stand-in for the email delivery service. The API is not
 #               told about it and cannot be: it sends to api.resend.com as
 #               always (design decision 6). Inside this network, and nowhere
 #               else, that name is this container, which holds a certificate
-#               for the name from the run's authority.
-#   the API     is told to trust that authority as well as the public ones
-#               (NODE_EXTRA_CA_CERTS). Certificate checking is never switched
-#               off, which the API would refuse to start with.
+#               for the name from a second authority made for the run.
+#   the API     is told to trust that second authority as well as the public
+#               ones (NODE_EXTRA_CA_CERTS). It is NOT told to trust the
+#               database's authority that way: the database's certificate is
+#               accepted only because the stored connection string names the
+#               authority's file, as on the server. Certificate checking is
+#               never switched off, which the API would refuse to start with.
 #
-# CI_DIRECTORY is where the run put the authority and the two certificates.
+# CI_DIRECTORY is where the run put the two authorities and the two
+# certificates.
 services:
   web:
     image: localhost:5010/pilot-web@${WEB_DIGEST:?}
@@ -35,15 +44,15 @@ services:
   api:
     image: localhost:5010/pilot-api@${API_DIGEST:?}
     environment:
-      NODE_EXTRA_CA_CERTS: /etc/ci/authority.crt
+      NODE_EXTRA_CA_CERTS: /etc/ci/email-authority.crt
       # The image under test is built for the domain "localhost", and
       # "signin@localhost" is not an address the API accepts, so the one
       # setting that cannot follow from that domain is given here.
       EMAIL_FROM: signin@example.com
     volumes:
       - type: bind
-        source: ${CI_DIRECTORY:?}/authority.crt
-        target: /etc/ci/authority.crt
+        source: ${CI_DIRECTORY:?}/email-authority.crt
+        target: /etc/ci/email-authority.crt
         read_only: true
         bind:
           create_host_path: false
@@ -60,11 +69,14 @@ services:
   postgres:
     image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
     restart: 'no'
-    # A placeholder password, for a database that exists only during a run.
+    # Placeholder passwords, for a database that exists only during a run.
+    # The administrator owns the database `app`; the service's user `app` is
+    # made by the script below, with nothing but the right to sign in.
     environment:
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: ${CI_DATABASE_PASSWORD:?}
+      POSTGRES_USER: doadmin
+      POSTGRES_PASSWORD: ${CI_ADMINISTRATOR_PASSWORD:?}
       POSTGRES_DB: app
+      SERVICE_USER_PASSWORD: ${CI_DATABASE_PASSWORD:?}
     # Postgres only reads a key that belongs to its own user, and the key in
     # CI_DIRECTORY belongs to whoever ran the checks, so it is copied first.
     entrypoint:
@@ -81,11 +93,15 @@ services:
       - ${CI_DIRECTORY:?}/postgres.crt:/ci/postgres.crt:ro
       - ${CI_DIRECTORY:?}/postgres.key:/ci/postgres.key:ro
       - ./test/ci/pg_hba.conf:/ci/pg_hba.conf:ro
+      - ./test/ci/create-service-user.sh:/docker-entrypoint-initdb.d/create-service-user.sh:ro
+    # Asked over the network, which the database does not listen on until it
+    # has been set up and the service's user exists.
     healthcheck:
       test:
         - CMD
         - pg_isready
-        - --username=app
+        - --host=127.0.0.1
+        - --username=doadmin
         - --dbname=app
       interval: 2s
       timeout: 5s

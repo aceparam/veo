@@ -439,6 +439,7 @@ test.describe('the member web app on one origin, as it is deployed', () => {
 
   test('a page on another origin that puts the app in a frame is shown nothing', async ({
     page,
+    browserName,
   }) => {
     // The app answers with headers that forbid it (asserted by
     // deploy/test/arrangement.test.mjs). Here a browser is shown to obey.
@@ -459,18 +460,48 @@ test.describe('the member web app on one origin, as it is deployed', () => {
           frame.height = '600';
           document.body.append(frame);
         }, `${ORIGIN}/`);
-        // The browser did fetch the app's page, and it was served.
-        expect((await loaded).status()).toBe(200);
-        expect((await loaded).headers()['x-frame-options']).toBe('DENY');
+        // The browser did fetch the app's page, and it was served: with both
+        // of the headers that forbid showing it in a frame. (Checked without
+        // stopping the test, so that a run in which a header is missing also
+        // says, below, what the browser then showed.)
+        const answer = await loaded;
+        expect.soft(answer.status()).toBe(200);
+        expect.soft(answer.headers()['x-frame-options']).toBe('DENY');
+        expect
+          .soft(answer.headers()['content-security-policy'])
+          .toMatch(/(^|; )frame-ancestors 'none'($|;)/);
         // Long enough for the app to have started, had it been shown.
         await page.waitForTimeout(3000);
+
+        // WHAT A PERSON SEES IN THE FRAME: nothing of the app. The frame is
+        // looked into, whatever the browser put there in the app's place (an
+        // error page of its own in Chromium, an empty document in WebKit).
         const inside = page.frameLocator('#framed-app');
+        // It was looked into: there is a document in it, and one only.
+        await expect(inside.locator('html')).toHaveCount(1);
+        // Not the element every page of the app is drawn in, nor any of the
+        // app's script or style files, nor either of its first screens, nor
+        // its wording.
+        await expect(inside.locator('#root')).toHaveCount(0);
+        await expect(inside.locator('script[src*="/_expo/"]')).toHaveCount(0);
+        await expect(inside.locator('link[href*="/_expo/"]')).toHaveCount(0);
         await expect(inside.getByTestId('sign-in-screen')).toHaveCount(0);
         await expect(inside.getByTestId('loading-screen')).toHaveCount(0);
         await expect(inside.getByText(t('member.signIn.title'))).toHaveCount(0);
-        // No frame of the page holds a document from the app's origin.
-        const shown = page.frames().filter((frame) => frame.url().startsWith(ORIGIN));
-        expect(shown).toEqual([]);
+        await expect(inside.getByRole('textbox')).toHaveCount(0);
+        await expect(inside.getByRole('button', { name: t('member.signIn.submit') })).toHaveCount(
+          0,
+        );
+
+        // Chromium also says so in the address it reports for the frame: no
+        // frame of the page is at the app's origin. WebKit keeps reporting
+        // the address that was asked for on a frame it refused to fill (CI
+        // run 46313642221), so there the address proves nothing either way,
+        // and what is in the frame, above, is the proof.
+        if (browserName === 'chromium') {
+          const shown = page.frames().filter((frame) => frame.url().startsWith(ORIGIN));
+          expect(shown).toEqual([]);
+        }
       }
 
       // Opened by itself, the same address is the app: the test above would

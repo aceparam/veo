@@ -20,8 +20,10 @@
 # database's host and password, the domain and the contact address, should
 # one of them ever turn up in a line.
 #
-# Never paste the files in /etc/pilot anywhere, and never hand anybody a key.
-# This output is what to share instead.
+# Never paste the files in /etc/pilot anywhere, nor what `docker inspect`,
+# `docker compose config` or a file under /proc prints: each of those shows
+# the secrets. And never hand anybody a key. This output is what to share
+# instead.
 set -euo pipefail
 
 # shellcheck source=deploy/server/lib.sh
@@ -32,23 +34,16 @@ require_root
 # --- The filter -------------------------------------------------------------
 HIDDEN=()
 
-# The value of NAME in a file of NAME=value or NAME='value' lines.
-value_of() {
-  local file="$1" name="$2" line value=''
-  [[ -r "$file" ]] || return 0
-  while IFS= read -r line; do
-    if [[ "$line" == "$name="* ]]; then
-      value="${line#*=}"
-      value="${value#\'}"
-      value="${value%\'}"
-    fi
-  done < "$file"
-  printf '%s' "$value"
+hide() {
+  # A secret too short to be told from ordinary text is left alone. (None
+  # is: the shortest the scripts store is eight characters.)
+  if [[ "${#1}" -ge 6 ]]; then HIDDEN+=("$1"); fi
 }
 
-hide() {
-  # Something too short to be told from ordinary text is left alone.
-  if [[ "${#1}" -ge 6 ]]; then HIDDEN+=("$1"); fi
+# The domain and the contact address are blanked out whatever their length:
+# a domain can be five characters long.
+hide_always() {
+  if [[ -n "$1" ]]; then HIDDEN+=("$1"); fi
 }
 
 collect_what_to_hide() {
@@ -66,10 +61,10 @@ collect_what_to_hide() {
     rest="${rest%%/*}"
     hide "${rest%%:*}"
   fi
-  hide "$(value_of "$SETTINGS_FILE" CONTACT_EMAIL)"
+  hide_always "$(value_of "$SETTINGS_FILE" CONTACT_EMAIL)"
   origin="$(value_of "$SETTINGS_FILE" MEMBER_APP_ORIGIN)"
   origin="${origin#https://app.}"
-  hide "$origin"
+  hide_always "$origin"
 }
 
 blank_out() {

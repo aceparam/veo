@@ -14,10 +14,12 @@
 # which is the last step of deploy/PROVISIONING.md. Until then every run is
 # skipped.
 #
-# What it needs, in an environment called `monitoring` that is limited to
+# What it needs, from the environment `pilot-settings`, which is limited to
 # the main branch and has NO required reviewers (a run every 15 minutes
-# cannot wait for an approval): the secrets DOMAIN and SERVER_ADDRESS, the
-# same two values as in `production`.
+# cannot wait for an approval): the secrets DOMAIN and SERVER_ADDRESS. It is
+# the environment the deploy workflow's build job reads the domain from; the
+# top of deploy.yml lists what it holds. This workflow never uses
+# `production`, which holds the deploy key.
 #
 # What it writes is public: the log of each run, and the issue. Neither ever
 # holds the domain, the address or anything the server sent, only which
@@ -47,7 +49,7 @@ jobs:
     if: ${{ vars.MONITORING == 'on' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: monitoring
+    environment: pilot-settings
     permissions:
       contents: read
       issues: write

@@ -321,6 +321,12 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name container-images --dir "$RUNNER_TEMP/images"
           gunzip --stdout "$RUNNER_TEMP/images/container-images.tar.gz" | docker load
 
+      # The server's prepare-database script signs in to the database with
+      # psql, which the server gets from the distribution's package
+      # (deploy/server/start-up.sh). The runner normally has it already.
+      - name: Make sure psql is here
+        run: command -v psql || (sudo apt-get update && sudo apt-get install --yes postgresql-client)
+
       # The container arrangement, the operator wrapper, set-secret, diagnose,
       # the caller's-address rule, deploying and going back, and each
       # monitoring check failing when what it watches is broken.
@@ -363,6 +369,11 @@ jobs:
 
       - name: Install WebKit
         run: pnpm --filter @app/member exec playwright install --with-deps webkit
+
+      # As in the job above: the arrangement is brought up through the
+      # server's scripts, one of which uses psql.
+      - name: Make sure psql is here
+        run: command -v psql || (sudo apt-get update && sudo apt-get install --yes postgresql-client)
 
       # The WebKit project exists only when PLAYWRIGHT_WEBKIT is 1.
       - name: Take the journey on one origin in WebKit

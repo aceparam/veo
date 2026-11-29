@@ -59,6 +59,19 @@ describe('the container arrangement the server runs', () => {
     }
   });
 
+  it('lets no container leave a copy of its memory behind when it crashes', () => {
+    // In what every service is denied, which every service takes.
+    assert.match(
+      compose,
+      /^x-confined: &confined\n(?: {2}.*\n)* {2}ulimits:\n {4}core: 0\n/m,
+      'the limit is not in what every container is denied',
+    );
+    for (const name of ['web', 'api', 'operator', 'migrate', 'settings']) {
+      assert.match(serviceOf(compose, name), /^ {4}<<: \*confined$/m, name);
+      assert.doesNotMatch(serviceOf(compose, name), /ulimits:/, `${name} sets a limit of its own`);
+    }
+  });
+
   it('names every image of our own by a digest that is handed over, never by a tag', () => {
     const images = [...compose.matchAll(/^ {4}image: (.+)$/gm)].map(([, image]) => image);
     assert.equal(images.length, 5);
@@ -144,6 +157,7 @@ describe("the server's scripts", () => {
       'lib.sh',
       'new-deploy-key',
       'operator',
+      'prepare-database',
       'redeploy',
       'set-secret',
       'start-up.sh',
@@ -173,9 +187,16 @@ describe("the server's scripts", () => {
   }
 
   it('never put a secret on a command line, in an option or in the environment of a command', () => {
-    for (const name of ['operator', 'set-secret', 'deploy.sh', 'diagnose', 'redeploy']) {
+    for (const name of [
+      'operator',
+      'set-secret',
+      'deploy.sh',
+      'diagnose',
+      'redeploy',
+      'prepare-database',
+    ]) {
       const text = readFileSync(path.join(directory, name), 'utf8');
-      assert.doesNotMatch(text, /--env[ =]|(^|\s)-e [A-Z_]+=|--password[ =]/m, name);
+      assert.doesNotMatch(text, /--env[ =]|(^|\s)-e [A-Z_]+=|--password[ =]|PGPASSWORD/m, name);
       assert.doesNotMatch(
         text,
         /docker (run|exec)[^\n]*\$(SECRET|REPLY_LINE|address|url|credential|key)\b/,
@@ -188,8 +209,133 @@ describe("the server's scripts", () => {
     assert.match(operator, /printf '%s\\n' "\$REPLY_LINE" \| run "\$command"/);
   });
 
+  it('the operator wrapper takes an invitation label at a question, never after the command', () => {
+    const operator = readFileSync(path.join(directory, 'operator'), 'utf8');
+    // `--label` is followed by nothing: one word is taken from the command line.
+    assert.match(operator, /--label\)\n\s+wants_label=1\n\s+shift\n/);
+    assert.doesNotMatch(operator, /--label\) \[\[ \$# -ge 2/);
+    assert.match(operator, /NEVER A PERSON'"'"'S NAME/);
+  });
+
+  it('the scripts share one ending for the database address, which the deploy script insists on', () => {
+    const lib = readFileSync(path.join(directory, 'lib.sh'), 'utf8');
+    assert.match(lib, /^DATABASE_AUTHORITY_IN_CONTAINERS=\/etc\/pilot\/database-ca\.crt$/m);
+    assert.match(
+      lib,
+      /^DATABASE_PROTECTION="sslmode=verify-full&sslrootcert=\$DATABASE_AUTHORITY_IN_CONTAINERS"$/m,
+    );
+    // Where the arrangement puts the authority for the containers.
+    assert.match(read('deploy/compose.yaml'), /target: \/etc\/pilot\/database-ca\.crt/);
+    assert.match(
+      readFileSync(path.join(directory, 'set-secret'), 'utf8'),
+      /store "\$DATABASE_FILE" DATABASE_URL "\$\{base\}\?\$\{kept\}\$\{DATABASE_PROTECTION\}"/,
+    );
+    const deploy = readFileSync(path.join(directory, 'deploy.sh'), 'utf8');
+    assert.match(
+      deploy,
+      /if ! database_address_is_protected; then\n(.*\n)?\s+note .*\n\s+fail settings/,
+    );
+  });
+
+  it('the deploy script accepts from a web image exactly the settings the settings tool can make', () => {
+    const lib = readFileSync(path.join(directory, 'lib.sh'), 'utf8');
+    const listed = /^API_SETTING_NAMES=\(\n((?: {2}[A-Z_]+\n)+)\)$/m.exec(lib)?.[1];
+    assert.ok(listed, 'lib.sh holds no list of setting names');
+    const names = listed.trim().split(/\s+/);
+    // Everything the tool can produce: with the document versions, and without.
+    const withDocuments = apiVariables(
+      readSettings({
+        DOMAIN: 'example.com',
+        CONTACT_EMAIL: 'help@example.com',
+        CONTACT_REPLY_DAYS: '3',
+        DOCUMENT_TERMS_VERSION: '1',
+        DOCUMENT_PRIVACY_NOTICE_VERSION: '1',
+        DOCUMENT_AGE_DECLARATION_VERSION: '1',
+      }),
+    );
+    assert.deepEqual([...names].sort(), Object.keys(withDocuments).sort());
+    assert.equal(new Set(names).size, names.length);
+    // None of them is a name that means something to Node or to a shell.
+    for (const name of names) {
+      assert.doesNotMatch(
+        name,
+        /^(NODE_|PATH$|HOST$|PORT$|LD_|HOME$|PG|DATABASE_|SIGN_IN_|RESEND_)/,
+      );
+    }
+    assert.match(
+      readFileSync(path.join(directory, 'deploy.sh'), 'utf8'),
+      /for name in "\$\{API_SETTING_NAMES\[@\]\}"; do/,
+    );
+  });
+
+  it('the deploy script finishes what it began when the login that asked for it is lost', () => {
+    const text = readFileSync(path.join(directory, 'deploy.sh'), 'utf8');
+    assert.match(text, /^trap '' HUP$/m);
+    assert.ok(text.indexOf("trap '' HUP") < text.indexOf('main "$@"'));
+  });
+
+  it('prepare-database runs two fixed statements as the administrator, and nothing else', () => {
+    const text = readFileSync(path.join(directory, 'prepare-database'), 'utf8');
+    const code = text
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    // The two statements, once, with the names quoted.
+    assert.equal(code.match(/GRANT /g)?.length, 2);
+    assert.match(
+      code,
+      /printf 'GRANT CREATE ON DATABASE "%s" TO "%s";\\nGRANT USAGE, CREATE ON SCHEMA public TO "%s";\\n' \\\n\s+"\$database" "\$service_user" "\$service_user" \|\n\s+ask_database "\$administrator" "\$work\/administrator"/,
+    );
+    assert.doesNotMatch(code, /ALTER |GRANT ALL|CREATEDB|OWNER|DROP |CREATE ROLE|SUPERUSER/);
+    // As the administrator it does that and nothing more: every other use of
+    // the connection is as the service's own user.
+    assert.equal(code.match(/ask_database "\$administrator"/g)?.length, 1);
+    // It reaches the database with psql, and never starts a container or a migration.
+    assert.doesNotMatch(code, /docker|compose|migrate/);
+    // Full verification against the stored authority, on every connection.
+    assert.match(code, /PGSSLMODE=verify-full PGSSLROOTCERT="\$DATABASE_AUTHORITY"/);
+    assert.doesNotMatch(
+      code,
+      /sslmode=(disable|allow|prefer|require|no-verify)|PGSSLMODE=(?!verify-full)/,
+    );
+    // The password: a hidden prompt, a file in memory, removed however it ends.
+    assert.match(code, /IFS= read -r -s -p "The password of the database's administrator/);
+    assert.match(
+      code,
+      /work="\$\(umask 077 && mktemp -d \/dev\/shm\/pilot-database\.X+\)"\ntrap 'rm -rf "\$work"' EXIT/,
+    );
+    assert.match(code, /--no-password/);
+    // What the database says is thrown away.
+    assert.match(code, /--set ON_ERROR_STOP=1 --file - 2> \/dev\/null/);
+    // It ends by sending the founder to reset the password.
+    assert.match(code, /NOW RESET THE ADMINISTRATOR'S PASSWORD/);
+    // And refuses the administrator as the service's user.
+    assert.match(code, /"\$service_user" == "\$administrator" \|\| "\$service_user" == doadmin/);
+  });
+
+  it('update-files installs only a commit on the main branch, after showing what changes and asking', () => {
+    const text = readFileSync(path.join(directory, 'update-files'), 'utf8');
+    const fetch = text.indexOf('fetch --quiet origin refs/heads/main');
+    const ancestor = text.indexOf('merge-base --is-ancestor "$commit" FETCH_HEAD');
+    const shown = text.indexOf(
+      'diff --stat "$installed" "$commit" -- deploy/compose.yaml deploy/server',
+    );
+    const asked = text.indexOf('Type INSTALL in capital letters');
+    const checkout = text.indexOf('checkout --quiet --detach "$commit"');
+    for (const [what, at] of Object.entries({ fetch, ancestor, shown, asked, checkout })) {
+      assert.notEqual(at, -1, what);
+    }
+    assert.ok(fetch < ancestor && ancestor < shown && shown < asked && asked < checkout);
+    // Nothing is fetched by the identifier it was given: only the main branch.
+    assert.doesNotMatch(text, /fetch[^\n]*"\$(1|commit)"/);
+  });
+
   it('diagnose never prints the settings, the secrets or how a container was started', () => {
-    const text = readFileSync(path.join(directory, 'diagnose'), 'utf8');
+    // What it runs, without its comments, which name what must never be pasted.
+    const text = readFileSync(path.join(directory, 'diagnose'), 'utf8')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
     assert.doesNotMatch(text, /docker inspect(?![^\n]*--format)/);
     assert.doesNotMatch(text, /\.Config\.Env|compose config|printenv|\benv\b(?! bash)/);
     for (const file of ['SECRETS_FILE', 'DATABASE_FILE', 'SETTINGS_FILE']) {
@@ -254,11 +400,26 @@ describe("the server's scripts", () => {
         'a restart window': /Unattended-Upgrade::Automatic-Reboot-Time "21:30";/,
         'a swap file of 1 GB': /fallocate --length 1G \/swapfile/,
         'IPv6 off': /net\.ipv6\.conf\.all\.disable_ipv6 = 1/,
-        'the journal kept 30 days': /^MaxRetentionSec=30day$/m,
+        // 29, so that with a new file a day no line is older than 30 days.
+        'the journal kept 30 days at the most': /^MaxRetentionSec=29day$/m,
         'a journal file a day': /^MaxFileSec=1day$/m,
         'no second copy of the log': /^ForwardToSyslog=no$/m,
         'time kept by the network': /^timedatectl set-ntp true$/m,
-        'Docker from the distribution': /apt-get --yes install docker\.io docker-compose-v2 /,
+        'Docker from the distribution': /^apt --yes install docker\.io docker-compose-v2 /m,
+        'psql, for prepare-database': /^apt --yes install .* postgresql-client$/m,
+        'waiting for another program that installs packages':
+          /^apt\(\) \{\n {2}apt-get -o DPkg::Lock::Timeout=300 "\$@"\n\}$/m,
+        'the deploy user can forward nothing':
+          /^Match User deploy\n(?: {4}.*\n)* {4}DisableForwarding yes$/m,
+        'the founder is not user number 1000, which the containers use':
+          /^ {2}adduser --disabled-password --gecos '' --uid 2001 admin$/m,
+        'no shell history': /^unset HISTFILE$/m,
+        'the crash collector cannot be started': /^systemctl mask apport\.service /m,
+        'a crash is handed to a program that throws it away':
+          /^kernel\.core_pattern = \|\/bin\/false$/m,
+        'no container may write a crash dump': /"core": \{ "Name": "core", "Hard": 0, "Soft": 0 \}/,
+        'only a commit on the main branch is installed':
+          /fetch --quiet origin refs\/heads\/main\nif ! git -C \/opt\/pilot\/src merge-base --is-ancestor "\$COMMIT" FETCH_HEAD/,
         'containers survive a Docker restart': /"live-restore": true/,
         "the server's files from the repository": /\/opt\/pilot\/src\/deploy\/server\/install\.sh/,
       })) {
@@ -269,6 +430,67 @@ describe("the server's scripts", () => {
         text,
         /add-apt-repository|sources\.list|curl[^\n]*\|\s*(ba)?sh|wget[^\n]*\|\s*(ba)?sh/,
       );
+    });
+
+    it('locks logging in down before anything that can fail, and asks the SSH server what it will really do', () => {
+      const code = text
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('#'))
+        .join('\n');
+      const at = (needle) => {
+        const index = code.indexOf(needle);
+        assert.notEqual(index, -1, `"${needle}" is not in the script`);
+        return index;
+      };
+      const locked = at('systemctl restart ssh');
+      // The users, the sudo rules and the SSH server's settings come first ...
+      for (const before of [
+        'adduser --disabled-password',
+        'visudo --check',
+        "cat > /etc/ssh/sshd_config.d/00-pilot.conf <<'SETTINGS'",
+        'sshd -t\nassert_logging_in_is_locked',
+      ]) {
+        assert.ok(at(before) < locked, `"${before}" comes after SSH is restarted`);
+      }
+      // ... and everything that reaches for the network, or can fail for a
+      // reason of its own, comes after.
+      for (const after of [
+        '\napt update',
+        '\napt --yes upgrade',
+        '\napt --yes install',
+        'timedatectl',
+        'fallocate',
+        'systemctl restart systemd-journald',
+        'systemctl restart docker',
+        'git -C /opt/pilot/src fetch',
+      ]) {
+        assert.ok(locked < at(after), `"${after.trim()}" comes before SSH is locked down`);
+      }
+      // Nothing installs a package except through the function that waits for the lock.
+      assert.equal(code.match(/apt-get /g)?.length, 1);
+      // What the SSH server itself reports, not what a file says.
+      assert.match(code, /effective="\$\(sshd -T\)"/);
+      for (const setting of ['passwordauthentication no', 'permitrootlogin no']) {
+        assert.match(
+          code,
+          new RegExp(`grep --quiet --line-regexp '${setting}' <<< "\\$effective"`),
+        );
+      }
+      // Asked twice: before SSH is restarted, and at the very end, after the updates.
+      assert.equal(code.match(/^assert_logging_in_is_locked$/gm)?.length, 2);
+      assert.ok(at('\napt --yes upgrade') < code.lastIndexOf('\nassert_logging_in_is_locked'));
+    });
+
+    it("writes Docker's settings as JSON that can be read", () => {
+      const settings =
+        /cat > \/etc\/docker\/daemon\.json <<'SETTINGS'\n([\s\S]*?)\nSETTINGS\n/.exec(text)?.[1];
+      assert.ok(settings, 'no settings for Docker');
+      assert.deepEqual(JSON.parse(settings), {
+        'live-restore': true,
+        'log-driver': 'journald',
+        ipv6: false,
+        'default-ulimits': { core: { Name: 'core', Hard: 0, Soft: 0 } },
+      });
     });
 
     it('ties the deploy key to the deploy script alone', () => {
@@ -321,26 +543,143 @@ describe('the workflows', () => {
     assert.match(jobOf(deploy, 'deploy'), /^ {4}needs: build$/m);
   });
 
+  /** Every job of a workflow: its name, the environment it names (or null) and the secrets it reads. */
+  const jobsOf = (workflow) => {
+    const body = workflow.slice(workflow.indexOf('\njobs:\n'));
+    return [...body.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map(([, name]) => {
+      const job = jobOf(workflow, name);
+      const environment =
+        /^ {4}environment: (\S+)$/m.exec(job)?.[1] ??
+        /^ {4}environment:\n {6}name: (\S+)$/m.exec(job)?.[1] ??
+        null;
+      // An environment that is not one plain name would hide which one it is.
+      assert.equal(
+        job.match(/^ {4}environment:/gm)?.length ?? 0,
+        environment === null ? 0 : 1,
+        name,
+      );
+      const secrets = [
+        ...new Set([...job.matchAll(/secrets\.([A-Za-z_]+)/g)].map(([, secret]) => secret)),
+      ].sort();
+      return { name, environment, secrets, text: job };
+    });
+  };
+
+  it('use two environments: the one with the key for the deploy job alone, the other for the settings', () => {
+    assert.deepEqual(
+      jobsOf(deploy).map(({ name, environment, secrets }) => ({ name, environment, secrets })),
+      [
+        { name: 'gate', environment: null, secrets: [] },
+        // The settings, with no key and nobody to wait for. It checks out the
+        // repository and runs its code, so it is never inside `production`.
+        { name: 'build', environment: 'pilot-settings', secrets: ['CONTACT_EMAIL', 'DOMAIN'] },
+        {
+          name: 'deploy',
+          environment: 'production',
+          secrets: ['DEPLOY_SSH_KEY', 'SERVER_ADDRESS', 'SERVER_HOST_KEY'],
+        },
+      ],
+    );
+    assert.deepEqual(
+      jobsOf(monitor).map(({ name, environment, secrets }) => ({ name, environment, secrets })),
+      [{ name: 'check', environment: 'pilot-settings', secrets: ['DOMAIN', 'SERVER_ADDRESS'] }],
+    );
+    // `production` is named once, in all the workflows there are, and no
+    // other job anywhere reads one of its three secrets by a name that could
+    // only be its own.
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) =>
+      read(`.github/workflows/${file}`),
+    );
+    assert.ok(workflows.length >= 4);
+    assert.equal(
+      workflows.flatMap(
+        (workflow) => workflow.match(/^\s*(?:environment|name): production$/gm) ?? [],
+      ).length,
+      1,
+    );
+    for (const workflow of workflows) {
+      for (const job of jobsOf(workflow)) {
+        if (job.environment === 'production') continue;
+        assert.doesNotMatch(job.text, /DEPLOY_SSH_KEY|SERVER_HOST_KEY/, job.name);
+        // A secret is read by name, never all of them at once.
+        assert.doesNotMatch(job.text, /toJSON\(secrets\)|secrets\[|secrets: inherit/, job.name);
+      }
+    }
+    // Nothing the workflow reads decides the environment: it is written out.
+    for (const workflow of workflows) {
+      assert.doesNotMatch(workflow, /environment:\s*\$\{\{/);
+    }
+  });
+
   it('hold the deploy key in a job that has no permission, checks out nothing and runs no action', () => {
     const job = jobOf(deploy, 'deploy');
     assert.match(job, /^ {4}environment: production$/m);
     assert.match(job, /^ {4}permissions: \{\}$/m);
     assert.doesNotMatch(job, /uses:/);
+    assert.doesNotMatch(job, /checkout|git clone|git fetch|npm |pnpm |node /);
+    // One step, and it is the commands written in the workflow.
+    assert.equal(job.match(/^ {6}- /gm)?.length, 1);
     assert.match(job, /-o StrictHostKeyChecking=yes/);
     assert.match(job, /"deploy@\$SERVER_ADDRESS" "\$API_DIGEST \$WEB_DIGEST" 2> \/dev\/null/);
     // The key is in this job and in no other, in any workflow.
     assert.equal(deploy.match(/secrets\.DEPLOY_SSH_KEY/g)?.length, 1);
-    assert.doesNotMatch(jobOf(deploy, 'build'), /secrets\.(DEPLOY_SSH_KEY|SERVER_)/);
     for (const other of [monitor, ci]) assert.doesNotMatch(other, /DEPLOY_SSH_KEY/);
   });
 
-  it('pass on one line from the server, and only a line the deploy script can say', () => {
+  it('is approved once: only the job that touches the server waits for the founder', () => {
+    assert.equal(deploy.match(/^ {4}environment: production$/gm)?.length, 1);
+    assert.match(jobOf(deploy, 'build'), /^ {4}environment: pilot-settings$/m);
+    assert.match(deploy, /So a deploy is approved ONCE/);
+  });
+
+  it('stop, before the key is touched, when the run is no longer for the head of main', () => {
     const job = jobOf(deploy, 'deploy');
-    assert.match(
-      job,
-      /grep --quiet --line-regexp --extended-regexp 'deploy: \(ok\|failed \\\(\[a-z-\]\+\\\)\)'/,
+    const asked = job.indexOf(
+      'head="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main 2> /dev/null | cut -f 1)" || head=\'\'',
     );
+    const stopped = job.indexOf('if [ "$head" != "$GITHUB_SHA" ]; then');
+    const key = job.indexOf('"$DEPLOY_SSH_KEY" >');
+    const login = job.indexOf('ssh -T');
+    for (const at of [asked, stopped, key, login]) assert.notEqual(at, -1);
+    assert.ok(asked < stopped && stopped < key && key < login);
+    assert.match(
+      job.slice(stopped, key),
+      /echo "deploy: failed \(not-the-head-of-main\)"\n(.*\n)?\s+exit 1/,
+    );
+    // Asked without a token: this job has none.
+    assert.doesNotMatch(job, /GH_TOKEN|github\.token|secrets\.GITHUB_TOKEN/);
+  });
+
+  it('pass on one line from the server, and only when all of what it said is a line the deploy script can say', () => {
+    const job = jobOf(deploy, 'deploy');
+    const test =
+      /if \[\[ "\$result" =~ (\S+(?:\\ \S+)*) \]\]; then\n\s+echo "\$result"\n\s+else\n\s+echo "deploy: failed \(no-answer\)"/.exec(
+        job,
+      );
+    assert.ok(test, 'the answer is not matched as a whole');
     assert.match(job, /\[ "\$result" = "deploy: ok" \]/);
+    assert.doesNotMatch(job, /grep --quiet --line-regexp/);
+    // The same test, run by the same shell, on what a server could say.
+    const passesOn = (answer) =>
+      spawnSync('bash', ['-c', `[[ "$1" =~ ${test[1]} ]]`, 'test', answer]).status === 0;
+    for (const said of [
+      'deploy: ok',
+      'deploy: failed (migration)',
+      'deploy: failed (not-ready-previous-restored)',
+    ]) {
+      assert.equal(passesOn(said), true, said);
+    }
+    for (const said of [
+      '',
+      'deploy: ok\nand a second line',
+      'a first line\ndeploy: ok',
+      'deploy: failed (migration)\npostgres://app:secret@host/app',
+      'deploy: failed (Key (email)=(a@example.com))',
+      'deploy: ok ',
+      ' deploy: ok',
+    ]) {
+      assert.equal(passesOn(said), false, JSON.stringify(said));
+    }
   });
 
   it('build the web image without a setting on a command line, and hold no secret of the running service', () => {
@@ -379,8 +718,9 @@ describe('the workflows', () => {
     assert.doesNotMatch(monitor, /check\.mjs[^\n]*--/);
     assert.match(monitor, /--assignee "\$FOUNDER"/);
     assert.match(monitor, /^ {6}issues: write$/m);
-    // It is not given the environment whose jobs wait for an approval.
+    // It is not given the environment whose job waits for an approval and holds the key.
     assert.doesNotMatch(monitor, /environment: production/);
+    assert.match(monitor, /^ {4}environment: pilot-settings$/m);
   });
 
   it('run the arrangement and the journey on the images the images job built, once', () => {
@@ -442,6 +782,183 @@ describe("the founder's provisioning checklist", () => {
       'a token that can only read images': /Tick exactly one box: \*\*read:packages\*\*/,
     })) {
       assert.match(checklist, pattern, what);
+    }
+  });
+
+  /** The text of the checklist from one heading (or bold opening) to another. */
+  const between = (from, to) => {
+    const start = checklist.indexOf(from);
+    const end = checklist.indexOf(to, start + from.length);
+    assert.ok(start !== -1 && end !== -1, `"${from}" … "${to}" is not in the checklist`);
+    return checklist.slice(start, end);
+  };
+  const inOrder = (...parts) => {
+    let at = -1;
+    for (const part of parts) {
+      const found = checklist.indexOf(part, at + 1);
+      assert.notEqual(found, -1, `"${part}" is missing, or comes too early`);
+      at = found;
+    }
+  };
+
+  it("has the service's user given its two rights by the script, after the secrets and before the first deploy, and the administrator's password reset", () => {
+    assert.doesNotMatch(checklist, /Not decided yet/);
+    inOrder(
+      'sudo tee /etc/pilot/database-ca.crt',
+      'type `sudo pilot-set-secret`',
+      'sudo pilot-prepare-database\n',
+      'It answers `PREPARED`',
+      "**Reset the administrator's password, now.**",
+      '**Reset password**',
+      'type `sudo pilot-prepare-database` once more',
+      '`ALREADY PREPARED` and asks for nothing',
+      'sudo pilot-new-deploy-key',
+      '**Run workflow**',
+    );
+    // The password is typed at the script's question and nowhere else, and is in the table of secrets.
+    assert.match(
+      checklist,
+      /\| The database administrator's password +\|.*`sudo pilot-prepare-database`, once/,
+    );
+    assert.match(
+      checklist,
+      /Do not work around that step by using the\nadministrator, `doadmin`, for the service/,
+    );
+    assert.match(checklist, /\| The date the administrator's password was reset \(F\.8\) +\|/);
+  });
+
+  it("records what the database's own log is set to write", () => {
+    const step = between('8. **Logs and queries**', '### B. The server');
+    for (const setting of ['log_min_duration_statement', 'log_statement', 'log_error_verbosity']) {
+      assert.match(step, new RegExp(`\`${setting}\``), setting);
+      assert.match(
+        checklist,
+        new RegExp(`\\| \`${setting}\` \\(step F\\.7`),
+        `${setting} in the table`,
+      );
+    }
+    assert.match(step, /\*\*must be off\*\*, which is shown as `-1`/);
+  });
+
+  it('names everything that must never be pasted, not only the files of secrets', () => {
+    const rule = between('1. **A secret is typed in one place only', '2. **The real domain');
+    for (const forbidden of [
+      '`/etc/pilot`',
+      '`docker inspect`',
+      '`docker compose config`',
+      '`/proc/<a number>/environ`',
+    ]) {
+      assert.ok(rule.includes(forbidden), forbidden);
+    }
+    assert.match(rule, /an agent included, may well ask for one/);
+    assert.match(checklist, /Never paste at the prompt that\nends in `\$`/);
+  });
+
+  it('calls the domain not published, and not secret', () => {
+    const rule = between('2. **The real domain', '3. **Write down what you chose');
+    assert.match(rule, /\*\*not\s+published\*\*, which is less than secret/);
+    assert.match(rule, /any workflow run in this repository can fetch/);
+    assert.match(checklist, /\*\*Require approval for all\nexternal contributors\*\*/);
+  });
+
+  it('has a server on which the start-up did not finish destroyed, and the root password kept', () => {
+    assert.match(
+      checklist,
+      /\*\*If the start-up did not finish\*\*[\s\S]*\*\*destroy the server\*\*[\s\S]*start again from step B/,
+    );
+    assert.match(checklist, /never repaired by hand/);
+    const password = between('7. Authentication:', '8. Leave **backups**');
+    assert.match(password, /\*\*keep it there\*\*/);
+    assert.match(password, /\*\*Recovery Console\*\* asks for it/);
+    assert.doesNotMatch(checklist, /It is\s+never used/);
+    // And the founder looks at what the script asserted.
+    assert.match(
+      checklist,
+      /sudo sshd -T \| grep -E '\^\(passwordauthentication\|permitrootlogin\) '/,
+    );
+  });
+
+  it('sets up two environments: the key and nothing else in one, the settings in the other, and each as the workflows name it', () => {
+    const production = between(
+      '**The environment `production`.**',
+      '**The environment `pilot-settings`.**',
+    );
+    const settings = between(
+      '**The environment `pilot-settings`.**',
+      '11. **Check that the agent is refused',
+    );
+    const named = (text) =>
+      [...new Set([...text.matchAll(/`([A-Z][A-Z_]{3,})`/g)].map(([, name]) => name))].sort();
+    assert.deepEqual(named(production), ['DEPLOY_SSH_KEY', 'SERVER_ADDRESS', 'SERVER_HOST_KEY']);
+    assert.match(production, /holds these three secrets and \*\*nothing else\*\*/);
+    assert.match(production, /add yourself, and nobody else/);
+    assert.deepEqual(named(settings), [
+      'CONTACT_EMAIL',
+      'CONTACT_REPLY_DAYS',
+      'DOCUMENT_AGE_DECLARATION_VERSION',
+      'DOCUMENT_PRIVACY_NOTICE_VERSION',
+      'DOCUMENT_TERMS_VERSION',
+      'DOMAIN',
+      'HSTS_MAX_AGE',
+      'SERVER_ADDRESS',
+    ]);
+    assert.match(settings, /rule `main`\. \*\*No\*\* required reviewers/);
+    // Monitoring needs the server's address too, and is told where it lives.
+    assert.match(settings, /`SERVER_ADDRESS` is entered twice on purpose/);
+    assert.match(settings, /The monitoring check must never be given `production`/);
+    // The names are the ones the workflows use, and there is no third environment.
+    const used = new Set();
+    for (const file of ['.github/workflows/deploy.yml', '.github/workflows/monitor.yml']) {
+      for (const [, name] of read(file).matchAll(/^ {4}environment: (\S+)$/gm)) used.add(name);
+    }
+    assert.deepEqual([...used].sort(), ['pilot-settings', 'production']);
+    for (const name of used) assert.match(checklist, new RegExp(`Name: \`${name}\``), name);
+    assert.doesNotMatch(checklist, /`monitoring` environment|name `monitoring`/);
+  });
+
+  it('has the founder see the agent refused three times, and stop if it is not', () => {
+    const section = between(
+      '### G. Two environments on GitHub',
+      '### H. Let the server fetch the images',
+    );
+    const step = between(
+      '11. **Check that the agent is refused, three times. Do not skip this.**',
+      '### H.',
+    );
+    assert.ok(section.includes(step));
+    // The three things the design names.
+    assert.match(step, /1\. Change the `production` environment of this repository/);
+    assert.match(step, /2\. Start the Deploy workflow on a branch other than `main`/);
+    assert.match(step, /3\. Approve the deployment that is waiting for review/);
+    assert.match(step, /\*\*What a refusal looks like\.\*\*/);
+    assert.match(step, /\*\*What is not a refusal:\*\*/);
+    assert.match(step, /\*\*If any one of the three is not refused, stop\.\*\* Do not deploy\./);
+    assert.match(step, /Delete\s+the secret `DEPLOY_SSH_KEY` from `production`/);
+    // The third needs a deploy that waits: it is tried before that deploy is approved.
+    inOrder(
+      'so it is tried at step I.4',
+      '### I. The first deploy',
+      'do\n   the third attempt of step G.11 now',
+      '**Approve and deploy**',
+    );
+  });
+
+  it('has a deploy approved once, after the images were seen to be private', () => {
+    const deploy = between('### I. The first deploy', '### J. Switch monitoring on');
+    assert.match(deploy, /A deploy is approved \*\*once\*\*/);
+    assert.doesNotMatch(deploy, /second time|Approve\s+again/);
+    assert.equal(deploy.match(/\*\*Approve and deploy\*\*/g)?.length, 1);
+    inOrder(
+      '### I. The first deploy',
+      '**Before you approve, check the\n   images are private.**',
+      'each marked **Private**',
+      'do not approve: cancel the run',
+      '**Approve and deploy**',
+      '`deploy: ok`',
+    );
+    // What each way of failing means, including the two that are new.
+    for (const kind of ['not-the-head-of-main', 'pull', 'migration', 'settings']) {
+      assert.match(deploy, new RegExp(`^- \`${kind}\`: `, 'm'), kind);
     }
   });
 

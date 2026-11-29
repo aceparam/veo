@@ -33,6 +33,8 @@ import https from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { makeAuthorityAndCertificate } from './certificates.mjs';
+
 export const REPOSITORY = path.join(import.meta.dirname, '..', '..', '..');
 const DEPLOY = path.join(REPOSITORY, 'deploy');
 export const SERVER_SCRIPTS = path.join(DEPLOY, 'server');
@@ -185,83 +187,27 @@ export function buildVariant(tag, definition, files = {}) {
   return tag;
 }
 
-// --- The run's own certificate authority ----------------------------------------
-
-function openssl(directory, ...args) {
-  must('openssl', args, { cwd: directory });
-}
+// --- The run's own certificate authorities --------------------------------------
 
 /**
- * Makes an authority for this run and two certificates from it: one for the
- * email service's name, which the stand-in presents, and one for the
- * database. The authority's key is deleted once they are signed, so nothing
- * else can ever be signed by it.
+ * Makes two authorities for this run, and one certificate from each: one for
+ * the database, and one for the email service's name, which the stand-in
+ * presents. Two, so that trusting one proves nothing about the other: the
+ * API is told to trust the email one for the whole process, and must accept
+ * the database's certificate only because the stored connection string names
+ * the database's authority.
  */
 function makeCertificates(directory) {
-  const key = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'];
-  openssl(
-    directory,
-    'req',
-    '-x509',
-    ...key,
-    '-keyout',
-    'authority.key',
-    '-out',
-    'authority.crt',
-    '-days',
-    '2',
-    '-subj',
-    '/CN=Authority of one test run, not for production',
-    '-addext',
-    'basicConstraints=critical,CA:TRUE',
-    '-addext',
-    'keyUsage=critical,keyCertSign',
-  );
-  for (const [file, name] of [
-    ['email', 'api.resend.com'],
-    ['postgres', 'postgres'],
-  ]) {
-    openssl(
-      directory,
-      'req',
-      ...key,
-      '-keyout',
-      `${file}.key`,
-      '-out',
-      `${file}.csr`,
-      '-subj',
-      `/CN=${name}`,
-    );
-    writeFileSync(
-      path.join(directory, `${file}.ext`),
-      `subjectAltName=DNS:${name}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n`,
-    );
-    openssl(
-      directory,
-      'x509',
-      '-req',
-      '-in',
-      `${file}.csr`,
-      '-CA',
-      'authority.crt',
-      '-CAkey',
-      'authority.key',
-      '-CAcreateserial',
-      '-out',
-      `${file}.crt`,
-      '-days',
-      '2',
-      '-extfile',
-      `${file}.ext`,
-    );
-    // Read inside a container by a user that is not this one. The key is
-    // worth nothing: its authority is trusted by this run's API alone.
-    chmodSync(path.join(directory, `${file}.key`), 0o644);
-    rmSync(path.join(directory, `${file}.csr`));
-    rmSync(path.join(directory, `${file}.ext`));
-  }
-  rmSync(path.join(directory, 'authority.key'));
-  rmSync(path.join(directory, 'authority.srl'), { force: true });
+  makeAuthorityAndCertificate(directory, {
+    authority: 'email-authority',
+    file: 'email',
+    name: 'api.resend.com',
+  });
+  makeAuthorityAndCertificate(directory, {
+    authority: 'database-authority',
+    file: 'postgres',
+    name: 'postgres',
+  });
 }
 
 // --- The arrangement ---------------------------------------------------------------
@@ -323,12 +269,15 @@ function saved(arrangement) {
   return JSON.parse(readFileSync(arrangement.stateFile, 'utf8'));
 }
 
-/** The environment for a script or for Docker Compose, with the placeholder database password. */
+/** The environment for a script or for Docker Compose, with the two placeholder database passwords. */
 export function environmentOf(arrangement, extra = {}) {
-  const { databasePassword } = existsSync(arrangement.stateFile) ? saved(arrangement) : {};
+  const { databasePassword, administratorPassword } = existsSync(arrangement.stateFile)
+    ? saved(arrangement)
+    : {};
   return {
     ...arrangement.environment,
     ...(databasePassword ? { CI_DATABASE_PASSWORD: databasePassword } : {}),
+    ...(administratorPassword ? { CI_ADMINISTRATOR_PASSWORD: administratorPassword } : {}),
     ...extra,
   };
 }
@@ -504,9 +453,10 @@ export async function bringUp(arrangement, { apiImage = API_IMAGE, webImage = WE
     mkdirSync(directory, { recursive: true });
   }
   makeCertificates(arrangement.ci);
-  // The database's authority, where the server keeps it.
+  // The database's authority, where the server keeps it. (The other one is
+  // the email stand-in's, which the server has no counterpart of.)
   copyFileSync(
-    path.join(arrangement.ci, 'authority.crt'),
+    path.join(arrangement.ci, 'database-authority.crt'),
     path.join(arrangement.etc, 'database-ca.crt'),
   );
   chmodSync(path.join(arrangement.etc, 'database-ca.crt'), 0o644);
@@ -518,12 +468,12 @@ export async function bringUp(arrangement, { apiImage = API_IMAGE, webImage = WE
   // Placeholders, made for this run and gone with it. They are recognisable
   // on purpose: the checks search for them where they must not be.
   const databasePassword = `planted-database-password-${randomBytes(8).toString('hex')}`;
+  // The database's administrator, whose password the server never keeps.
+  const administratorPassword = `planted-administrator-password-${randomBytes(8).toString('hex')}`;
   const emailCredential = `re_planted_${randomBytes(12).toString('hex')}`;
   const createdAt = Math.floor(Date.now() / 1000);
-  writeFileSync(
-    arrangement.stateFile,
-    JSON.stringify({ digests, databasePassword, emailCredential, createdAt }, null, 2),
-  );
+  const settled = { digests, databasePassword, administratorPassword, emailCredential, createdAt };
+  writeFileSync(arrangement.stateFile, JSON.stringify(settled, null, 2));
 
   // The secrets, through the script the operator uses, on its standard input.
   const secrets = script(arrangement, 'set-secret', [], {
@@ -541,6 +491,33 @@ export async function bringUp(arrangement, { apiImage = API_IMAGE, webImage = WE
     throw new Error(`The database and the email stand-in did not start.\n${beside.output}`);
   }
 
+  // The database is as the host's control panel leaves it: the service's
+  // user exists and owns nothing. So a deploy stops at the migrations ...
+  const unprepared = script(arrangement, 'deploy.sh', [digests.api, digests.web]);
+  if (unprepared.stdout.trim() !== 'deploy: failed (migration)') {
+    throw new Error(
+      `A deploy to a database that was not prepared said "${unprepared.output.trim()}", not "deploy: failed (migration)". ` +
+        "The database of the checks no longer stands for a managed one, where the service's user owns nothing.\n" +
+        readDeployLog(arrangement),
+    );
+  }
+  // ... until the administrator has given the service's user its two rights,
+  // through the script the founder uses, with the password on its standard
+  // input.
+  const prepared = prepareDatabase(arrangement, { input: `${administratorPassword}\n` });
+  if (prepared.status !== 0) throw new Error(`prepare-database failed.\n${prepared.output}`);
+  writeFileSync(
+    arrangement.stateFile,
+    JSON.stringify(
+      {
+        ...settled,
+        preparation: { deployBefore: unprepared.stdout.trim(), helper: prepared.output },
+      },
+      null,
+      2,
+    ),
+  );
+
   const deployed = script(arrangement, 'deploy.sh', [digests.api, digests.web]);
   if (deployed.stdout.trim() !== 'deploy: ok') {
     throw new Error(
@@ -548,6 +525,19 @@ export async function bringUp(arrangement, { apiImage = API_IMAGE, webImage = WE
     );
   }
   return describeRunning(arrangement);
+}
+
+/**
+ * Runs the server's prepare-database script. The stored connection string
+ * names the database as the containers know it ("postgres"), which this
+ * machine cannot look up, so the script is told the container's address; it
+ * still checks the certificate against the name.
+ */
+export function prepareDatabase(arrangement, { args = [], input = '', environment = {} } = {}) {
+  return script(arrangement, 'prepare-database', args, {
+    input,
+    environment: { PILOT_DATABASE_ADDRESS: addressOf(arrangement, 'postgres'), ...environment },
+  });
 }
 
 export function readDeployLog(arrangement) {

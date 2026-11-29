@@ -21,22 +21,26 @@ fi
 source_directory="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 deploy_directory="$(dirname "$source_directory")"
 
-install --directory --owner root --group root --mode 0755 /opt/pilot /opt/pilot/bin
-install --directory --owner root --group root --mode 0700 /etc/pilot /var/lib/pilot
-install --owner root --group root --mode 0644 "$deploy_directory/compose.yaml" /opt/pilot/compose.yaml
-install --owner root --group root --mode 0644 "$source_directory/lib.sh" /opt/pilot/bin/lib.sh
+# Where the server's file system begins. Nothing on the server sets this; the
+# checks on every change point it at a throwaway directory.
+root="${PILOT_INSTALL_ROOT:-}"
 
-for name in deploy.sh operator set-secret diagnose redeploy deploy-gate new-deploy-key update-files; do
-  install --owner root --group root --mode 0755 "$source_directory/$name" "/opt/pilot/bin/$name"
+install --directory --owner root --group root --mode 0755 "$root/opt/pilot" "$root/opt/pilot/bin" "$root/usr/local/sbin"
+install --directory --owner root --group root --mode 0700 "$root/etc/pilot" "$root/var/lib/pilot"
+install --owner root --group root --mode 0644 "$deploy_directory/compose.yaml" "$root/opt/pilot/compose.yaml"
+install --owner root --group root --mode 0644 "$source_directory/lib.sh" "$root/opt/pilot/bin/lib.sh"
+
+for name in deploy.sh operator set-secret diagnose redeploy deploy-gate new-deploy-key update-files prepare-database; do
+  install --owner root --group root --mode 0755 "$source_directory/$name" "$root/opt/pilot/bin/$name"
 done
 # On the PATH, under names that say what they belong to.
-ln -sfn /opt/pilot/bin/deploy.sh /usr/local/sbin/pilot-deploy
-for name in operator set-secret diagnose redeploy new-deploy-key update-files; do
-  ln -sfn "/opt/pilot/bin/$name" "/usr/local/sbin/pilot-$name"
+ln -sfn "$root/opt/pilot/bin/deploy.sh" "$root/usr/local/sbin/pilot-deploy"
+for name in operator set-secret diagnose redeploy new-deploy-key update-files prepare-database; do
+  ln -sfn "$root/opt/pilot/bin/$name" "$root/usr/local/sbin/pilot-$name"
 done
 
-# Which commit the files are from, for `pilot-diagnose`.
+# Which commit the files are from, for `pilot-diagnose` and `pilot-update-files`.
 if commit="$(git -C "$deploy_directory" rev-parse HEAD 2> /dev/null)"; then
-  printf '%s\n' "$commit" > /opt/pilot/VERSION
+  printf '%s\n' "$commit" > "$root/opt/pilot/VERSION"
 fi
 echo "The server's files are in place."

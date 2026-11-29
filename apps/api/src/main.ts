@@ -14,6 +14,7 @@ import { systemClock } from './modules/clock/index.ts';
 import type { Configuration } from './modules/configuration/index.ts';
 import { ConfigurationError, loadConfiguration } from './modules/configuration/index.ts';
 import { createDatabase } from './modules/database/index.ts';
+import { handleWhatNothingCaught } from './modules/last-resort/index.ts';
 import { createLogger } from './modules/logging/index.ts';
 import {
   defaultLimitSizes,
@@ -21,7 +22,8 @@ import {
   unknownNetworkOrigin,
 } from './modules/rate-limits/index.ts';
 import { createPurgeSchedule, purgeStaleData } from './modules/retention/index.ts';
-import { createConfiguredEmailSender } from './modules/sign-in/index.ts';
+import type { EmailSender } from './modules/sign-in/index.ts';
+import { createConfiguredEmailSender, EmailSenderLineError } from './modules/sign-in/index.ts';
 import { createShutdown, stoppable } from './modules/shutdown/index.ts';
 
 function readConfiguration(): Configuration {
@@ -34,8 +36,28 @@ function readConfiguration(): Configuration {
   }
 }
 
-const configuration = readConfiguration();
+/**
+ * The email sender the configuration asks for. The one way building it can
+ * fail is a product name or a sending address that cannot be written into a
+ * "from" line; that stops the service with the reason, which repeats neither.
+ */
+function buildEmailSender(configuration: Configuration): EmailSender {
+  try {
+    return createConfiguredEmailSender(configuration);
+  } catch (error) {
+    if (!(error instanceof EmailSenderLineError)) throw error;
+    console.error(`The API cannot start. ${error.name}: ${error.message}`);
+    process.exit(1);
+  }
+}
+
 const logger = createLogger();
+// Before anything else: a failure that nothing catches is logged as a name
+// and a code and ends the process. Node would otherwise print all of it, and
+// a failed database statement carries an email address.
+handleWhatNothingCaught({ logger });
+
+const configuration = readConfiguration();
 const database = createDatabase({
   url: configuration.databaseUrl,
   onConnectionProblem: (reason) => logger.warn('database_unreachable', { reason }),
@@ -57,7 +79,7 @@ const app = createApp({
   // The configuration has already refused the development sender unless the
   // service listens on this machine alone, and the real one without the
   // settings that make it safe.
-  emailSender: createConfiguredEmailSender(configuration),
+  emailSender: buildEmailSender(configuration),
   background,
   lastPurgeAt: purgeSchedule.lastSuccessAt,
   clock: systemClock,

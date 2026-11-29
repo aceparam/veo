@@ -299,6 +299,17 @@ function skipsCertificateCheck(databaseUrl: string): boolean {
 }
 
 /**
+ * Whether a database address asks, in so many words, for an encrypted
+ * connection whose certificate is checked fully: `sslmode=verify-full`, and
+ * no other `sslmode` beside it. An address that says nothing is not one: the
+ * driver would then connect without encryption to a database that let it.
+ */
+function asksForFullCertificateCheck(databaseUrl: string): boolean {
+  const modes = new URL(databaseUrl).searchParams.getAll('sslmode');
+  return modes.length > 0 && modes.every((mode) => mode === 'verify-full');
+}
+
+/**
  * The rules that involve more than one variable. They are checked once every
  * variable is usable on its own.
  *
@@ -348,6 +359,14 @@ function problemsBetween(values: z.infer<typeof environmentSchema>): Configurati
       problems.push({
         variable: 'DATABASE_URL',
         problem: `must not switch off the check of the database's certificate (sslmode or ssl set to disable, allow, prefer or no-verify, or uselibpqcompat=true) when ${WITH_A_REAL_SENDER}. Use sslmode=verify-full`,
+      });
+    } else if (!asksForFullCertificateCheck(values.DATABASE_URL)) {
+      // Not enough to switch nothing off: the address has to ask for the
+      // check by name, or a database that accepts unencrypted connections
+      // would be given one.
+      problems.push({
+        variable: 'DATABASE_URL',
+        problem: `must say sslmode=verify-full, and nothing else for sslmode, so that the connection is encrypted and the database's certificate is checked, when ${WITH_A_REAL_SENDER}`,
       });
     }
     if (UNVERIFIED_SSL_MODES.includes(values.PGSSLMODE?.toLowerCase() ?? '')) {
