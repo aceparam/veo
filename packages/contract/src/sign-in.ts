@@ -84,9 +84,9 @@ export const documentVersionSchema = z.string().min(1).max(64);
  *
  * - `age18OrOver`: the declaration of being 18 or older, at
  *   `documents.ageDeclaration.version`;
- * - `emailUse`: consent to the email address being used to create the account
- *   and to sign in, at `documents.privacyNotice.version`, the notice that
- *   describes that use;
+ * - `emailUse`: consent to the email address being used to create the account,
+ *   to sign in and to send essential messages about the account, at
+ *   `documents.privacyNotice.version`, the notice that describes that use;
  * - `terms`: acceptance of the terms, at `documents.terms.version`.
  *
  * Sending a version states that the box was ticked. All three are required.

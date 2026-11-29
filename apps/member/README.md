@@ -45,7 +45,7 @@ from `@app/api-client`.
 | `/invitation`     | Invitation not valid | One message for an invitation that is used, expired, revoked or unknown, with the way to sign in.                                                |
 | `/invitation`     | Sign-up              | The email address, the short notice, three unticked boxes, and links to the terms and the privacy notice. Then code entry, as above.             |
 | `/invitation`     | Sign-up unavailable  | Shown instead when the configuration has no `documents`: nobody can agree to documents the app cannot show.                                      |
-| `/account`        | Account              | The email address, the date of joining, the three agreements with dates and versions, sign out, and the way to delete the account.               |
+| `/account`        | Account              | The email address, the date of joining, the three agreements with dates and versions, the address to write to, sign out, and the way to delete.  |
 | `/delete-account` | Delete account       | What is removed, what is kept, for how long and why, before any code is asked for. Then code entry for the deletion code, then the confirmation. |
 
 `/account` and `/delete-account` take a person who is not signed in to `/`.
@@ -67,7 +67,8 @@ page in the middle of such a step starts it again.
   address, the six digits of a code and the three boxes only to answer faster.
 - A message about what is wrong appears directly under its field, is
   announced to screen readers, and never costs the person what they typed or
-  ticked. The first thing that needs attention is brought into view.
+  ticked. The first thing that needs attention is brought into view: see
+  "Bringing a control into view" below.
 - The answer to a request for a code is the same whatever the address, so no
   screen says whether an address has an account, and the code screen never
   says outright that an email was sent.
@@ -78,6 +79,21 @@ page in the middle of such a step starts it again.
   its own version, consent to email use at the privacy notice's version, and
   the terms at theirs. If the API answers that they are out of date, the app
   reads the configuration again, clears the boxes and says so.
+
+### Bringing a control into view
+
+On web, when a form is refused, the field to correct takes focus and the
+whole of it is scrolled into view; a box that still has to be ticked is
+scrolled into view without taking focus. The browser is not left to do that
+scrolling. Asked to focus a field, Chromium shows the whole field, and
+WebKit, which every browser on an iPhone uses, shows the place where the
+typing will go and no more, which can leave the top of the field and its
+label cut off at the edge of the display. So `src/forms/bringIntoView.ts`
+moves focus with `preventScroll` and then scrolls the control itself, the one
+the screen holds a reference to, once at once and once more on the next
+frame. The code screen uses the same helper to keep its field and button in
+view while the keyboard is open. Use it for any new form; do not call
+`focus()` or `scrollIntoView` on a control directly.
 
 ## The session
 
@@ -128,13 +144,13 @@ and adjust it:
 cp apps/member/.env.example apps/member/.env
 ```
 
-| Variable                         | Required | Meaning                                                                                          |
-| -------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
-| `EXPO_PUBLIC_API_BASE_URL`       | yes      | Origin of the API, without `/v1`. `http://localhost:3001` matches the API's local default.       |
-| `EXPO_PUBLIC_CONTACT_EMAIL`      | yes      | The address people write to for help, shown on the sign-in screen and in the notice at sign-up.  |
-| `EXPO_PUBLIC_CONTACT_REPLY_DAYS` | yes      | Within how many working days a message to that address is answered: a whole number from 1 to 99. |
-| `EXPO_PUBLIC_ANDROID_STORE_URL`  | no       | Where the update button sends people on Android. Empty: the Google Play front page.              |
-| `EXPO_PUBLIC_IOS_STORE_URL`      | no       | Where the update button sends people on iOS. Empty: the App Store front page.                    |
+| Variable                         | Required | Meaning                                                                                                                         |
+| -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_API_BASE_URL`       | yes      | Origin of the API, without `/v1`. `http://localhost:3001` matches the API's local default. See below for when it may be `http`. |
+| `EXPO_PUBLIC_CONTACT_EMAIL`      | yes      | The address people write to, shown on the sign-in screen, in the notice at sign-up and on the account screen.                   |
+| `EXPO_PUBLIC_CONTACT_REPLY_DAYS` | yes      | Within how many working days a message to that address is answered: a whole number from 1 to 99.                                |
+| `EXPO_PUBLIC_ANDROID_STORE_URL`  | no       | Where the update button sends people on Android. Empty: the Google Play front page.                                             |
+| `EXPO_PUBLIC_IOS_STORE_URL`      | no       | Where the update button sends people on iOS. Empty: the App Store front page.                                                   |
 
 The contact address and the reply time are also in the API's configuration
 (`CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`), which puts them in its emails. Set
@@ -143,6 +159,16 @@ address under example.com.
 
 A missing or invalid value stops the web export with a message naming the
 variable. On Android and iOS it stops the app when it is opened.
+
+**The API address must be `https` in the Android and iOS apps.** There the
+session token travels in a header of every signed-in request, and over
+`http` anyone on the same network could read it. The one exception is a
+development server on the machine itself: `http://localhost`, anything in
+`127.x.x.x`, `[::1]`, and `10.0.2.2`, which is what the Android emulator calls
+the development machine. Any other `http` address stops the app like any
+other bad value. The web build keeps the looser rule, `http` or `https`: a
+browser already refuses to call an `http` API from a page served over
+`https`.
 
 Everything in a variable whose name starts with `EXPO_PUBLIC_` is compiled
 into the app and can be read by anyone who has it. Never put a secret there.
@@ -197,10 +223,13 @@ together.
 `pnpm --filter @app/member android` needs the Android SDK and either an
 emulator or a phone with USB debugging on.
 
-`localhost` on the phone or emulator is the device itself. Point
-`EXPO_PUBLIC_API_BASE_URL` at `http://10.0.2.2:3001` for the emulator, or at
-your computer's address on the local network for a phone, and restart the
-development server.
+`localhost` on the phone or emulator is the device itself. For the emulator,
+point `EXPO_PUBLIC_API_BASE_URL` at `http://10.0.2.2:3001` and restart the
+development server. For a phone, the app refuses an `http` address on the
+local network (see Configuration), so keep `http://localhost:3001` and let
+the phone reach your computer through the USB cable, with
+`adb reverse tcp:3001 tcp:3001`, or serve the API over `https`. Neither has
+been tried: nothing has run on a device.
 
 The environment this shell was built in had no Android SDK, so this command
 has not been run. The same goes for iOS, which needs macOS.
@@ -270,6 +299,13 @@ beside fields, nothing typed lost, document links, the invitation address),
 staying in view when the keyboard opens; expiry by the screen's own clock),
 and the shell's own `start-up`, `cannot-connect`, `update-required` and
 `robots` tests.
+
+The journeys and the start-up tests fail on anything a page writes to the
+console as an error (`e2e/support/problems.ts`). One sentence is left out, in
+the `webkit-iphone` project only: WebKit says, on every page, that it does
+not know the `interactive-widget` key of the viewport setting. The setting is
+wanted for Chrome on Android, and WebKit ignores it. `problems.spec.ts`
+checks that only that exact sentence is left out, and only there.
 
 The session lives in the stub, not in a cookie, so these tests do not depend
 on how a browser treats cookies. That is checked against the real API by the
@@ -525,6 +561,10 @@ anywhere.
   site uses HTTPS.
 - On Android and iOS a message about a missing box at sign-up appears directly
   above the button that was pressed, but the screen is not scrolled to it.
+- Bringing a refused field into view was changed after the WebKit job showed
+  the top of the field cut off at iPhone size. The change has run in Chromium
+  only on the development machine; whether it holds in WebKit is known from
+  CI alone, and on a real iPhone from nobody yet.
 - Only English ships. The web pages are built in English; when a second
   language is added, the built page and the browser's language can differ,
   and the web document's `lang` and first paint need handling then.

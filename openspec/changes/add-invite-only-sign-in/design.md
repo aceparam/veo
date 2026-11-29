@@ -108,9 +108,11 @@ All identifiers are random UUIDs, exposed to clients as opaque strings.
   from last use), absolute_expires_at (180 days from creation), ended_at.
 - `agreement`: id, member_id, kind (`age_18_or_over`, `email_use`, `terms`),
   version, accepted_at.
-- `closed_account`: id, former_member_id, email, joined_at, deleted_at, the
-  three agreements with versions and times, purge_after.
-- `account_event`: id, member_id, kind, at.
+- `closed_account`: id, email, joined_at, deleted_at, the three agreements
+  with versions and times, purge_after. It does not hold the old account's
+  identifier.
+- `account_event`: id, member_id, kind, at. Deleting an account deletes its
+  earlier events and records one `account_deleted` event.
 - `rate_limit`: key (a keyed hash), window_start, count.
 
 Deleting an account, in one transaction: write the `closed_account` row,
@@ -411,8 +413,8 @@ API:
   service cannot start on any other address until the deployment change adds
   a real one.
 - **Known weaknesses, not addressed:** verification does slightly different
-  work when an address has no pending code; limits count IPv6 addresses one
-  by one, not by /64; there is no cap on sessions per member; the uniqueness
+  work when an address has no pending code; there is no cap on sessions per
+  member; the uniqueness
   check on a member's address uses the database's lower-casing, which could
   disagree with the API's for an unusual address and fail a sign-up.
 
@@ -574,7 +576,7 @@ here or in the notice and deployment changes.
 | privacy-specialist | A signed-in member cannot see how to reach the operator or ask for a copy of their data. | Add one line with the contact address to the account screen. |
 | privacy-specialist | Every retention period depends on a purge that runs only when someone asks for a code. | Already a requirement on the deployment change (daily `data:purge`). |
 | privacy-specialist | Missing from the notice for the law in force from about May 2027: how to complain to the Data Protection Board, Indian-language versions, and who "we" is. | For the privacy notice change; a checklist for it is below. |
-| privacy-specialist | The first line of the email, shown on a locked phone, gives the product name and the code. | **Open, for the founder:** put a neutral first line before the code. Not needed for the pilot. |
+| privacy-specialist | The first line of the email, shown on a locked phone, gives the product name and the code. | Adopted after the security review of the deployment plan asked for the same: a neutral first line before the code is a task of `deploy-invite-only-pilot`. |
 | privacy-specialist | Notes: operator commands take an address as an argument, which lands in shell history; a label can still be a person's name; "your new account would have no link to this one" overstates, since both carry the address for 180 days; limit keys are pseudonymous, never to be called anonymous. | README lines for the first two; reword the third to "you would start again with a new account". |
 | privacy-specialist | Sound: stored data otherwise matches the specs; each table is purged at its stated age; logs carry no personal data; the browser holds only the session cookie; the three boxes are separate and start unticked; emails are plain text with neutral subjects. Not checked: whether Android backup excludes the stored session; anything on a device. | Noted. |
 
@@ -627,6 +629,47 @@ keeping logs reach this service; the lawful footing for the abuse counters
 and for evidence kept after deletion, since the Act has no general
 "legitimate interests" ground; and whether the Board takes complaints before
 the Act's main sections start.
+
+The fixes decided above were built and checked on 2026-11-29. Choices made
+while building them:
+
+- **The address grammar is checked before lower-casing**, so that a
+  character which lower-cases to an unaccented letter (the Kelvin sign, for
+  one) is refused. Accepted: unaccented letters, digits and `. _ % + -`
+  before the `@`; after it, labels of unaccented letters, digits and `-`
+  separated by dots, ending in at least two letters; 254 characters at most.
+  The API's `CONTACT_EMAIL` setting is held to the same grammar.
+- **The member row is locked first** in sign-in verification, the three
+  account commands and deletion. Without it a sign-in racing a deletion
+  could also answer with a server error; that is fixed by the same lock.
+- **A cookie with no `Origin` is refused when `Sec-Fetch-Site` is present
+  and not exactly `same-origin`.** A request that has an `Origin` is judged
+  by the `Origin` alone, so a member app on a sibling host still works.
+- **A body is read only when the media type is exactly `application/json`**;
+  any parameter is ignored and a missing header is refused.
+- **IPv6 callers are counted by /64**, IPv4 and IPv4-mapped addresses as the
+  IPv4 address. An IPv4 address that arrives with a port is not altered, so
+  the deployment must pass the address without the port, which
+  `deploy-invite-only-pilot` requires and tests.
+- **On Android and iOS the API address must be https** unless the host is
+  the device itself or the Android emulator's name for the development
+  machine. A real phone can therefore no longer reach a development machine
+  over plain http on the local network.
+- **Bringing a control into view** no longer relies on the browser's own
+  scrolling when focus moves: the app focuses without scrolling, then
+  scrolls the control itself into view, immediately and again on the next
+  frame. In WebKit the browser had revealed only the caret, leaving the top
+  of the field and its label cut off. Chromium tests pass at both sizes;
+  WebKit is confirmed only by the CI job.
+- **After deletion the database holds**, besides the closed-account record,
+  one `account_deleted` event (the old identifier, the kind and the time,
+  for 90 days), the used invitation and the day's limit counts, none of
+  which is linked to the person. The delete screen's "one record" refers to
+  the only thing that still identifies them.
+- **The sign-up screen is long**: about 2.7 phone screens at 360 wide, with
+  the first box about two screens down, because the notice now says more.
+  Nothing is cut off. Shortening it is a question for the privacy notice
+  change, which will hold the full text the short notice points to.
 
 Unresolved, visible until settled:
 
