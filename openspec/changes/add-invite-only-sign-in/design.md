@@ -545,6 +545,48 @@ Not reviewed by a persona: this revised text. The legal-counsel and
 compliance-officer personas did not review this change; the retention
 questions are listed above for a lawyer.
 
+### Review of the finished code
+
+Task 8.5. The privacy-specialist persona read the finished code, the wording
+and the phone-size screenshots on 2026-11-29. It ran nothing. Its severity
+labels: "blocker" means fix in this change; "before the pilot opens" can land
+here or in the notice and deployment changes.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| privacy-specialist | Blocker: deleting an account left its account events (up to 90 days of sign-in times), tied to the email address through `former_member_id` in the closed-account record, while the screen says one record is kept. The spec lists no such column. | Fix in this change, the persona's option A: deletion removes the account's earlier events and keeps only the record of the deletion, and `former_member_id` is dropped. This makes the code match the approved spec and the screen. |
+| privacy-specialist | The reason shown for keeping the closed-account record reads as "the law requires this", which is an open legal question, and leaves out the second reason (evidence of what was agreed). | Reword now to say both reasons and that we are not yet sure the rule applies. Reword again when a lawyer answers. |
+| privacy-specialist | The sign-up notice under-describes what is kept (last-used time, website or app, other account events, the day-long abuse counters) and reads as if deletion removes everything. | Reword the three notice entries as proposed. |
+| privacy-specialist | The recorded versions are settings; the words shown are catalogue entries. Nothing fails when the wording changes without the version. | Add a test that pins the notice and consent wording and says to raise the document versions; say so in the i18n README. |
+| privacy-specialist | The consent box covers creating the account and signing in; the notice and the spec also say essential messages about the account. | Widen the box and the account screen's wording to match the spec. |
+| privacy-specialist | A signed-in member cannot see how to reach the operator or ask for a copy of their data. | Add one line with the contact address to the account screen. |
+| privacy-specialist | Every retention period depends on a purge that runs only when someone asks for a code. | Already a requirement on the deployment change (daily `data:purge`). |
+| privacy-specialist | Missing from the notice for the law in force from about May 2027: how to complain to the Data Protection Board, Indian-language versions, and who "we" is. | For the privacy notice change; a checklist for it is below. |
+| privacy-specialist | The first line of the email, shown on a locked phone, gives the product name and the code. | **Open, for the founder:** put a neutral first line before the code. Not needed for the pilot. |
+| privacy-specialist | Notes: operator commands take an address as an argument, which lands in shell history; a label can still be a person's name; "your new account would have no link to this one" overstates, since both carry the address for 180 days; limit keys are pseudonymous, never to be called anonymous. | README lines for the first two; reword the third to "you would start again with a new account". |
+| privacy-specialist | Sound: stored data otherwise matches the specs; each table is purged at its stated age; logs carry no personal data; the browser holds only the session cookie; the three boxes are separate and start unticked; emails are plain text with neutral subjects. Not checked: whether Android backup excludes the stored session; anything on a device. | Noted. |
+
+Checklist for the privacy notice change, from the same review: name who is
+responsible (the founder, until there is a company) and the contact address
+with its reply time; list every stored item with purpose and period,
+including last-used time, kind of client, every account event kind and the
+suspended status; say that typing any address into sign-in creates a coded
+count for up to a day, even for non-members, and that a pending sign-up holds
+the address for up to 24 hours; say what remains after deletion and why; name
+the email delivery service and the host, what each receives, where, and for
+how long, and that backups are reached only when they expire; state that
+there is no tracking, analytics or advertising and that the only cookie is
+the sign-in cookie, for up to 180 days; the rights (copy, correction,
+deletion, withdrawal, nomination, complaint); that the service is for people
+of 18 or over, self-declared; reproduce the short notice and the consent
+sentence word for word under a version that changes when they do.
+
+Added to the questions for a lawyer: whether CERT-In's 2022 directions on
+keeping logs reach this service; the lawful footing for the abuse counters
+and for evidence kept after deletion, since the Act has no general
+"legitimate interests" ground; and whether the Board takes complaints before
+the Act's main sections start.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on the founder. Decided on 2026-11-29: the plan is
