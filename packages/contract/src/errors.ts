@@ -14,6 +14,10 @@ export const errorCodes = [
   'not_ready',
   'client_identification_required',
   'update_required',
+  'sign_in_required',
+  'too_many_requests',
+  'code_not_accepted',
+  'invitation_not_valid',
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 export const errorCodeSchema = z.enum(errorCodes);
@@ -26,6 +30,10 @@ export const errorStatus = {
   not_ready: 503,
   client_identification_required: 400,
   update_required: 426,
+  sign_in_required: 401,
+  too_many_requests: 429,
+  code_not_accepted: 400,
+  invitation_not_valid: 400,
 } as const satisfies Record<ErrorCode, number>;
 
 export function isErrorCode(value: unknown): value is ErrorCode {
@@ -53,6 +61,9 @@ export const errorResponseSchema = z.object({
     .array(invalidFieldSchema)
     .optional()
     .meta({ description: 'Present with invalid_request: each input field that failed.' }),
+  retryAfterSeconds: z.number().min(0).optional().meta({
+    description: 'Present with too_many_requests: whole seconds to wait before trying again.',
+  }),
 });
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
 

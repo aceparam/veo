@@ -8,10 +8,16 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createDatabase, MIGRATIONS_FOLDER, runMigrations } from '../src/modules/database/index.ts';
-import { testDatabaseUrl, UNREACHABLE_DATABASE_URL } from './support/app.ts';
+import { UNREACHABLE_DATABASE_URL } from './support/app.ts';
+import { sharedTestDatabaseUrl } from './support/database.ts';
 import { runNode } from './support/process.ts';
 
-const url = testDatabaseUrl();
+// These tests are about the database as a whole: the repository's migrations
+// applied the way the migrate command applies them, with its own record of
+// what has been applied. So they use the test database as it is configured
+// and not this file's schema. Nothing here reads or writes rows outside
+// schemas it creates and drops itself.
+const url = sharedTestDatabaseUrl();
 
 async function query<Row extends Record<string, unknown>>(text: string): Promise<Row[]> {
   const client = new Client({ connectionString: url });

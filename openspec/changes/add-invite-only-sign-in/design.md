@@ -331,6 +331,48 @@ uses a random email address per run. The integration stack serves the page
 and the API on the same host name (`localhost`), because the cookie is not
 sent between `localhost` and `127.0.0.1`.
 
+### 14. Points settled while building the contract
+
+Raised by the developer who built task groups 1 and 2, and decided before the
+API and the app were built in parallel:
+
+- **Where the document versions come from.** The API serves `documents` in
+  `/v1/config` from its own settings: the version and address of the terms
+  and of the privacy notice, and the version of the age declaration wording.
+  Consent to email use is recorded at the privacy notice's version, since
+  that is the notice the person was shown. When the settings are absent the
+  field is omitted, sign-up is unavailable and the app says so.
+- **Contact address and reply time.** Not in the contract. The API reads
+  `CONTACT_EMAIL` and `CONTACT_REPLY_DAYS` for its emails; the member app
+  reads `EXPO_PUBLIC_CONTACT_EMAIL` and `EXPO_PUBLIC_CONTACT_REPLY_DAYS` at
+  build time. Both are required, and the deployment sets them to the same
+  values.
+- **Two emails, not three.** The sign-in email also serves sign-up; the
+  deletion email is separate.
+- **The session cookie is always `Secure`.** The `__Host-` prefix requires
+  it, so there is no localhost exception. Chromium accepts a secure cookie
+  on `http://localhost`, which is what development and the integration test
+  use. Safari does not, so signing in against a local development server
+  from Safari is not supported; the deployed site uses HTTPS.
+- **Credentials only where needed.** The client sends the cookie only on the
+  session routes and on verification, so it does not travel on
+  `/v1/config`.
+- **The client gate is keyed by method and path.** A request with another
+  method to a health path, or to `/v1/config` from an outdated app, is now
+  answered 400 or 426 where it was answered 404.
+- **Verification returns the account** as well as starting the session,
+  saving a request.
+- **Deleting an account** carries its code in the request body, so the code
+  never appears in an address. The wrong-attempt limit on the code protects
+  it; the per-origin limit is on requesting the deletion code.
+- **Test databases.** Each API test file runs in its own schema. The
+  migration tool writes references as `"public"."table"`, so the test helper
+  applies a copy of each migration with that prefix removed; the committed
+  migration is applied unchanged everywhere else.
+
+The wording of the short notice at sign-up and of the deletion explanation
+was drafted by the developer and is read by the privacy persona in task 8.5.
+
 ## Requirements on the deployment change
 
 Recorded here so they are not lost; each is a condition of opening the pilot.
@@ -345,8 +387,10 @@ Recorded here so they are not lost; each is a condition of opening the pilot.
   on the sending domain.
 - The host: what its request logs contain, how long they are kept, the
   region, and when backups expire.
-- A real contact address, and a privacy notice and terms that match these
-  specs.
+- A real contact address set identically for the API and the member app, the
+  document versions and addresses, and a privacy notice and terms that match
+  these specs.
+- Confirm the host passes a request body on `DELETE`.
 
 ## Risks / Trade-offs
 

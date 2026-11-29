@@ -6,6 +6,8 @@ export interface ReceivedRequest {
   readonly method: string | undefined;
   readonly url: string | undefined;
   readonly headers: IncomingHttpHeaders;
+  /** The request body as text. Empty when none was sent. */
+  readonly body: string;
 }
 
 export type Handler = (request: IncomingMessage, response: ServerResponse) => void;
@@ -34,8 +36,18 @@ export async function startStubServer(): Promise<StubServer> {
   let handler: Handler = json(500, {});
 
   const server: Server = createServer((request, response) => {
-    requests.push({ method: request.method, url: request.url, headers: request.headers });
-    handler(request, response);
+    // The whole request is read first, so a test can see the body that came with it.
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      requests.push({
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        body: Buffer.concat(chunks).toString('utf8'),
+      });
+      handler(request, response);
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Catalogues, MessageKey } from '../src/index.ts';
 import { catalogues, createTranslator, en, fallbackLocale, resolveLocale } from '../src/index.ts';
+import { messagePlaceholders, placeholdersIn, sampleValues } from './placeholders.ts';
 
 /** English plus a Hindi catalogue that covers only part of the keys. */
 const withPartialHindi = {
@@ -97,9 +98,18 @@ describe('English catalogue', () => {
 
   it('has wording for every key, with every placeholder filled', () => {
     for (const key of keys) {
-      const message = t(key);
+      const message = t(key, sampleValues);
       expect(message.trim(), key).not.toBe('');
       expect(message, key).not.toMatch(/[{}]/);
+    }
+  });
+
+  it('asks whoever shows a message for exactly the values listed for it', () => {
+    for (const key of keys) {
+      expect(placeholdersIn(en[key]), key).toEqual(messagePlaceholders[key] ?? []);
+    }
+    for (const names of Object.values(messagePlaceholders)) {
+      for (const name of names) expect(sampleValues).toHaveProperty(name);
     }
   });
 

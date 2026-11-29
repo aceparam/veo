@@ -1,3 +1,4 @@
+export * from './account.ts';
 export * from './client.ts';
 export * from './config.ts';
 export * from './errors.ts';
@@ -5,4 +6,6 @@ export * from './headers.ts';
 export * from './health.ts';
 export * from './identifiers.ts';
 export * from './routes.ts';
+export * from './session.ts';
+export * from './sign-in.ts';
 export * from './version.ts';

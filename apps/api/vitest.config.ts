@@ -26,5 +26,8 @@ export default defineConfig({
     // The limit only guards against a test that hangs.
     testTimeout: 30_000,
     globalSetup: ['test/support/global-setup.ts'],
+    // Gives each test file a Postgres schema of its own, so files can run at
+    // the same moment against the one test database.
+    setupFiles: ['test/support/isolated-schema.ts'],
   },
 });

@@ -1,5 +1,7 @@
 import { Client } from 'pg';
 
+import { dropAbandonedTestSchemas } from './database.ts';
+
 // Runs once before any test. The tests use a real Postgres (design decision
 // 6), so a missing or unreachable test database stops the run here with one
 // clear message instead of failing test by test.
@@ -25,4 +27,8 @@ export default async function setup(): Promise<void> {
   } finally {
     await client.end().catch(() => undefined);
   }
+
+  // Each test file works in a schema of its own and drops it when it ends. A
+  // run that was stopped half-way leaves its schemas behind; clear those.
+  await dropAbandonedTestSchemas(url);
 }

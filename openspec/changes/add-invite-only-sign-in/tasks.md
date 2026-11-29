@@ -2,17 +2,17 @@
 
 ## 1. Shared machinery for routes that change things
 
-- [ ] 1.1 Extend the contract's route definition with a method, an optional request schema, the success status and a session rule, key routes by method and path in the contract, the OpenAPI builder and the API's route table, and make every success carry a JSON body; verify the existing routes and tests still pass and the OpenAPI baseline is unchanged
-- [ ] 1.2 Give the API client a general `send` that carries a body, sends credentials on web, takes a token provider on mobile and calls back on `sign_in_required`; verify with unit tests against a stubbed server for each behaviour
-- [ ] 1.3 Replace the contract test's bare-GET assumption with a fixture per route; verify it still proves that served routes equal the contract and the OpenAPI document
-- [ ] 1.4 Give each API test file its own database schema and make the clock, the limit sizes and the network-origin resolver injectable; verify the full API suite passes when files run in parallel
+- [x] 1.1 Extend the contract's route definition with a method, an optional request schema, the success status and a session rule, key routes by method and path in the contract, the OpenAPI builder and the API's route table, and make every success carry a JSON body; verify the existing routes and tests still pass and the OpenAPI baseline is unchanged
+- [x] 1.2 Give the API client a general `send` that carries a body, sends credentials on web, takes a token provider on mobile and calls back on `sign_in_required`; verify with unit tests against a stubbed server for each behaviour
+- [x] 1.3 Replace the contract test's bare-GET assumption with a fixture per route; verify it still proves that served routes equal the contract and the OpenAPI document
+- [x] 1.4 Give each API test file its own database schema and make the clock, the limit sizes and the network-origin resolver injectable; verify the full API suite passes when files run in parallel
 
 ## 2. Contract, wording and client for sign-in
 
-- [ ] 2.1 Add the seven new routes, their schemas, the four new error codes and the optional `documents` field of `/v1/config` to `packages/contract`, with placeholder handlers in the API that answer "not implemented"; regenerate the OpenAPI baseline and verify the contract check reports the change as compatible
-- [ ] 2.2 Add the wording for every new screen, the short notice, every error message, the advice to use a personal address, and the sign-in and deletion emails with neutral subjects to `packages/i18n`; verify by test that each new key has English wording, that no subject contains a code placeholder, and that the product name still appears in one entry only
-- [ ] 2.3 Add typed sign-in, session and account calls to `packages/api-client` on top of `send`; verify with unit tests for each call, including `sign_in_required`, `too_many_requests` and `code_not_accepted`
-- [ ] 2.4 Update the READMEs of the three packages for the additions and verify their examples compile
+- [x] 2.1 Add the seven new routes, their schemas, the four new error codes and the optional `documents` field of `/v1/config` to `packages/contract`, with placeholder handlers in the API that answer "not implemented"; regenerate the OpenAPI baseline and verify the contract check reports the change as compatible
+- [x] 2.2 Add the wording for every new screen, the short notice, every error message, the advice to use a personal address, and the sign-in and deletion emails with neutral subjects to `packages/i18n`; verify by test that each new key has English wording, that no subject contains a code placeholder, and that the product name still appears in one entry only
+- [x] 2.3 Add typed sign-in, session and account calls to `packages/api-client` on top of `send`; verify with unit tests for each call, including `sign_in_required`, `too_many_requests` and `code_not_accepted`
+- [x] 2.4 Update the READMEs of the three packages for the additions and verify their examples compile
 
 ## 3. API: storage, secrets, limits and retention
 

@@ -7,10 +7,12 @@
 import { serve } from '@hono/node-server';
 
 import { createApp } from './app.ts';
+import { systemClock } from './modules/clock/index.ts';
 import type { Configuration } from './modules/configuration/index.ts';
 import { ConfigurationError, loadConfiguration } from './modules/configuration/index.ts';
 import { createDatabase } from './modules/database/index.ts';
 import { createLogger } from './modules/logging/index.ts';
+import { defaultLimitSizes, unknownNetworkOrigin } from './modules/rate-limits/index.ts';
 
 function readConfiguration(): Configuration {
   try {
@@ -28,7 +30,14 @@ const database = createDatabase({
   url: configuration.databaseUrl,
   onConnectionProblem: (reason) => logger.warn('database_unreachable', { reason }),
 });
-const app = createApp({ configuration, logger, database });
+const app = createApp({
+  configuration,
+  logger,
+  database,
+  clock: systemClock,
+  limits: defaultLimitSizes,
+  networkOrigin: unknownNetworkOrigin,
+});
 
 const server = serve(
   { fetch: app.fetch, hostname: configuration.host, port: configuration.port },

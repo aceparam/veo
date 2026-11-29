@@ -85,7 +85,17 @@ restart; no app release is needed.
 The routes, their paths and these rules come from the `routes` table in
 `@app/contract`. The service registers one handler per entry, and a test fails
 if what it serves differs from the contract or from the published OpenAPI
-document.
+document. A route is its method and path together, so `GET /v1/account` and
+`DELETE /v1/account` are two entries with a handler each.
+
+Seven more routes are in the contract and registered, but not built yet: the
+sign-in and account routes listed in the
+[contract's README](../../packages/contract/README.md#routes). Each is held
+to the identification and minimum-version rules like any route, and then
+answers 500 `internal_error` with the message "This route is not implemented
+yet." from `src/modules/placeholder`. That code is one every route already
+publishes; a code of its own would have had to be removed from the contract
+later, which the contract does not allow.
 
 Every request passes through the same steps, in this order:
 
@@ -99,7 +109,9 @@ Every request passes through the same steps, in this order:
    may read a response. They may send `X-Client-Platform` and
    `X-Client-Version` and read `X-Request-Id`.
 4. **Client identification and minimum version.** The health routes skip this
-   step entirely. Every other request must send `X-Client-Platform`
+   step entirely, as `GET` requests (and `HEAD`, which `GET` serves); any
+   other method on those paths is held to it. Every other request must send
+   `X-Client-Platform`
    (`android`, `ios` or `web`) and `X-Client-Version` (a semantic version), or
    it is refused with 400 `client_identification_required`; a value that is
    present but not valid is refused the same way. An Android or iOS version
@@ -153,6 +165,49 @@ pnpm exec prettier --check apps/api
 
 Scenarios that need the database to be unreachable point the service at a
 port where nothing listens. They never stop your Postgres.
+
+### What the tests are given
+
+Test files run at the same moment against the one test database, so each file
+works in a Postgres schema of its own. `test/support/isolated-schema.ts`
+creates it before the file runs and drops it afterwards, and
+`test/support/database.ts` is how a test reaches it:
+
+| Helper                    | What it does                                                                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `testDatabaseUrl()`       | The connection string for the running file. Every connection made with it works in the file's schema (`search_path`), so the code under test runs unchanged. Give it to `createDatabase`, to the service or to a command. |
+| `createTestDatabase()`    | The service's own database access for the running file. Close it in `afterAll`.                                                                                                                                           |
+| `migrateTestSchema()`     | Creates the tables in the file's schema by applying the repository's migrations, with the record of what was applied kept in the same schema. Call it in `beforeAll` in a file that needs tables.                         |
+| `sharedTestDatabaseUrl()` | The test database with no schema chosen. Only for tests about the database as a whole, such as the migrate command.                                                                                                       |
+
+`migrateTestSchema` applies a copy of the migrations in which `"public".` is
+replaced by the file's schema. drizzle-kit writes most names without a schema,
+but writes the target of a foreign key as `"public"."table"`, which would
+otherwise point out of the file's schema. The migrations in `drizzle/` are
+never changed, and `database.test.ts` applies them as they are.
+
+The role in `TEST_DATABASE_URL` must be able to create schemas in the test
+database, which it can when it owns the database, as in the set-up above. A
+run that is stopped half-way leaves its schemas (`test_...`) behind; the next
+run removes those that are more than an hour old.
+
+`createTestApp(options)` in `test/support/app.ts` builds the API with what a
+test needs to control:
+
+| Option          | Default in tests                                                                                                                                    | In the running service                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `clock`         | A clock that stands still at `TEST_START_TIME` until the test calls `testApp.clock.advance(ms)` or `.set(date)`.                                    | The system time.                                                 |
+| `limits`        | `defaultLimitSizes`: 5 codes per address, 20 requests per network origin, 5 wrong attempts per code. Pass smaller numbers to reach a limit quickly. | `defaultLimitSizes`.                                             |
+| `networkOrigin` | Reads the `X-Test-Network-Origin` header of the request, so one test can act as several callers; unknown without it.                                | Unknown for every request, until a trusted source is configured. |
+
+They reach a handler through `AppDependencies` in `src/app.ts` (`clock`,
+`limits`, `networkOrigin`), never through the system time or a socket.
+
+`test/contract-routes.test.ts` checks every route in the contract through a
+fixture in `test/support/route-fixtures.ts`: the body to send, how to get a
+session, and a failing call for each of the route's error codes. A route
+marked `placeholder` there is checked only for what already holds. Change it
+to `implemented` together with its handler, and the test asks for the rest.
 
 ## Contract compatibility check
 
@@ -210,20 +265,26 @@ test/              one file per area, plus shared support
 A module exposes what others may use from its `index.ts`. A module reaches
 another only through those exports, never through its tables.
 
-| Module                 | What it owns                                                         |
-| ---------------------- | -------------------------------------------------------------------- |
-| `configuration`        | Reading and validating the environment.                              |
-| `logging`              | The structured logger.                                               |
-| `request-context`      | The request identifier and the request log.                          |
-| `errors`               | The standard error shape, input validation, 404 and 500 handling.    |
-| `browser-access`       | Which browser origins may read responses.                            |
-| `client-compatibility` | Client identification and the minimum-version rule.                  |
-| `database`             | The Postgres connection, the readiness probe and running migrations. |
-| `health`               | `GET /v1/health` and `GET /v1/health/ready`.                         |
-| `client-config`        | `GET /v1/config`.                                                    |
+| Module                 | What it owns                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| `configuration`        | Reading and validating the environment.                                                         |
+| `logging`              | The structured logger.                                                                          |
+| `request-context`      | The request identifier and the request log.                                                     |
+| `errors`               | The standard error shape, input validation, 404 and 500 handling.                               |
+| `browser-access`       | Which browser origins may read responses.                                                       |
+| `client-compatibility` | Client identification and the minimum-version rule.                                             |
+| `database`             | The Postgres connection, the readiness probe and running migrations.                            |
+| `health`               | `GET /v1/health` and `GET /v1/health/ready`.                                                    |
+| `client-config`        | `GET /v1/config`.                                                                               |
+| `clock`                | The time now, as something a test can replace.                                                  |
+| `rate-limits`          | The sizes of the limits and how a request's network origin is found. Counting is not built yet. |
+| `placeholder`          | The answer of a route that is in the contract but not built yet.                                |
 
 To add a route: add it to the contract (see the contract's README), write its
-handler in a module, and add it to the `handlers` table in `src/app.ts`.
-TypeScript refuses to compile until every route in the contract has a handler.
-Validate any input with `parseInput` from the `errors` module and a strict
-schema from the contract.
+handler in a module, add it to the `handlers` table in `src/app.ts`, and give
+it a fixture in `test/support/route-fixtures.ts`. TypeScript refuses to
+compile until every route in the contract has a handler and a fixture.
+Validate any input with `parseInput` from the `errors` module and the route's
+strict request schema from the contract. Answer every success with a JSON
+body, `{}` when there is nothing to return, and the status the contract gives
+the route.

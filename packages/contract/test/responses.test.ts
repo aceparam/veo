@@ -77,6 +77,26 @@ describe('responses are parsed leniently by clients', () => {
     });
   });
 
+  it('carries the time to wait with too_many_requests, and reads an error without it', () => {
+    const limited = errorResponseSchema.parse({
+      code: 'too_many_requests',
+      message: 'Too many requests.',
+      requestId: 'req_3',
+      retryAfterSeconds: 1800,
+    });
+    expect(limited.retryAfterSeconds).toBe(1800);
+
+    const other = errorResponseSchema.parse({
+      code: 'code_not_accepted',
+      message: 'The code was not accepted.',
+      requestId: 'req_4',
+    });
+    expect(other).not.toHaveProperty('retryAfterSeconds');
+    expect(errorResponseSchema.safeParse({ ...limited, retryAfterSeconds: 'soon' }).success).toBe(
+      false,
+    );
+  });
+
   it('lets a released client read an error code added after it shipped', () => {
     const body = { code: 'account_suspended', message: 'Later addition', requestId: 'req_2' };
     expect(errorResponseSchema.safeParse(body).success).toBe(false);
@@ -96,6 +116,10 @@ describe('error codes', () => {
         'not_found',
         'not_ready',
         'update_required',
+        'sign_in_required',
+        'too_many_requests',
+        'code_not_accepted',
+        'invitation_not_valid',
       ].sort(),
     );
   });
@@ -108,6 +132,10 @@ describe('error codes', () => {
       not_ready: 503,
       client_identification_required: 400,
       update_required: 426,
+      sign_in_required: 401,
+      too_many_requests: 429,
+      code_not_accepted: 400,
+      invitation_not_valid: 400,
     });
   });
 

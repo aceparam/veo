@@ -115,6 +115,49 @@ describe('client identification', () => {
     }
   });
 
+  it('follows the GET route for a HEAD request, which is served by it', async () => {
+    const { app } = createTestApp();
+    for (const path of [apiPaths.health, apiPaths.readiness]) {
+      expect((await app.request(path, { method: 'HEAD' })).status).toBe(200);
+    }
+    expect((await app.request(apiPaths.config, { method: 'HEAD' })).status).toBe(400);
+  });
+
+  // A route is its method and path together. The health routes are exempt as
+  // GET requests only, so nothing that could change data is exempt by accident.
+  it.each(['POST', 'DELETE', 'PUT', 'PATCH'])(
+    'does not extend the exemption of a health path to a %s request',
+    async (method) => {
+      const { app } = createTestApp();
+      for (const path of [apiPaths.health, apiPaths.readiness]) {
+        const unidentified = await app.request(path, { method });
+        expect(unidentified.status).toBe(400);
+        expect((await errorOf(unidentified)).code).toBe('client_identification_required');
+
+        const outdated = await app.request(path, {
+          method,
+          headers: identifiedAs('android', '0.0.1'),
+        });
+        expect(outdated.status).toBe(426);
+
+        const identified = await app.request(path, {
+          method,
+          headers: identifiedAs('android', minimumVersions.android),
+        });
+        expect(identified.status).toBe(404);
+        expect((await errorOf(identified)).code).toBe('not_found');
+      }
+    },
+  );
+
+  it('does not extend the exemption of /v1/config from the minimum version to another method', async () => {
+    const response = await createTestApp().app.request(apiPaths.config, {
+      method: 'POST',
+      headers: identifiedAs('android', '0.0.1'),
+    });
+    expect(response.status).toBe(426);
+  });
+
   it('is required before a path is looked up, so an unknown path without it is refused too', async () => {
     const { app } = createTestApp();
     const unidentified = await app.request('/v1/nothing-here');

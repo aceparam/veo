@@ -1,0 +1,341 @@
+import { describe, expect, it } from 'vitest';
+
+import type { MessageKey } from '../src/index.ts';
+import { createTranslator, en } from '../src/index.ts';
+import { messagePlaceholders, placeholdersIn, sampleValues } from './placeholders.ts';
+
+// The wording for signing in, signing up, the account and deleting it, and
+// for the two emails. The screens and the emails are built against these
+// keys, so the lists below are the keys they can rely on.
+
+const { t } = createTranslator('en');
+const keys = Object.keys(en) as MessageKey[];
+const say = (key: MessageKey) => t(key, sampleValues);
+
+const screens = {
+  'more than one screen': [
+    'member.email.label',
+    'member.email.advice',
+    'member.email.invalid',
+    'member.contact.address',
+    'member.contact.replyTime.one',
+    'member.contact.replyTime.many',
+    'member.documents.terms',
+    'member.documents.privacyNotice',
+    'member.form.sending',
+    'member.error.tooManyRequests.one',
+    'member.error.tooManyRequests.many',
+    'member.error.tooManyRequests.later',
+    'member.error.unexpected',
+  ],
+  home: ['member.home.signedInAs', 'member.home.account'],
+  invitation: [
+    'member.invitation.title',
+    'member.invitation.body',
+    'member.invitation.codeLabel',
+    'member.invitation.codeMissing',
+    'member.invitation.submit',
+    'member.invitation.checking',
+    'member.invitation.notValid.title',
+    'member.invitation.notValid.body',
+    'member.invitation.signIn',
+  ],
+  'sign-up': [
+    'member.signUp.title',
+    'member.signUp.intro',
+    'member.signUp.notice.title',
+    'member.signUp.notice.collected',
+    'member.signUp.notice.use',
+    'member.signUp.notice.withdraw',
+    'member.signUp.notice.contact',
+    'member.signUp.notice.complain',
+    'member.signUp.age.label',
+    'member.signUp.age.missing',
+    'member.signUp.emailUse.label',
+    'member.signUp.emailUse.missing',
+    'member.signUp.terms.label',
+    'member.signUp.terms.missing',
+    'member.signUp.submit',
+    'member.signUp.outOfDate',
+    'member.signUp.unavailable',
+    'member.signUp.signIn',
+  ],
+  'sign-in': [
+    'member.signIn.title',
+    'member.signIn.intro',
+    'member.signIn.submit',
+    'member.signIn.again',
+    'member.signIn.invitationNote',
+    'member.signIn.invitation',
+  ],
+  'code entry': [
+    'member.code.title',
+    'member.code.body',
+    'member.code.validity',
+    'member.code.label',
+    'member.code.invalid',
+    'member.code.submit',
+    'member.code.notAccepted',
+    'member.code.expired',
+    'member.code.sendAgain',
+    'member.code.sentAgain',
+    'member.code.noEmail',
+    'member.code.changeEmail',
+  ],
+  account: [
+    'member.account.title',
+    'member.account.email',
+    'member.account.joined',
+    'member.account.agreements.title',
+    'member.account.agreements.age18OrOver',
+    'member.account.agreements.emailUse',
+    'member.account.agreements.terms',
+    'member.account.agreements.when',
+    'member.account.signOut',
+    'member.account.delete',
+    'member.account.home',
+  ],
+  'delete account': [
+    'member.deleteAccount.title',
+    'member.deleteAccount.removed',
+    'member.deleteAccount.kept',
+    'member.deleteAccount.why',
+    'member.deleteAccount.cannotUndo',
+    'member.deleteAccount.confirmation',
+    'member.deleteAccount.sendCode',
+    'member.deleteAccount.cancel',
+    'member.deleteAccount.code.title',
+    'member.deleteAccount.code.body',
+    'member.deleteAccount.code.sentAgain',
+    'member.deleteAccount.code.submit',
+    'member.deleteAccount.done.title',
+    'member.deleteAccount.done.body',
+    'member.deleteAccount.done.action',
+  ],
+} as const satisfies Record<string, readonly MessageKey[]>;
+
+const emails = {
+  'sign-in': [
+    'email.signIn.subject',
+    'email.signIn.code',
+    'email.signIn.validity',
+    'email.signIn.neverShare',
+    'email.signIn.notRequested',
+  ],
+  'delete account': [
+    'email.deleteAccount.subject',
+    'email.deleteAccount.code',
+    'email.deleteAccount.validity',
+    'email.deleteAccount.neverShare',
+    'email.deleteAccount.notRequested',
+  ],
+  'the end of every email': [
+    'email.contact.address',
+    'email.contact.replyTime.one',
+    'email.contact.replyTime.many',
+  ],
+} as const satisfies Record<string, readonly MessageKey[]>;
+
+const screenKeys: readonly MessageKey[] = Object.values(screens).flat();
+const emailKeys: readonly MessageKey[] = Object.values(emails).flat();
+
+describe('wording for sign-in, the account and the emails', () => {
+  it.each([...screenKeys, ...emailKeys])('has English wording for %s', (key) => {
+    expect(keys).toContain(key);
+    const message = say(key);
+    expect(message.trim()).not.toBe('');
+    expect(message).not.toMatch(/[{}]/);
+  });
+
+  it('lists every email entry, and every member entry added for these screens', () => {
+    expect(keys.filter((key) => key.startsWith('email.')).sort()).toEqual([...emailKeys].sort());
+
+    const before = [
+      'member.home.title',
+      'member.home.body',
+      'member.loading.label',
+      'member.cannotConnect.title',
+      'member.cannotConnect.body',
+      'member.cannotConnect.retry',
+      'member.updateRequired.title',
+      'member.updateRequired.body',
+      'member.updateRequired.action.android',
+      'member.updateRequired.action.ios',
+    ];
+    const added = keys.filter((key) => key.startsWith('member.') && !before.includes(key));
+    expect(added.sort()).toEqual([...screenKeys].sort());
+  });
+
+  it('names no key twice', () => {
+    const all = [...screenKeys, ...emailKeys];
+    expect(new Set(all).size).toBe(all.length);
+  });
+});
+
+describe('the emails', () => {
+  const subjects = keys.filter((key) => key.endsWith('.subject'));
+
+  it('have a subject each', () => {
+    expect(subjects.sort()).toEqual(['email.deleteAccount.subject', 'email.signIn.subject']);
+  });
+
+  it.each(['email.signIn.subject', 'email.deleteAccount.subject'] as const)(
+    '%s is neutral: no code, no placeholder of any kind, no product name',
+    (key) => {
+      expect(placeholdersIn(en[key])).toEqual([]);
+      expect(en[key]).not.toMatch(/[{}]/);
+      expect(en[key]).not.toMatch(/\d/);
+      expect(t(key, { code: '012345' })).not.toContain('012345');
+      expect(t(key)).not.toContain(en['product.name']);
+      expect(messagePlaceholders[key]).toBeUndefined();
+    },
+  );
+
+  it('do not say in a subject what the product is for', () => {
+    const purpose =
+      `${en['site.landing.description']} ${en['site.landing.audience']}`.toLowerCase();
+    const telling = ['community', 'exit', 'retire', 'employ', 'member', 'verified'];
+    for (const word of ['community', 'exit']) expect(purpose).toContain(word);
+    for (const key of subjects) {
+      for (const word of telling) expect(en[key].toLowerCase(), key).not.toContain(word);
+    }
+  });
+
+  it.each(['signIn', 'deleteAccount'] as const)(
+    'state the code, how long it is valid, never to share it and what to do if it was not requested (%s)',
+    (email) => {
+      expect(t(`email.${email}.code`, { code: '012345' })).toContain('012345');
+      expect(t(`email.${email}.validity`, { minutes: 10 })).toContain('10 minutes');
+      expect(say(`email.${email}.neverShare`)).toMatch(/Nobody from .+ will ever ask you/);
+      expect(say(`email.${email}.notRequested`)).toMatch(/^If you did not ask/);
+    },
+  );
+
+  it('carry the code in the body only', () => {
+    const withCode = keys.filter((key) => placeholdersIn(en[key]).includes('code'));
+    expect(withCode.sort()).toEqual(['email.deleteAccount.code', 'email.signIn.code']);
+  });
+
+  it('word the deletion email for deletion, not for signing in', () => {
+    expect(say('email.deleteAccount.code')).toContain('deleting your');
+    expect(say('email.deleteAccount.code')).not.toContain('signing in');
+    expect(say('email.signIn.code')).toContain('signing in');
+    expect(en['email.deleteAccount.subject']).not.toBe(en['email.signIn.subject']);
+  });
+
+  it('end with the contact address and how soon a reply can be expected', () => {
+    expect(t('email.contact.address', { contactAddress: 'help@example.com' })).toContain(
+      'help@example.com',
+    );
+    expect(say('email.contact.replyTime.one')).toContain('1 working day');
+    expect(t('email.contact.replyTime.many', { days: 3 })).toContain('3 working days');
+  });
+
+  it('contain no link and no image: an address, the code and plain words only', () => {
+    for (const key of emailKeys) {
+      expect(en[key], key).not.toMatch(/https?:|www\.|<img|<a\s|\]\(/i);
+    }
+  });
+});
+
+describe('what the screens must say', () => {
+  it('advises a personal address wherever an email address is asked for, and says why', () => {
+    const advice = say('member.email.advice');
+    expect(advice).toContain('personal email address');
+    expect(advice).toContain('employer');
+  });
+
+  it('shows the contact address and the reply time to a person who is signed out', () => {
+    expect(t('member.contact.address', { contactAddress: 'help@example.com' })).toContain(
+      'help@example.com',
+    );
+    expect(say('member.contact.replyTime.one')).toContain('1 working day');
+    expect(t('member.contact.replyTime.many', { days: 2 })).toContain('2 working days');
+  });
+
+  it('gives the short notice: what is kept, why, how to withdraw, the contact and how to complain', () => {
+    expect(say('member.signUp.notice.collected')).toContain('email address');
+    expect(say('member.signUp.notice.use')).toContain('codes for signing in');
+    expect(say('member.signUp.notice.withdraw')).toContain('delete your account');
+    expect(t('member.signUp.notice.contact', { contactAddress: 'help@example.com' })).toContain(
+      'help@example.com',
+    );
+    expect(say('member.signUp.notice.complain')).toContain('complain');
+    expect(say('member.documents.privacyNotice')).toContain('privacy notice');
+  });
+
+  it('has three separate boxes, and names each one that is missing', () => {
+    expect(say('member.signUp.age.label')).toContain('18');
+    expect(say('member.signUp.emailUse.label')).toContain('email address');
+    expect(say('member.signUp.terms.label')).toContain('terms');
+    // Accepting the terms is not consent to data use, and the boxes say different things.
+    expect(say('member.signUp.terms.label')).not.toContain('email');
+    const missing = [
+      say('member.signUp.age.missing'),
+      say('member.signUp.emailUse.missing'),
+      say('member.signUp.terms.missing'),
+    ];
+    expect(new Set(missing).size).toBe(3);
+    for (const message of missing) expect(message).toMatch(/^Tick this box/);
+  });
+
+  it('says one thing for a code that did not work, whatever the reason', () => {
+    const notAccepted = keys.filter((key) => /notAccepted/.test(key));
+    expect(notAccepted).toEqual(['member.code.notAccepted']);
+    const message = say('member.code.notAccepted');
+    expect(message).toContain('did not work');
+    for (const reason of ['expired', 'wrong', 'used', 'too many']) {
+      expect(message.toLowerCase()).not.toContain(reason);
+    }
+  });
+
+  it('says a code has expired, and offers a new one, when the app’s own timer ends', () => {
+    expect(say('member.code.expired')).toContain('expired');
+    expect(say('member.code.expired')).toContain('new code');
+    expect(say('member.code.sendAgain')).toContain('new code');
+  });
+
+  it('never says outright that an email was sent to an address that may not be able to sign in', () => {
+    for (const key of ['member.code.body', 'member.code.sentAgain'] as const) {
+      expect(say(key)).toMatch(/\bIf\b/);
+    }
+  });
+
+  it('says how long to wait after too many requests, in the singular and the plural', () => {
+    expect(say('member.error.tooManyRequests.one')).toContain('1 minute ');
+    expect(t('member.error.tooManyRequests.many', { minutes: 42 })).toContain('42 minutes');
+    expect(say('member.error.tooManyRequests.later')).not.toMatch(/\d/);
+  });
+
+  it('says one thing for an invitation that cannot be used, and offers sign-in', () => {
+    const text = `${say('member.invitation.notValid.title')} ${say('member.invitation.notValid.body')}`;
+    expect(text).toContain('no longer valid');
+    for (const reason of ['expired', 'revoked', 'already been used', 'unknown']) {
+      expect(text.toLowerCase()).not.toContain(reason);
+    }
+    expect(say('member.invitation.signIn')).toBe('Sign in');
+  });
+
+  it('tells a person whose session ended to sign in again', () => {
+    expect(say('member.signIn.again')).toContain('sign in again');
+  });
+
+  it('explains deletion before any code is requested: removed, kept, how long, why, and no undo', () => {
+    expect(say('member.deleteAccount.removed')).toContain('straight away');
+    expect(t('member.deleteAccount.kept', { days: 180 })).toContain('180 days');
+    expect(say('member.deleteAccount.kept')).toContain('email address');
+    expect(say('member.deleteAccount.why')).toContain('rules in India');
+    expect(say('member.deleteAccount.cannotUndo')).toContain('cannot be undone');
+    expect(t('member.deleteAccount.done.body', { days: 180 })).toContain('180 days');
+  });
+
+  it('shows the account: the address, the date of joining and each agreement with its date', () => {
+    expect(t('member.home.signedInAs', { email: 'asha@example.com' })).toContain(
+      'asha@example.com',
+    );
+    expect(t('member.account.joined', { date: '1 December 2026' })).toContain('1 December 2026');
+    expect(
+      t('member.account.agreements.when', { date: '1 December 2026', version: '2026-12-01' }),
+    ).toBe('On 1 December 2026. Version 2026-12-01.');
+  });
+});
