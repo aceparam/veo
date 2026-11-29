@@ -20,6 +20,12 @@ placeholder, which the lookup fills in. The current name is a codename;
 renaming the product is a change to that one line. A unit test fails if the
 name is written into any other entry.
 
+The name is also the name emails are sent under: the API writes it before
+the sending address. For that it may hold only unaccented letters, digits
+and single spaces between words. With any other name the API's tests fail
+and its real email sender refuses to start; see "Sending email" in
+`apps/api/README.md`.
+
 ## Entry points
 
 ### `@app/i18n`

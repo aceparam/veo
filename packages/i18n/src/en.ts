@@ -7,6 +7,11 @@
  * The product's display name is written here once, in `product.name`, and
  * nowhere else in the code. The current name is a codename: renaming the
  * product is a change to that one line.
+ *
+ * The name is also the name emails are sent under, written before the
+ * sending address. For that it may hold only unaccented letters, digits and
+ * single spaces between words: the API's real email sender refuses any other
+ * name, and its tests say so first.
  */
 export const en = {
   'product.name': 'Veo',

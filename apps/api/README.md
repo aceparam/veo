@@ -585,7 +585,8 @@ What the `resend` sender does, in `src/modules/sign-in/resend.ts`:
   nothing else: no punctuation, no accented or non-Latin letter. With any
   other name `senderLine` throws `EmailSenderLineError`, no sender is built,
   and the service stops before it listens, with an error that repeats neither
-  the name nor the address. The address is checked against the contract's
+  the name nor the address. (The `development` sender has no "from" line and
+  starts under any name.) The address is checked against the contract's
   grammar once more in the same place. A name with punctuation is a decision
   to take first: quoting it would rest on how the delivery service reads a
   quoted name, which has to be tried against the real service.
