@@ -6,7 +6,7 @@ import { recordAccountEvent } from '../account-events/index.ts';
 import type { Member } from '../accounts/index.ts';
 import { findMemberByEmail, setMemberStatus } from '../accounts/index.ts';
 import type { Clock } from '../clock/index.ts';
-import type { Db } from '../database/index.ts';
+import type { Db, Executor } from '../database/index.ts';
 import {
   createInvitations,
   INVITATION_LIFETIME_MS,
@@ -144,10 +144,7 @@ async function revokeInvitationCommand(
 }
 
 /** Finds the member a command is about, inside the command's transaction. */
-async function memberFor(
-  db: Parameters<typeof findMemberByEmail>[0],
-  email: string,
-): Promise<Member> {
+async function memberFor(db: Executor, email: string): Promise<Member> {
   const found = await findMemberByEmail(db, email);
   if (!found) throw new UsageError('No account has that email address.');
   return found;

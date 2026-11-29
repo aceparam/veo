@@ -99,8 +99,10 @@ All identifiers are random UUIDs, exposed to clients as opaque strings.
   used_by_member_id.
 - `sign_in_code`: id, email, code_hmac, purpose (`sign_in`, `sign_up`,
   `delete_account`), invitation_id and the three agreement versions (for
-  sign-up), expires_at, attempts, consumed_at, created_at. One live code per
-  email and purpose.
+  sign-up), expires_at, attempts, created_at. One live code per email and
+  purpose. A code is deleted when it is used, when it has had its five
+  attempts and when its email could not be sent, so there is no column for
+  "used".
 - `session`: id, member_id, secret_hash (unique), channel (`cookie` or
   `bearer`), client_platform, created_at, last_used_at, expires_at (90 days
   from last use), absolute_expires_at (180 days from creation), ended_at.
@@ -160,7 +162,7 @@ One session record, carried one of two ways, fixed when it is created:
 - **Cookie (web):** whenever a request carries an `Origin` header it is
   treated as coming from a browser, whatever platform it claims. The secret
   is set as a cookie named with the `__Host-` prefix, with no `Domain`,
-  `HttpOnly`, `Secure` (except on localhost), `SameSite=Strict` and
+  `HttpOnly`, `Secure` (always; see decision 14), `SameSite=Strict` and
   `Path=/`. It never appears in the response body.
 - **Bearer (mobile):** with no `Origin` header, the secret is returned once
   in the response body, kept in the device's protected storage through
@@ -372,6 +374,69 @@ API and the app were built in parallel:
 
 The wording of the short notice at sign-up and of the deletion explanation
 was drafted by the developer and is read by the privacy persona in task 8.5.
+
+### 15. Points settled while building the API and the screens
+
+Choices the two developers made where the design was silent, kept because
+each is the stricter or the simpler reading. The security persona reads the
+first group in task 8.5.
+
+API:
+
+- **A cookie on a request with no `Origin` header** is accepted for `GET` and
+  `HEAD` only, and refused for anything that changes something. Browsers
+  leave `Origin` off a same-origin `GET`, so refusing it would break
+  `GET /v1/account` in the one-origin arrangement decision 6 prefers.
+- **The origin rule is applied where the session is read.** A session route
+  answers `sign_in_required` to a cookie from another origin; a route that
+  needs no session ignores the cookie.
+- **A request with an `Origin` header is never signed in by a bearer token.**
+- **Every attempt at a code is counted before it is compared**, right or
+  wrong.
+- **Suspending an account also removes its pending codes**, on top of the
+  re-check at verification.
+- **Purging runs after the limits pass**, so a refused request costs nothing
+  more. Requests for a deletion code purge too.
+- **Added limits:** 20 seconds to send an email, after which it counts as a
+  failure; 16 KB for a request body; addresses with control characters are
+  refused as `invalid_request`.
+- **Failed database statements are logged without their text and values**,
+  because the database layer puts every value, email addresses included, in
+  its error message.
+- **`TRUSTED_PROXY_HEADER`** uses the last entry when the header holds a
+  list. `invite:create` makes at most 50 invitations a run. Sign-out is not
+  an account event. The cookie's `Max-Age` is the 180-day absolute limit.
+- **"Local" never reads `NODE_ENV`:** it means `HOST` is a loopback address
+  or `localhost`. The development sender is the only sender so far, so the
+  service cannot start on any other address until the deployment change adds
+  a real one.
+- **Known weaknesses, not addressed:** verification does slightly different
+  work when an address has no pending code; limits count IPv6 addresses one
+  by one, not by /64; there is no cap on sessions per member; the uniqueness
+  check on a member's address uses the database's lower-casing, which could
+  disagree with the API's for an unusual address and fail a sign-up.
+
+Member app:
+
+- **Steps that share an address are held in memory**, so no email address or
+  code appears in an address; reloading in the middle of a step starts that
+  step again.
+- **Sign-out when the service cannot be reached:** on Android and iOS the
+  session is removed from the device and the person sees sign-in. On web the
+  account screen says it could not connect and stays, because the browser
+  still holds the cookie and only the API can clear it.
+- **A sign-up refused for out-of-date documents** makes the app read the
+  configuration again and clear the boxes.
+- **Document addresses that are not http or https** make sign-up unavailable.
+- **A pasted invitation link** has the code taken out of it.
+- **Busy buttons on web** ignore presses and say they are busy but are not
+  disabled, which had left a focus outline behind.
+- **The page asks the browser to shorten it when the keyboard opens**
+  (`interactive-widget=resizes-content`), so the code field and its button
+  stay in view in Chrome on Android. Safari on iPhone ignores this; whether
+  the button stays visible there is checked by hand in task 9.1.
+- **First-load script on web** grew from 411.9 kB to 419.9 kB gzipped, about
+  2 percent. The device storage module is not in the web build.
 
 ## Requirements on the deployment change
 
