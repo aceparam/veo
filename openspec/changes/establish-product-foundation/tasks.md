@@ -53,23 +53,23 @@
 
 ## 6. Member web measurement
 
-- [ ] 6.1 Measure the member web export under the mobile test profile (compressed first-load script, largest content time, blocking time) and record the numbers, the method and the date in the Review section of `design.md`
+- [x] 6.1 Measure the member web export under the mobile test profile (compressed first-load script, largest content time, blocking time) and record the numbers, the method and the date in the Review section of `design.md`
 - [ ] 6.2 Report the result against the budget to the user; if it is over budget, present both the single-codebase and separate-member-site positions and record the user's decision in `design.md`
 
 ## 7. Continuous integration and repository documentation
 
 - [ ] 7.1 Add the GitHub Actions workflow running install, lint, typecheck, tests with a Postgres service, the contract check, Playwright with accessibility checks and the site budget; verify a run on the branch completes with every job green
-- [ ] 7.2 Add the dependency licence check allowing permissive licences and failing on GPL or AGPL; verify it passes on the current dependencies and fails for a disallowed licence in a test fixture
-- [ ] 7.3 Add the secret scan; verify it passes on the repository and flags a planted fake credential in a test run that is not committed
+- [x] 7.2 Add the dependency licence check allowing permissive licences and failing on GPL or AGPL; verify it passes on the current dependencies and fails for a disallowed licence in a test fixture
+- [x] 7.3 Add the secret scan; verify it passes on the repository and flags a planted fake credential in a test run that is not committed
 - [ ] 7.4 Mobile: add a CI job that builds the Android debug package and reports its size; verify the job succeeds on the branch
-- [ ] 7.5 Add a root `dev` command that starts the API, the member web app and the site together; verify all three respond locally
-- [ ] 7.6 Update `CLAUDE.md` (current state, stack, commands) and `README.md`; verify every documented command runs as written from a clean clone
+- [x] 7.5 Add a root `dev` command that starts the API, the member web app and the site together; verify all three respond locally
+- [x] 7.6 Update `CLAUDE.md` (current state, stack, commands) and `README.md`; verify every documented command runs as written from a clean clone
 
 ## 8. Integration checks
 
-- [ ] 8.1 With the API, member web app and site running locally against a real Postgres, verify in a browser test that the member web app reaches the home screen through the real API, and shows cannot-connect with a working retry when the API is stopped and restarted
-- [ ] 8.2 Verify against the running API that a request identified as an outdated Android version receives 426 while `/v1/config` still returns 200
-- [ ] 8.3 Run `openspec validate --all --strict` and the full CI command set locally, and verify everything passes
+- [x] 8.1 With the API, member web app and site running locally against a real Postgres, verify in a browser test that the member web app reaches the home screen through the real API, and shows cannot-connect with a working retry when the API is stopped and restarted
+- [x] 8.2 Verify against the running API that a request identified as an outdated Android version receives 426 while `/v1/config` still returns 200
+- [x] 8.3 Run `openspec validate --all --strict` and the full CI command set locally, and verify everything passes
 
 ## 9. Checks that need a person with a device
 

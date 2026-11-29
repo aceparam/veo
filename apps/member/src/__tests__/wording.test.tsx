@@ -50,12 +50,17 @@ describe(`wording on ${testPlatform}`, () => {
 
 describe('the product name', () => {
   const appDirectory = path.resolve(__dirname, '../..');
+  // Generated output and local configuration: none of it is the app's source.
   const skipped = new Set([
     'node_modules',
     'dist',
+    // The export built for the integration test and the weight measurement.
+    'build',
     '.expo',
     'test-results',
     'playwright-report',
+    // Lighthouse reports written by `pnpm measure:web`.
+    '.lighthouseci',
     '.env',
   ]);
 

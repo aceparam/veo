@@ -1,0 +1,16 @@
+{
+  "MIT": [
+    {
+      "name": "example-permissive-library",
+      "versions": ["1.0.0"],
+      "license": "MIT"
+    }
+  ],
+  "(BSD-3-Clause OR GPL-2.0)": [
+    {
+      "name": "example-dual-licensed-library",
+      "versions": ["2.1.0"],
+      "license": "(BSD-3-Clause OR GPL-2.0)"
+    }
+  ]
+}

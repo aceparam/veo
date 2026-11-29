@@ -34,7 +34,9 @@ src/components/   Screen, AppText, AppButton and the screen announcer.
 src/theme/        Colour, spacing and text tokens.
 src/i18n.ts       Wording for the device or browser language, from @app/i18n.
 src/__tests__/    Component tests (Jest).
-e2e/              Browser tests of the web build (Playwright).
+e2e/              Browser tests of the web build (Playwright), with the API answered by the tests.
+integration/      Browser test of the web build against the real API (Playwright).
+scripts/          The export, API and server used by the integration test and the weight measurement.
 ```
 
 ## Configuration
@@ -73,6 +75,8 @@ Run from the repository root, after `pnpm install` and after creating `.env`.
 | `pnpm --filter @app/member serve:web`           | Serves the export in `dist` at http://localhost:8091.                                      |
 | `pnpm --filter @app/member test`                | Runs the component tests, once as the Android app and once as the iOS app.                 |
 | `pnpm --filter @app/member test:e2e`            | Builds the web export, then runs the browser tests against it.                             |
+| `pnpm --filter @app/member test:integration`    | Builds the web export, then runs it in a browser against the real API and Postgres.        |
+| `pnpm --filter @app/member measure:web`         | Measures the web export against the web performance budget. Reports; never fails on size.  |
 | `pnpm --filter @app/member typecheck`           | Type-checks the app and its tests.                                                         |
 | `pnpm exec eslint apps/member --max-warnings 0` | Lints the app.                                                                             |
 | `pnpm exec prettier --check apps/member`        | Checks formatting.                                                                         |
@@ -80,9 +84,12 @@ Run from the repository root, after `pnpm install` and after creating `.env`.
 ### Running on the web
 
 Start the API (see `apps/api/README.md`), then `pnpm --filter @app/member web`.
-The API only answers browsers on origins it has been told about; its local
-default includes `http://localhost:8081`. If you use the export served on port
-8091 instead, add `http://localhost:8091` to the API's allowed origins.
+The API only answers browsers on origins it has been told about. Its example
+configuration allows both `http://localhost:8081` and the export served by
+`serve:web` on `http://localhost:8091`.
+
+`pnpm dev` in the repository root starts the API, this app and the public site
+together.
 
 ### Running on Android
 
@@ -131,6 +138,53 @@ pnpm --filter @app/member exec playwright install chromium
 
 To use a browser that is already installed, set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable.
+
+### Integration test (Playwright, real API)
+
+`pnpm --filter @app/member test:integration` runs the test in `integration/`.
+Nothing is stubbed: it builds the export, starts the real API as its own
+process against the real Postgres, and opens the export in Chromium. It checks
+that the app reaches the home screen through the API (which includes the
+browser's real cross-origin preflight for the identification headers), that
+stopping the API brings up the cannot-connect screen, that the retry button
+reaches the home screen once the API is back, and that the same page served
+from an origin the API was not told about is refused.
+
+It needs the test database described in `apps/api/README.md`, and reads its
+address from `TEST_DATABASE_URL` in the environment or in `apps/api/.env`. It
+uses its own ports and its own export, so it can run while `pnpm dev` or the
+other tests are running:
+
+| Port | Used by                                                |
+| ---- | ------------------------------------------------------ |
+| 3002 | the API the test starts and stops                      |
+| 8092 | the export, built into `build/web-real-api`, as served |
+
+The address of that API is compiled into that export, which is why it is a
+separate build from `dist`. The ports are set in
+`scripts/lib/real-api-stack.mts`.
+
+## Web weight measurement
+
+The performance budget for the web (170 kB of compressed script on first
+load, largest content within 2.5 seconds, blocking time within 200 ms) is
+enforced on the public site. For this app it is measured, to inform the
+decision recorded in the change's `design.md` (decision 10):
+
+```bash
+pnpm --filter @app/member measure:web
+```
+
+The command builds the export, starts the real API, serves the export
+gzip-compressed, loads the home page five times with Lighthouse under the same
+mobile profile the site's budget check uses, and prints the median of each
+measurement next to its budget. It exits with an error only if the measurement
+could not be made, never because a number is over budget. It uses the same
+ports and export as the integration test, so run one at a time. The Lighthouse
+reports are kept in `.lighthouseci/`.
+
+`expo serve` does not compress what it serves, so do not read transfer sizes
+from `serve:web`.
 
 ## Search engines
 

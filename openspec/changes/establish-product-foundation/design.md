@@ -290,9 +290,64 @@ ones that bear on this change.
 
 Unresolved, visible until settled:
 
-- **Member web weight.** Not yet measured. To be filled in here with the
-  numbers when task group 6 runs. If it is over budget, the user decides
-  between the single codebase and a separate Next.js member site.
+- **Member web weight.** Measured on 2026-11-29 (task 6.1). Three of the four
+  measurements are over budget. The user decides between the single codebase
+  and a separate Next.js member site (decision 10, task 6.2); that decision
+  has not been made yet.
+
+  | Measurement | Median of five runs | Range of the runs | Budget | Result |
+  |---|---|---|---|---|
+  | Compressed script on first load | 411.9 kB (411,908 bytes) | the same in every run | 170 kB | over, 2.4 times the budget |
+  | Largest content visible | 3.86 s | 3.78 s to 3.94 s | 2.5 s | over |
+  | Blocking time | 730 ms | 653 ms to 797 ms | 200 ms | over |
+  | Layout shift | 0 | 0 in every run | 0.1 | within |
+
+  The first three budgets are the ones decision 10 sets for the member web
+  app. Decision 10 sets no layout-shift budget; the 0.1 shown is the public
+  site's limit.
+
+  Method: `pnpm --filter @app/member measure:web`, which anyone can run again.
+  It builds the production web export of the member app (Expo 58.1.0, static
+  output), starts the real API against the local Postgres 16, serves the
+  export gzip-compressed at the default compression level, and loads the home
+  page five times with Lighthouse 13.6.0 (through Lighthouse CI 0.16.1) in
+  headless Chromium 158. The settings are the ones the public site's budget
+  check uses: Lighthouse's default mobile profile, which simulates a
+  mid-range phone (4 times CPU slowdown) on slow 4G (150 ms round trip,
+  1.6 Mbit/s). In every run the app fetched its configuration from the API
+  and the home screen rendered; the home screen's sentence is the element
+  timed as the largest content. The loading state built into the page is
+  painted first, at about 0.6 s. Script size is the bytes transferred for the
+  five scripts the home page requests. The command reports and never fails a
+  build. A second run the same day, from a fresh clone, gave the same script
+  size, 3.74 s and 649 ms, so the two timings move by about a tenth between
+  runs.
+
+  Where the script weight is, as gzip-compressed files: the entry chunk
+  (Expo Router with its navigation library, React Native for Web and React
+  DOM) is 297.5 kB, and the layout chunk is 103.0 kB, nearly all of it zod,
+  of which zod's bundled locale files are about 41 kB (measured by building
+  once with those files left out: 368.9 kB in total).
+
+  This is a lab measurement on the development machine, not on a phone. The
+  check on a low-cost Android phone is task 9.3.
 - **On-device checks.** Android large-text and TalkBack checks, and the
   low-cost phone check, need a person with a device.
 - **iOS.** Not built or verified in this change.
+- **Dependency licences.** The licence check passes, but only with decisions
+  recorded in `scripts/licence-policy.mjs` that legal counsel has not seen and
+  that are pending confirmation by a qualified lawyer:
+  - `axe-core` and `@axe-core/playwright` (MPL-2.0): development-only test
+    tools, never shipped.
+  - `lightningcss` (MPL-2.0): a build-time CSS compiler that arrives with
+    Expo and is not in any shipped output.
+  - `caniuse-lite` (CC-BY-4.0): build-time data, not redistributed.
+  - `sentry` (FSL-1.1-Apache-2.0, which is not an open-source licence): the
+    Sentry command-line tool, pulled in by the performance measurement tool,
+    development-only and never run.
+  - Licences treated as equivalent to the permissive list: 0BSD, MIT-0,
+    BlueOak-1.0.0, Unlicense, CC0-1.0, Python-2.0, PSF-2.0.
+
+  The LGPL image library that comes with Next.js is excluded from the
+  install, since the site does not optimise images, so no LGPL exception was
+  needed.

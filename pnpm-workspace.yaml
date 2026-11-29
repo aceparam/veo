@@ -19,6 +19,16 @@ allowBuilds:
   # arrives as an optional dependency; the script only verifies it.
   esbuild: false
 
+# Optional dependencies that are deliberately never installed.
+ignoredOptionalDependencies:
+  # Next.js lists sharp as optional, for its image optimisation, which the
+  # public site does not use. sharp brings prebuilt libvips binaries
+  # (@img/sharp-libvips-*) licensed LGPL-3.0-or-later, which the licence
+  # policy does not allow. If a page ever needs next/image optimisation, add
+  # sharp to apps/site deliberately and settle the licence question first
+  # (see scripts/licence-policy.mjs).
+  - sharp
+
 # Peer dependencies are never installed implicitly. A package that needs a
 # peer lists it in its own package.json at an exact version, so nothing enters
 # a build at a version nobody chose.
