@@ -8,7 +8,7 @@ and, if not, the CI job is the proof.
 
 ## 1. Accounts, names and decisions only the founder can make
 
-- [ ] 1.1 Founder: answer the nine decisions listed at the end of `design.md`, and record each answer there; verify none is left marked as waiting
+- [x] 1.1 Founder: answer the nine decisions listed at the end of `design.md`, and record each answer there; verify none is left marked as waiting
 - [ ] 1.2 Founder: turn on two-step sign-in, with an authenticator app or a passkey and not SMS, on the founder's own mailbox and on GitHub, and keep the recovery codes on paper; verify by signing in to each from a private browser window
 - [ ] 1.3 Founder: buy the holding domain at the registrar; turn on two-step sign-in, the transfer lock and DNSSEC; verify the domain resolves through the registrar's name servers
 - [ ] 1.4 Founder: create the host account with a card that allows international recurring charges, turn on two-step sign-in and create no API token; verify a server can be created (the account is not on hold)

@@ -608,28 +608,40 @@ written.
 | security-engineer | During build: details of the sender, DNS records, the email quota as a way to stop sign-in for a day, a neutral first line in emails, proving the secret scan catches the vendors' key formats, spec wording that was untestable. | Adopted in decisions 5, 9 and 11, the specs and the tasks. |
 | security-engineer | The biggest risk: a hand-built server with bespoke security parts that nobody watches; the first night it breaks the founder will paste the settings file or hand an agent a key. Cut polling, the home-made switch, secrets in GitHub, the report-only fallback, IPv6 and HTTP/3. | All cut. First entry under Risks. |
 
-Unresolved, visible until settled. These are the founder's decisions:
+Decided by the founder on 2026-11-29. Asked for a decision on each of nine
+points, the founder answered "go with your recommendation", which approves
+the plan and settles each point as recommended. Where the recommendation
+had been "your call", what was then recommended is written out here so that
+the founder can overrule it.
 
-1. Bangalore instead of Mumbai.
-2. A server the founder owns (recommended) or a platform without one.
-3. The email service, with the facts in decision 5: Resend (at once; keeps
-   every email for 30 days in the United States) or ZeptoMail in India
-   (keeps no message text; days to start). Recommended either way: start
-   both accounts now.
-4. The holding domain's name, and whether that same neutral word replaces
-   the codename in emails and on screens for the pilot (recommended).
-5. The contact mailbox: a new, dedicated mailbox not at the holding domain
-   (recommended), and which provider.
-6. Thirty days for API logs, to be looked at again before May 2027.
-7. Whether the repository stays public. Public gives the approval gate on
-   the free plan, and shows the code, these plans and the workflow logs to
-   anyone, which links the holding domain to the codename.
-8. Whether the eight-day iPhone check gates inviting people. Started on 10
-   December it ends on the 18th; to finish by mid-December the founder
-   signs in on a phone by about the 5th.
-9. Monitoring depth. The security review wants failing email, rate
-   refusals and a missing caller address counted daily and watched; the
-   architect's review removed the part that would publish them. Written in:
-   the uptime check plus a weekly look with `diagnose`. The alternative is
-   a small status page on the server, about half a day more work and one
-   more part to maintain.
+1. **Region:** Bangalore.
+2. **A server the founder owns**, not a platform without one.
+3. **Email service:** Resend for the launch, because it is the only one that
+   can start in time, with the facts of decision 5 stated in the privacy
+   notice. The founder also applies for a ZeptoMail account in India now
+   (task 1.6), and whether to move to it is looked at again once that
+   account is approved. This was a "your call" point.
+4. **Name:** one neutral word, the same as the holding domain, replaces the
+   codename in emails and on screens for the pilot. The founder picks the
+   word when buying the domain (task 1.3); it then goes into the one
+   catalogue entry.
+5. **Contact mailbox:** a new mailbox used for nothing else, not at the
+   holding domain. The provider is the founder's to pick when creating it
+   (task 1.8) and is recorded then.
+6. **API logs:** 30 days, to be looked at again before May 2027.
+7. **Repository:** stays public. Private would lose the approval gate on
+   the free plan, the free minutes the monitoring check needs, and the free
+   Pages preview. To keep the holding domain from being linked to the
+   codename, the domain and addresses are held as secrets of the
+   `production` environment, which GitHub masks in workflow logs, and are
+   written nowhere in the repository. This was a "your call" point.
+8. **The eight-day iPhone check does not gate inviting people.** The founder
+   signs in on an iPhone as early as the deployment allows, so that it runs
+   its course; if a member were signed out after a week they would sign in
+   again with a code. This was a "your call" point.
+9. **Monitoring:** the uptime check plus a weekly look with `diagnose`.
+
+Unresolved, visible until settled:
+
+- Nothing is waiting on a decision. The founder's own tasks in group 1 are
+  open, and the questions for a lawyer under Open Questions remain open.
