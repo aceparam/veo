@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "member",
+    "slug": "member",
+    "version": "0.1.0",
+    "scheme": "member",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "platforms": ["android", "ios", "web"],
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": [["expo-router", { "sitemap": false }], "expo-localization"]
+  }
+}

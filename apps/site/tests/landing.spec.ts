@@ -1,0 +1,73 @@
+import { expect, test } from '@playwright/test';
+
+import { t } from '../src/wording';
+import { landingPath } from './support/pages';
+
+// Spec: public-site, "Landing page".
+
+test.describe('first visit', () => {
+  test('shows what the product is and who it is for, without asking to sign in', async ({
+    page,
+  }) => {
+    const response = await page.goto(landingPath);
+
+    expect(response?.status()).toBe(200);
+    // Not redirected to a sign-in page.
+    expect(new URL(page.url()).pathname).toBe(landingPath);
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('site.landing.heading'));
+    await expect(page.getByText(t('site.landing.description'))).toBeVisible();
+    await expect(page.getByText(t('site.landing.audience'))).toBeVisible();
+    await expect(page.getByText(t('site.landing.status'))).toBeVisible();
+
+    await expect(page).toHaveTitle(t('site.landing.title'));
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      'content',
+      t('site.landing.metaDescription'),
+    );
+
+    // Nothing on the page asks for credentials or any other input.
+    await expect(page.locator('form, input, textarea, select')).toHaveCount(0);
+  });
+
+  test('is rendered at build time, not per request', async ({ request }) => {
+    const response = await request.get(landingPath);
+
+    expect(response.status()).toBe(200);
+    // Set by the server only for a page it prerendered during the build.
+    expect(response.headers()['x-nextjs-prerender']).toContain('1');
+  });
+});
+
+test.describe('scripts unavailable', () => {
+  test.describe('scripts disabled in the browser', () => {
+    test.use({ javaScriptEnabled: false });
+
+    test('the description is still visible', async ({ page }) => {
+      await page.goto(landingPath);
+
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('site.landing.heading'));
+      await expect(page.getByText(t('site.landing.description'))).toBeVisible();
+      await expect(page.getByText(t('site.landing.audience'))).toBeVisible();
+    });
+  });
+
+  test('the description is visible before any script has loaded', async ({ page }) => {
+    let blockedScripts = 0;
+    await page.route('**/*', async (route) => {
+      if (route.request().resourceType() === 'script') {
+        blockedScripts += 1;
+        await route.abort();
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.goto(landingPath, { waitUntil: 'commit' });
+
+    await expect(page.getByText(t('site.landing.description'))).toBeVisible();
+    await expect(page.getByText(t('site.landing.audience'))).toBeVisible();
+    // The page does load scripts, so this proves they were held back.
+    expect(blockedScripts).toBeGreaterThan(0);
+  });
+});

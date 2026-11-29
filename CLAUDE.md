@@ -6,16 +6,36 @@ and checked on every surface it applies to.
 
 ## Current state
 
-This repository is at day zero. There is no application code and no technology
-stack has been chosen: no framework, no backend, no hosting, no mobile approach
-(native or cross-platform). Do not assume one. The first change through
-OpenSpec should establish the stack and repository layout, with the `architect`
-and `cto` personas advising. Once that lands, record the build, test, lint and
-run commands in the "Commands" section at the bottom of this file.
+The technology stack is chosen and the foundation is built: a TypeScript
+monorepo (pnpm workspace) with three applications and three shared packages,
+from the OpenSpec change `establish-product-foundation`. It is a skeleton. There are no member
+features, no sign-in and no stored personal data, and nothing is deployed
+except a non-indexable preview of the public site on GitHub Pages.
 
-Target markets, the kinds of personal data handled, and the monetization model
-are also undecided. The privacy, legal and compliance personas depend on those
-answers, so ask the user rather than guessing when a question turns on them.
+| Path | What it is |
+|---|---|
+| `apps/api` | The API: Hono on Node, Postgres 16 through Drizzle. The only path to data. Routes live under `/v1` and change additively only, because installed app versions stay in use for months. |
+| `apps/member` | The member app: one Expo (React Native) codebase for Android, iOS and web. Only the shell exists: start-up, cannot-connect, update-required. |
+| `apps/site` | The public site: Next.js, statically rendered. A landing page and a not-found page. |
+| `packages/contract` | zod schemas, error codes and the published OpenAPI baseline, shared by server and clients. |
+| `packages/api-client` | The typed API client both surfaces use. |
+| `packages/i18n` | Message catalogues, English first. All wording shown to people comes from here. |
+
+Each of these has a README with its rules and layout; read it before changing
+that code. The change's `design.md` records the decisions and, under
+`## Review`, what is still open.
+
+- India is the confirmed first market. The kinds of personal data handled and
+  the monetization model are still undecided. The privacy, legal and
+  compliance personas depend on those answers, so ask the user rather than
+  guessing when a question turns on them.
+- "Veo" is a codename with a known trademark conflict. Its display name is
+  written once, in the `product.name` entry of `packages/i18n`; never write it
+  anywhere else in code. Internal packages use the neutral scope `@app/*`.
+- Every dependency and tool is pinned to an exact version.
+- Nobody has run the app on an Android or iOS device yet, and iOS has never
+  been built; the only Android build is the debug package a CI job compiles.
+  Say so when reporting work on mobile: on-device checks need a person.
 
 ## How work happens: OpenSpec
 
@@ -95,4 +115,48 @@ should reach a human professional before launch.
 
 ## Commands
 
-Not yet defined. Fill this in when the stack is chosen.
+Run everything from the repository root. Node 22.20 or later (CI uses the
+version in `.node-version`), pnpm (the version in `package.json`), a local
+Postgres 16, and Go for two tools that are not on npm.
+
+Set up once:
+
+```sh
+pnpm install
+sudo -u postgres psql -c "CREATE ROLE app LOGIN PASSWORD 'local-dev-only'"
+sudo -u postgres createdb --owner app app_dev
+sudo -u postgres createdb --owner app app_test
+cp apps/api/.env.example apps/api/.env
+cp apps/member/.env.example apps/member/.env
+pnpm --filter @app/api migrate
+pnpm --filter @app/api contract:install-tool                 # oasdiff, built with Go
+pnpm secrets:install-tool                                    # gitleaks, built with Go
+pnpm --filter @app/member exec playwright install chromium   # browser for the tests
+```
+
+Run and check:
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Starts the API (3001), the member web app (8081) and the site (3100) together. Ctrl+C stops all three. |
+| `pnpm lint` | ESLint and the Prettier check. `pnpm format` rewrites files. |
+| `pnpm typecheck` | Type-checks every workspace. |
+| `pnpm test` | Tool tests, package tests, member component tests, API tests against Postgres, and the site's browser tests. |
+| `pnpm --filter @app/member test:e2e` | Member web browser tests: every shell state, accessibility, keyboard, large text. |
+| `pnpm --filter @app/member test:integration` | Member web in a browser against the real API and Postgres. |
+| `pnpm --filter @app/site budget` | The site's performance budget. Fails when a limit is exceeded. |
+| `pnpm --filter @app/api contract:check` | Fails on a breaking change to the API contract. CI adds `--baseline-ref origin/main`. |
+| `pnpm check:licences` | Fails on a dependency licence the policy in `scripts/licence-policy.mjs` does not allow. |
+| `pnpm check:secrets` | Scans the history and the current files for credentials. |
+| `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
+| `openspec validate --all --strict` | Validates the specs and changes. |
+
+To work on one workspace, filter: `pnpm --filter @app/api test`,
+`pnpm --filter @app/site dev`. After changing the contract, run
+`pnpm --filter @app/contract openapi:generate` and commit the result.
+`.github/workflows/ci.yml` runs all of the above except `dev` and
+`measure:web`, plus an Android debug build. Nothing is deployed except a
+preview of the public site: `.github/workflows/pages.yml` publishes it to
+GitHub Pages when `main` changes (`pnpm --filter @app/site test:preview`
+builds and tests the same thing locally). It is a preview, kept out of search
+engines, and not production hosting.

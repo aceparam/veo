@@ -1,0 +1,9 @@
+{
+  "AGPL-3.0-or-later": [
+    {
+      "name": "example-agpl-tool",
+      "versions": ["0.4.0"],
+      "license": "AGPL-3.0-or-later"
+    }
+  ]
+}

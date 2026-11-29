@@ -1,0 +1,31 @@
+{
+  "name": "app-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Workspace root: API, member app, public site and the packages they share.",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "lint": "eslint . --max-warnings 0 && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm --recursive --if-present run typecheck",
+    "test": "pnpm run test:tools && pnpm --recursive --if-present run test",
+    "test:tools": "node --test \"scripts/*.test.mjs\"",
+    "check:licences": "node scripts/licence-check.mjs",
+    "check:secrets": "node scripts/secret-scan.mjs",
+    "secrets:install-tool": "node scripts/install-gitleaks.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.15.0",
+    "eslint-config-prettier": "10.1.9",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.14.0",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

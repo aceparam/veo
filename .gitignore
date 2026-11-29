@@ -10,7 +10,25 @@
 node_modules/
 dist/
 build/
+out/
 coverage/
+*.tsbuildinfo
+
+# Expo (member app): caches, generated types, and native projects created by
+# prebuild, which are regenerated from app configuration and never edited
+.expo/
+expo-env.d.ts
+apps/member/android/
+apps/member/ios/
+
+# Next.js (public site)
+.next/
+next-env.d.ts
+
+# Browser test and performance check output
+playwright-report/
+test-results/
+.lighthouseci/
 
 # OS and editor files
 .DS_Store

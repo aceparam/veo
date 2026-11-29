@@ -1,0 +1,21 @@
+{
+  "name": "@app/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Message catalogues and the lookup that every surface uses for wording shown to people.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.lib.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

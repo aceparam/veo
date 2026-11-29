@@ -1,0 +1,92 @@
+# Publishes a preview of the public site (apps/site) to GitHub Pages.
+#
+# This is a preview for looking at the site, not its production hosting. The
+# site is built as plain files, served under the path prefix GitHub Pages
+# gives the repository, and marked as a preview so that no page in it is
+# indexable by search engines.
+#
+# One-time setup, which only a repository administrator can do: in the
+# repository's Settings, under Pages, set "Source" to "GitHub Actions".
+#
+# GitHub only lets the default branch deploy to the github-pages environment,
+# so this runs on main, and can be started by hand from the Actions tab.
+#
+# Actions are pinned to a commit, with the release it belongs to in a comment.
+name: Publish site preview
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/site/**'
+      - 'packages/i18n/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/pages.yml'
+      - '.github/actions/setup/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time. A run in progress is allowed to finish, so a
+# deployment is never cut off half way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  build:
+    name: Build and test the preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup
+
+      # Fails with a clear message when Pages has not been switched on yet.
+      # Its base_path output is the prefix the site is served under: "/<repo>",
+      # or empty when the site has its own domain.
+      - name: Read the GitHub Pages settings
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Install Chromium
+        run: pnpm --filter @app/site exec playwright install --with-deps chromium
+
+      # Builds the static export for that prefix, then checks it in a browser,
+      # served as plain files: assets load, the not-found page works, and
+      # nothing is indexable.
+      - name: Build the preview and test it
+        run: pnpm --filter @app/site test:preview
+        env:
+          SITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+
+      - name: Hand the built site to the deployment
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: apps/site/out
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

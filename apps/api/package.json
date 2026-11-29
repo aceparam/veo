@@ -1,0 +1,34 @@
+{
+  "name": "@app/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The API service: the only path to data for the member app and the public site.",
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch src/main.ts",
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "migrate": "node --env-file-if-exists=.env src/migrate.ts",
+    "db:generate": "drizzle-kit generate",
+    "contract:install-tool": "node scripts/install-oasdiff.ts",
+    "contract:check": "node scripts/contract-check.ts",
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@app/contract": "workspace:*",
+    "@hono/node-server": "2.1.11",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@app/api-client": "workspace:*",
+    "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

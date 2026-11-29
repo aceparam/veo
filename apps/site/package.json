@@ -1,0 +1,36 @@
+{
+  "name": "@app/site",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The public site: the pages anyone can read without signing in.",
+  "type": "module",
+  "scripts": {
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --port 3100",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "start": "NEXT_TELEMETRY_DISABLED=1 next start --port 3100",
+    "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "test": "pnpm run build && playwright test --trace off",
+    "test:e2e": "playwright test --trace off",
+    "build:preview": "NEXT_TELEMETRY_DISABLED=1 SITE_STATIC_EXPORT=1 SITE_PREVIEW=1 SITE_BASE_PATH=${SITE_BASE_PATH-/preview} next build",
+    "test:preview": "pnpm run build:preview && playwright test --config playwright.preview.config.ts --trace off",
+    "budget": "pnpm run build && pnpm run budget:measure",
+    "budget:measure": "lhci collect && node scripts/budget-summary.ts && lhci assert"
+  },
+  "dependencies": {
+    "@app/i18n": "workspace:*",
+    "next": "16.4.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@lhci/cli": "0.16.1",
+    "@next/eslint-plugin-next": "16.4.6",
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright-core": "1.63.0",
+    "typescript": "6.0.3"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@app/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Typed client for the API, built on the contract and shared by the member app and the public site.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.lib.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@app/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

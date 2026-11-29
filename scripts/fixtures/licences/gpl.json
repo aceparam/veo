@@ -1,0 +1,16 @@
+{
+  "MIT": [
+    {
+      "name": "example-permissive-library",
+      "versions": ["1.0.0"],
+      "license": "MIT"
+    }
+  ],
+  "GPL-3.0-only": [
+    {
+      "name": "example-gpl-library",
+      "versions": ["3.2.1"],
+      "license": "GPL-3.0-only"
+    }
+  ]
+}

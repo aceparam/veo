@@ -1,0 +1,10 @@
+{
+  // The code that ships to the clients. It is checked a second time with only
+  // the web platform types that browsers and React Native both provide
+  // (fetch, AbortController, timers), so nothing Node-specific can slip in.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": ["src"]
+}

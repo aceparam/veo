@@ -1,0 +1,261 @@
+# Every check a change must pass before it is merged. The commands are the
+# ones in README.md and CLAUDE.md, so a failure here can be reproduced locally
+# with the same command.
+#
+# Actions are pinned to a commit, with the release it belongs to in a comment.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      # Working branches of the coding agent, so a branch is checked before a
+      # pull request exists.
+      - 'claude/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Go toolchain builds the two tools that are not on npm: oasdiff (the
+  # contract check), which needs Go 1.26 or later, and gitleaks (the secret
+  # scan).
+  GO_VERSION: '1.26.11'
+  NEXT_TELEMETRY_DISABLED: '1'
+  EXPO_NO_TELEMETRY: '1'
+
+jobs:
+  checks:
+    name: Lint, types, licences, secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out, with full history for the secret scan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Lint and check formatting
+        run: pnpm lint
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Check dependency licences
+        run: pnpm check:licences
+
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Install the secret scanner
+        run: pnpm secrets:install-tool
+
+      - name: Scan for secrets
+        run: pnpm check:secrets
+
+  tests:
+    name: Tests and contract check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      # The role, password and database that apps/api/.env.example names. The
+      # password is a placeholder for a database that exists only in this job.
+      postgres:
+        image: postgres:16.15
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: local-dev-only
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username app --dbname app_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Check out, with full history for the contract baseline on main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Install the contract check tool and the secret scanner
+        run: |
+          pnpm --filter @app/api contract:install-tool
+          pnpm secrets:install-tool
+
+      - name: Install Chromium for the site's browser tests
+        run: pnpm --filter @app/site exec playwright install --with-deps chromium
+
+      # Tool tests, package tests, member component tests, API tests against
+      # Postgres, and the site's browser tests with their accessibility checks.
+      - name: Run the tests
+        run: pnpm test
+
+      # The site as plain files under a path prefix, as the GitHub Pages
+      # preview serves it (pages.yml). This rebuilds the site, so it runs after
+      # the tests that use the normal build.
+      - name: Test the static preview of the site
+        run: pnpm --filter @app/site test:preview
+
+      - name: Check the API contract against the baseline on main
+        run: pnpm --filter @app/api contract:check --baseline-ref origin/main
+
+      - name: Keep the site's browser test report (accessibility results)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-browser-test-report
+          path: apps/site/playwright-report
+          if-no-files-found: ignore
+          retention-days: 30
+
+  member-web:
+    name: Member web browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.15
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: local-dev-only
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username app --dbname app_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Install Chromium
+        run: pnpm --filter @app/member exec playwright install --with-deps chromium
+
+      # The web export in a browser, with the API answered by the tests:
+      # every state of the shell, accessibility checks, keyboard use, large text.
+      - name: Run the browser tests
+        run: pnpm --filter @app/member test:e2e
+
+      # The web export in a browser against the real API and Postgres.
+      - name: Run the integration test
+        run: pnpm --filter @app/member test:integration
+
+      - name: Keep the browser test report (accessibility results)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: member-browser-test-report
+          path: apps/member/playwright-report
+          if-no-files-found: ignore
+          retention-days: 30
+
+  site-budget:
+    name: Site performance budget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Install Chromium
+        run: pnpm --filter @app/site exec playwright install --with-deps chromium
+
+      - name: Measure the landing page against the budget
+        run: pnpm --filter @app/site budget
+
+      # Each report records the speed of the machine it ran on
+      # ("benchmarkIndex"), which is what to look at if blocking time fails here
+      # and passes locally.
+      - name: Keep the Lighthouse reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-lighthouse-reports
+          path: apps/site/.lighthouseci
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Proves that the Android app compiles. It shares nothing with the other
+  # jobs, so a failure here does not hide their results.
+  android:
+    name: Android debug build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      # React Native 0.88 asks for JDK 17, which the runner image carries.
+      - name: Use JDK 17
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java" || { echo "This runner image has no JDK 17."; exit 1; }
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_17_X64/bin/java" -version
+
+      # Writes apps/member/android from the app configuration. No Expo account
+      # is involved. The app has no Android application identifier yet, so
+      # Expo makes one up for this build (com.anonymous.member); nothing is
+      # registered or committed.
+      - name: Generate the Android project
+        working-directory: apps/member
+        run: pnpm exec expo prebuild --platform android --no-install
+
+      - name: Build the debug package
+        working-directory: apps/member/android
+        run: ./gradlew app:assembleDebug --no-daemon --console=plain
+
+      - name: Report the size of the package
+        run: |
+          apk=apps/member/android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk" || { echo "The build left no package at $apk."; exit 1; }
+          bytes=$(stat --format=%s "$apk")
+          megabytes=$(awk -v bytes="$bytes" 'BEGIN { printf "%.1f", bytes / 1048576 }')
+          {
+            echo "### Android debug package"
+            echo ""
+            echo "| File | Size |"
+            echo "|---|---|"
+            echo "| app-debug.apk | ${megabytes} MB (${bytes} bytes) |"
+            echo ""
+            echo "A debug build is not optimised and holds the native code for all four"
+            echo "processor types, so this is not the size of a release download. It shows"
+            echo "that the app compiles, and how its native part grows over time."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "app-debug.apk: ${megabytes} MB (${bytes} bytes)"

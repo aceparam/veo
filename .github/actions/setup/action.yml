@@ -1,0 +1,31 @@
+name: Set up the workspace
+description: >-
+  Installs pnpm and Node at the versions the repository names, installs the
+  dependencies exactly as the lockfile records them, and creates the local
+  configuration files from the committed examples, as a new developer would.
+
+runs:
+  using: composite
+  steps:
+    # No version given: the action reads "packageManager" in package.json.
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - name: Install Node
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    # The examples hold placeholders only. The Postgres service in ci.yml is
+    # created with the role, password and database that apps/api/.env.example
+    # names.
+    - name: Create local configuration from the examples
+      shell: bash
+      run: |
+        cp apps/api/.env.example apps/api/.env
+        cp apps/member/.env.example apps/member/.env
