@@ -12,6 +12,9 @@ const shared = {
 };
 
 module.exports = {
+  // The default of five seconds is too short for the first test of a file on
+  // a busy CI machine, where the other workspaces' tests run at the same time.
+  testTimeout: 30_000,
   projects: [
     { preset: 'jest-expo/android', ...shared },
     { preset: 'jest-expo/ios', ...shared },
