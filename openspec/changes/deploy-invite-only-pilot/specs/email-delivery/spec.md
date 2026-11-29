@@ -107,6 +107,11 @@ processes the data SHALL be recorded for the privacy notice.
 - **WHEN** a member deletes their account
 - **THEN** the vendor's records of emails sent to their address expire within the stated period, and the delete-account screen and the privacy notice say so
 
+#### Scenario: An address the vendor will no longer send to
+
+- **WHEN** the vendor has put an address on its own do-not-send list, because an email to it bounced or was reported as unwanted
+- **THEN** the operator finds the entry in the weekly look and removes it, removes it in any case when that account is deleted, and the privacy notice says that such a list exists and is not subject to the stated period
+
 #### Scenario: Leaked credential
 
 - **WHEN** the sending credential is exposed
