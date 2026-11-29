@@ -4,9 +4,10 @@
 
 ### Requirement: Start-up
 Surface: both. On launch the app SHALL request its configuration from the API
-and then show the home screen to a signed-in person and the sign-in screen to
-anyone else. The home screen SHALL show the product name, the email address
-the person is signed in with, and a way to reach their account.
+and find out whether the person is signed in, then show the home screen to a
+signed-in person and the sign-in screen to anyone else. The home screen SHALL
+show the product name, the email address the person is signed in with, and a
+way to reach their account.
 
 #### Scenario: Successful start, signed in
 - **WHEN** a signed-in person opens the app and the API is reachable
@@ -14,12 +15,30 @@ the person is signed in with, and a way to reach their account.
 
 #### Scenario: Successful start, signed out
 - **WHEN** a person who is not signed in opens the app and the API is reachable
-- **THEN** the app shows the sign-in screen
+- **THEN** the app shows the sign-in screen, with no message about needing to sign in again
 
 #### Scenario: Start with a slow connection
-- **WHEN** the configuration request has not completed
+- **WHEN** the start-up requests have not completed
 - **THEN** the app shows a loading state that a screen reader announces
-- **AND** the request is abandoned after a fixed timeout instead of waiting indefinitely
+- **AND** the requests are abandoned after a fixed timeout instead of waiting indefinitely
+
+### Requirement: Service unreachable
+Surface: both. When the app cannot reach the API because there is no network,
+the request times out, or the service reports a failure, the app SHALL show a
+plain-language message saying so and a retry control. It SHALL NOT show a
+blank screen, a raw error code or a technical message.
+
+#### Scenario: No network at start-up
+- **WHEN** a person opens the app with no network connection
+- **THEN** the app shows a message that it cannot connect and a retry button
+
+#### Scenario: Retry succeeds
+- **WHEN** the person presses retry after the connection returns
+- **THEN** the app completes start-up and shows the home screen to a signed-in person and the sign-in screen to anyone else
+
+#### Scenario: Service failure
+- **WHEN** the API answers a start-up request with a server error
+- **THEN** the app shows the same cannot-connect message and retry button
 
 ## ADDED Requirements
 

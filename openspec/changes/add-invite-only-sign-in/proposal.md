@@ -21,9 +21,13 @@ invitation can create an account at all.
 - Add sign-in by a six-digit code sent to the person's email address. There
   are no passwords.
 - Add sessions that keep a person signed in across visits, and sign-out.
-- Record, at sign-up, that the person confirms they are 18 or older and
-  accepts the terms and the privacy notice, with the version of each document.
-- Add account deletion from inside the app.
+- Show a short notice at sign-up and record three separate agreements: a
+  declaration of being 18 or older, consent to the email address being used
+  to sign in, and acceptance of the terms, each with its version.
+- Add account deletion from inside the app. A closed-account record is kept
+  for 180 days and then removed.
+- Extend the shared contract, route table and API client, which only handle
+  read-only routes today, to routes that change things.
 - Change what the member app shows on start-up: a signed-out person sees the
   sign-in screen instead of the home screen.
 - Make "works at phone width" a tested requirement for every member web
@@ -37,8 +41,10 @@ but nothing is released to an app store and nothing has run on a device.
 Sensitive areas, so the right personas review:
 
 - **Authentication:** yes. This is the whole change.
-- **Personal data:** yes, for the first time. Email address, the consents a
-  person gave, session records, and short-lived data for limiting abuse.
+- **Personal data:** yes, for the first time. Email address, the agreements
+  a person gave, session records, a record of account events, a
+  closed-account record after deletion, and short-lived data for limiting
+  abuse. Each has a stated retention period in the specs.
 - **User-facing legal text:** partly. The sign-up screen links to the terms
   and the privacy notice and records acceptance of a named version. The
   documents themselves are a separate change.

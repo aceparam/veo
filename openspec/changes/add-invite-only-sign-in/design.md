@@ -16,10 +16,10 @@ Constraints:
   tests only; nothing has run on a device.
 - No email delivery service or hosting is chosen yet. This change must run and
   be tested with no external account.
-- The member web app and the API are different origins. In production they
-  will be two subdomains of one domain, which the web session design relies
-  on.
-- Contract changes must be additive, and the contract check enforces it.
+- The contract package, the API's route table and the API client only know
+  `GET` routes today. Routes are keyed by path alone, the client has only
+  `get`, and the contract test assumes every route answers a bare `GET`.
+- There is no scheduler or job queue.
 
 ## Goals / Non-Goals
 
@@ -36,11 +36,12 @@ Constraints:
 
 - Choosing the email delivery service, domain or host.
 - Resistance to a determined attacker with many network addresses. The limits
-  here stop casual abuse; stronger measures come before the product opens
-  beyond invited people.
-- Recovering an account whose email address is lost. For a pilot of people the
-  founder knows, the founder handles this by hand.
-- Listing or ending a person's other sessions individually.
+  here suit a pilot of weeks among invited people, and no longer.
+- Recovering an account whose email address is lost, or changing an account's
+  email address. During the pilot the answer to both is delete and re-invite.
+- Listing or ending a person's other sessions one by one.
+- Erasing accounts that have gone unused for a long time. No account can be
+  old enough for that to matter yet; it is added before any reaches 12 months.
 
 ## Decisions
 
@@ -48,220 +49,334 @@ Constraints:
 
 Sign-in is implemented in `apps/api` on our own tables.
 
-The CTO persona recommended buying sign-in from Supabase Auth, and the
-security persona listed hand-rolled code and session handling as a pitfall of
-a custom API. Both points were made for phone OTP with clients able to reach
-the vendor. Three things are different now:
+The CTO persona had recommended buying sign-in from Supabase Auth. That advice
+was for phone OTP. For this change, the architect compared the two: a bought
+service behind our API would replace roughly one table and two functions, and
+would still leave invitations, the agreements, the non-revealing flow, the
+limits, both ways of carrying a session, suspension, deletion, the commands
+and every screen and test to build. It would also add a container to
+development and CI and still need an email provider. An in-process sign-in
+library was rejected because it brings its own routes and error shapes, which
+conflict with the contract table.
 
-- Clients never talk to a vendor directly, so a bought sign-in service would
-  sit behind our API anyway, and our API would still own sessions.
-- Email codes need no telecom integration, which was the hard part worth
-  buying.
-- Tests must run in CI against a real database with no external account, and
-  a hosted sign-in service cannot be exercised that way.
+The security persona accepts this for the pilot because the design has no
+passwords, no signed tokens and no third-party sign-in, only opaque sessions
+in Postgres. It sets conditions, which this design adopts: use a bought
+service or a maintained library when phone OTP, passwords, social sign-in or
+passkeys are added, or when payments or identity documents sit behind the
+session; and have a human security specialist review the code before the
+product opens beyond invited people.
 
-The cost is that the security-sensitive code is ours to get right. It is kept
-small, written to the rules in decisions 3 to 6, covered by tests for every
-scenario in the spec, and reviewed by the security persona before and after
-it is built. Passkeys and phone OTP can be added later as further ways to
-start a session without changing the session design.
+### 2. First, teach the contract about routes that change things
 
-Alternative kept open: move to a bought service when phone OTP arrives, if
-operating it ourselves has proved a burden. Members and sessions are our own
-tables either way.
+Before any new route, the shared machinery is extended, with no new behaviour:
 
-### 2. Data model
+- A route definition gains a method, an optional request schema, the success
+  status, and a rule saying whether a session is required. Routes are keyed
+  by method and path together.
+- The OpenAPI builder and the API's route table follow the same keys, so
+  `GET /v1/account` and `DELETE /v1/account` are distinct.
+- Every successful response has a JSON body, even if empty, so the client has
+  one way to read a response.
+- The API client gains a general `send` that carries a body, sends credentials
+  on web, takes a token provider on mobile, and calls back when a response is
+  `sign_in_required`.
+- The contract test is driven by a fixture per route instead of assuming a
+  bare `GET`.
+
+The new routes are then registered with placeholder handlers that answer "not
+implemented", so that the contract, the client and the wording are fixed
+before the API and the app are built in parallel.
+
+### 3. Data model
 
 All identifiers are random UUIDs, exposed to clients as opaque strings.
 
-- `member`: id, email (stored lower-cased and trimmed, unique), status
-  (`active` or `suspended`), created_at.
-- `invitation`: id, code_hash (unique), note (operator's free text, never a
-  person's details), created_at, expires_at, used_at, used_by_member_id.
-- `sign_in_code`: id, email, code_hash, purpose (`sign_in`, `sign_up`,
-  `delete_account`), invitation_id (for sign-up), expires_at, attempts,
-  consumed_at, created_at. One live code per email and purpose.
-- `session`: id, member_id, secret_hash (unique), client_platform,
-  created_at, last_used_at, expires_at, ended_at.
-- `consent`: id, member_id, kind (`age_18_or_over`, `terms`,
-  `privacy_notice`), document_version, accepted_at.
-- `rate_limit`: key (a keyed hash), window_start, count. Rows older than 24
-  hours are deleted.
+- `member`: id, email (lower-cased and trimmed, unique), status (`active` or
+  `suspended`), created_at.
+- `invitation`: id, code_hash (unique), label (1 to 24 characters of `a-z`,
+  `0-9`, `-`, or none), created_at, expires_at, revoked_at, used_at,
+  used_by_member_id.
+- `sign_in_code`: id, email, code_hmac, purpose (`sign_in`, `sign_up`,
+  `delete_account`), invitation_id and the three agreement versions (for
+  sign-up), expires_at, attempts, consumed_at, created_at. One live code per
+  email and purpose.
+- `session`: id, member_id, secret_hash (unique), channel (`cookie` or
+  `bearer`), client_platform, created_at, last_used_at, expires_at (90 days
+  from last use), absolute_expires_at (180 days from creation), ended_at.
+- `agreement`: id, member_id, kind (`age_18_or_over`, `email_use`, `terms`),
+  version, accepted_at.
+- `closed_account`: id, former_member_id, email, joined_at, deleted_at, the
+  three agreements with versions and times, purge_after.
+- `account_event`: id, member_id, kind, at.
+- `rate_limit`: key (a keyed hash), window_start, count.
 
-Deleting a member deletes its sessions, codes and consents in the same
-transaction and clears `used_by_member_id` on its invitation. Nothing that
-identifies the person remains.
+Deleting an account, in one transaction: write the `closed_account` row,
+delete the member and with it the sessions, codes and agreements, and clear
+`used_by_member_id` on its invitation, which stays used. `closed_account` is
+read by no route and by no module other than the one that purges it.
+
+Room for what comes next was checked by the architect: who invited whom,
+phone numbers and passkeys are nullable columns or new tables later. No
+separate identity table is added now.
 
 Each table belongs to one module under `apps/api/src/modules/`
-(`invitations`, `sign-in`, `sessions`, `accounts`, `rate-limits`); a module
-reaches another only through its exported functions.
+(`invitations`, `sign-in`, `sessions`, `accounts`, `rate-limits`,
+`account-events`); a module reaches another only through its exports.
 
-### 3. Secrets: generation and storage
+### 4. Retention without a scheduler
+
+There is no scheduler, so stale rows are removed opportunistically: each
+request for a code first deletes, in one statement per table, pending codes
+older than 24 hours, limit rows older than 24 hours, sessions ended or
+expired more than 30 days ago, invitations used or expired more than 30 days
+ago, account events older than 90 days and closed accounts past
+`purge_after`. An operator command, `data:purge`, does the same on demand.
+
+This means purging happens only while people are signing in. The deployment
+change must add a daily run of `data:purge`, and that is recorded below.
+
+### 5. Secrets: generation and storage
 
 - Invitation codes and session secrets are 32 random bytes from the system's
-  secure generator, shown as URL-safe text. They are stored only as SHA-256
+  secure generator, shown as URL-safe text, and stored only as SHA-256
   hashes, which is sound because the values are long and random.
-- Sign-in codes are six digits from the secure generator. Six digits is too
-  small to protect by hashing alone, so they are stored as an HMAC-SHA-256
-  keyed with a server secret from the environment (`SIGN_IN_CODE_KEY`), and
-  protected by expiry, the five-attempt limit and the request limits.
-- Comparisons of secrets use a constant-time comparison.
-- The server secret is required at start-up, has a minimum length, and its
-  example value in `.env.example` is an obvious placeholder.
+- Sign-in codes are six digits drawn without bias from the secure generator.
+  They are stored as an HMAC-SHA-256 over the purpose, the email address and
+  the code, keyed with a server secret (`SIGN_IN_CODE_KEY`), so a code cannot
+  be replayed for another address or purpose.
+- The key for limit hashes is derived separately from the same secret and the
+  current date, so it changes daily.
+- Secrets are compared in constant time.
+- The server secret is required, has a minimum length, and the placeholder
+  value from `.env.example` is refused unless the service listens only on the
+  local machine. Rotating it needs no versioning: codes in flight stop
+  working and people request new ones. This is documented.
 
-### 4. Sessions on web and on mobile
+### 6. Sessions on web and on mobile
 
-One session record, delivered two ways according to the client's platform:
+One session record, carried one of two ways, fixed when it is created:
 
-- **Web:** the session secret is set as a cookie that scripts cannot read
-  (`HttpOnly`), sent only over HTTPS (`Secure`, except on localhost), scoped
-  to the API host, with `SameSite=Strict`. The response body never contains
-  it.
-- **Mobile:** the secret is returned once in the response body and kept in
-  the device's protected storage through `expo-secure-store`. It is sent as
-  an `Authorization: Bearer` header.
+- **Cookie (web):** whenever a request carries an `Origin` header it is
+  treated as coming from a browser, whatever platform it claims. The secret
+  is set as a cookie named with the `__Host-` prefix, with no `Domain`,
+  `HttpOnly`, `Secure` (except on localhost), `SameSite=Strict` and
+  `Path=/`. It never appears in the response body.
+- **Bearer (mobile):** with no `Origin` header, the secret is returned once
+  in the response body, kept in the device's protected storage through
+  `expo-secure-store`, and sent as `Authorization: Bearer`.
 
-Forged cross-site requests are prevented three ways together: the strict
-same-site cookie, the allow-list of origins, and the fact that every route
-already requires the custom client identification headers, which a browser
-will not send cross-origin without a preflight the API refuses.
+A session is accepted only through its own channel.
 
-The cross-origin settings change: credentials are allowed for the configured
-origins only, and `POST`, `DELETE` and the `Content-Type` header are allowed.
+Forged requests from other sites are stopped by these, in order of
+importance:
 
-A session lasts 90 days from last use. `last_used_at` is updated at most once
-an hour to avoid a write on every request. Signing out, deletion and
-suspension set `ended_at`; an ended or expired session is refused with
-`sign_in_required`.
+1. Every route requires the client identification headers, which a browser
+   will not send to another origin without a preflight request that the API
+   answers only for configured origins. This holds as long as no
+   state-changing route is exempt from identification, and a test asserts
+   that.
+2. The API rejects any request carrying the session cookie whose `Origin` is
+   not the member web app. This is a separate setting (`MEMBER_APP_ORIGIN`)
+   from the general allow-list, which also contains the public site: only the
+   member web app may send credentials.
+3. The `__Host-` cookie cannot be planted or overwritten by a sibling
+   subdomain.
 
-The web design needs the member web app and the API to share a registrable
-domain in production. That is recorded as a requirement on the deployment
-change.
+`SameSite=Strict` is kept but not relied on: it treats sibling subdomains as
+the same site, so it would not stop the public site or a forgotten subdomain.
+`Authorization` is never in the list of headers browsers may send
+cross-origin. Sign-in and account responses carry `Cache-Control: no-store`.
 
-### 5. One flow for sign-in, sign-up and deletion
+For production, the preferred arrangement is one origin: the host serves the
+member web app and passes `/v1` through to the API. That removes preflight
+requests on phones and avoids a reported Safari behaviour that shortens the
+life of cookies set by an API on a different host. Two subdomains of one
+domain also work with this design. The choice is the deployment change's.
+
+`last_used_at` is updated at most once an hour.
+
+### 7. One flow for sign-in, sign-up and deletion
 
 New routes, all additive:
 
-| Route | Purpose |
-|---|---|
-| `POST /v1/invitations/check` | Says whether an invitation code is currently valid. |
-| `POST /v1/sign-in/codes` | Requests a code for an email address, optionally with an invitation code and consents. Always answers 202. |
-| `POST /v1/sign-in/sessions` | Exchanges email and code for a session. Creates the account when the code was issued for sign-up. |
-| `DELETE /v1/sign-in/sessions/current` | Signs out. |
-| `GET /v1/account` | The signed-in member's email and join date. |
-| `POST /v1/account/deletion-codes` | Sends a fresh code for confirming deletion. |
-| `DELETE /v1/account` | Deletes the account, given that code. |
+| Route | Session | Purpose |
+|---|---|---|
+| `POST /v1/invitations/check` | no | Whether an invitation code is valid now. |
+| `POST /v1/sign-in/codes` | no | Requests a code for an email address, optionally with an invitation code and the three agreement versions. Always 202. |
+| `POST /v1/sign-in/sessions` | no | Exchanges email and code for a session; creates the account when the code was issued for sign-up. |
+| `DELETE /v1/sign-in/sessions/current` | yes | Signs out. |
+| `GET /v1/account` | yes | Email, join date and agreements. |
+| `POST /v1/account/deletion-codes` | yes | Sends a fresh code for deletion. Always 202. |
+| `DELETE /v1/account` | yes | Deletes the account, given that code. |
 
-What happens when a code is requested depends on facts the caller cannot see:
+`GET /v1/config` gains an optional `documents` field with the current version
+and address of the terms, the privacy notice and the age declaration wording.
+The app shows those and sends back the versions it showed; the API refuses a
+sign-up request whose versions are not current.
 
-- The address has an active account: send a sign-in code.
-- No account, with a valid invitation and all three consents: send a sign-up
-  code tied to that invitation. The account is created, the invitation used
-  and the consents stored in one transaction when the code is verified, so an
-  unverified address never becomes an account or uses up an invitation.
-- Anything else (no account and no invitation, suspended, invitation
-  invalid): send nothing.
+When a code is requested, the API validates only the shape of the request,
+then does the same work in every case: look up the member, look up the
+invitation if one was sent, generate a code and compute its HMAC. It then
+answers 202 and hands a decision to a background step, which does one of:
 
-In all three cases the response is the same 202 and takes about the same
-time. The email is sent after the response has been prepared, through a
-background step, so timing does not reveal which case applied.
+- active member: store the code and send the sign-in email;
+- no member, valid invitation, current agreement versions: store the code
+  with the invitation and versions, and send the sign-up email;
+- anything else: store nothing and send nothing.
 
-New error codes, added to the closed list: `sign_in_required` (401),
-`too_many_requests` (429), `code_not_accepted` (400, for wrong, expired or
-used codes alike), `invitation_not_valid` (400).
+`invalid_request` is decided from the request's shape alone, before any
+lookup. `invitation_not_valid` is returned only by the invitation check and
+by verification, never when a code is requested.
 
-### 6. Limits
+Verification re-checks everything: the code's purpose matches the route, the
+member is active, the invitation is still valid. For sign-up, creating the
+member, claiming the invitation with a conditional update, and storing the
+agreements happen in one transaction, so an unverified address never becomes
+an account and two people cannot share an invitation. The wrong-attempt count
+is a single conditional update committed on its own, outside that
+transaction, so parallel guesses cannot exceed five.
 
-Counted in Postgres, since there is no cache service:
+New error codes: `sign_in_required` (401), `too_many_requests` (429),
+`code_not_accepted` (400), `invitation_not_valid` (400).
 
-- Five codes per email address per hour.
-- Twenty code requests per network origin per hour.
-- Five wrong attempts per code, then the code is dead.
-- Twenty verification attempts per network origin per hour.
+At start-up the app requests `/v1/account` alongside `/v1/config`. A 401
+there simply means signed out and shows no message; the "sign in again"
+message is for a 401 during use.
 
-The network origin is the client address as reported by the hosting platform.
-It is never stored: the limit key is an HMAC of the address with a key that
-changes daily, and rows are removed within 24 hours. Which header carries the
-client address depends on the host, so it is configuration
-(`TRUSTED_PROXY_HEADER`), unset in development.
+The invitation link is `MEMBER_APP_URL/invitation#<code>`. The code is in the
+fragment, which browsers do not send to servers or put in referrer headers,
+and the web export is static, so a path per code could not be served anyway.
 
-These limits are deliberately modest. They do not stop a determined attacker
-spread over many addresses; that is accepted for an invite-only pilot and
-listed under Risks.
+### 8. The background step
 
-### 7. Email delivery behind an interface
+There is no queue, and none is added: a code lives ten minutes and "send
+again" is the retry. A small tracked helper runs the step after the response,
+catches any failure, makes the code unusable and logs the failure without the
+address. It can be drained, which the tests use to wait for it and which
+shutdown uses on `SIGTERM`. This requires the API to run as a long-lived
+process, recorded for the deployment change.
 
-The `sign-in` module sends through a small `EmailSender` interface with two
-implementations in this change:
+### 9. Limits
 
-- A development sender that writes the message to the server log's standard
-  output and to an in-memory inbox exposed only when `NODE_ENV` is not
-  `production`, at a route the integration tests read.
-- A test double used by the API tests.
+Counted in Postgres:
 
-The production sender is added by the deployment change, when a delivery
-service is chosen. Start-up refuses to run in production with the development
-sender. Email wording comes from `packages/i18n`.
+- Five codes per email address per hour, counted separately for sign-in and
+  for deletion.
+- Twenty requests per network origin per hour on each of: requesting a code,
+  verifying, checking an invitation, requesting a deletion code.
+- Five wrong attempts per code.
 
-### 8. Operator commands
+The network origin is the client address as reported by the host, read from
+the header named in `TRUSTED_PROXY_HEADER`. That setting is required unless
+the service listens only on the local machine: without it every caller would
+share one bucket, and trusting a header the client can set would let anyone
+bypass the limit. When the address cannot be determined, requests are counted
+in one shared bucket.
 
-No console exists, so two commands in `apps/api`:
+The clock, the limit sizes and the origin resolver are injectable so tests do
+not depend on time or on a socket address.
 
-- `invite:create --count N --note "..."` prints links and codes.
-- `account:suspend <email>` and `account:restore <email>`.
+### 10. Email delivery behind an interface
 
-They connect to the database directly with the service's own configuration.
-The link's host comes from configuration (`MEMBER_APP_URL`).
+The `sign-in` module sends through an `EmailSender` interface. The setting
+`EMAIL_SENDER` chooses the implementation, is required, and has no default.
 
-### 9. Screens, and phone width
+- `development` prints the message to standard output for a developer or an
+  integration test to read. It is refused unless the service listens only on
+  the local machine. There is no HTTP route for reading messages.
+- A test double is injected by the API tests.
+
+The production sender is added by the deployment change. Email wording comes
+from `packages/i18n`; subjects are neutral and never contain the code; the
+deletion email has its own wording.
+
+### 11. Operator commands
+
+In `apps/api`, using the service's own configuration:
+
+- `invite:create --count N [--label x]` and `invite:revoke <code>`.
+- `account:suspend <email>`, `account:restore <email>`,
+  `account:end-sessions <email>`.
+- `data:purge`.
+
+Each records an account event where it acts on an account.
+
+### 12. Screens, and phone width
 
 New screens in `apps/member`, built from the existing shared components:
-invitation (reached from the link on web, or by pasting a code), sign-in
-(email), sign-up (email plus the three consents), code entry, home (signed
+invitation (from the link on web, or by pasting a code), sign-in, sign-up
+(email, the short notice, three unticked boxes), code entry, home (signed
 in), account, and delete account.
 
-- The code field asks for a numeric keypad, accepts a pasted code, and allows
-  the platform to offer the code from the email where it can.
+- The email field carries the advice to use a personal address. The sign-in
+  screen shows the contact address and expected reply time, from
+  configuration.
+- The code field asks for a numeric keypad, accepts a pasted code and lets
+  the platform offer the code from the email. The screen runs its own
+  ten-minute timer to say when a code has expired.
 - Errors appear beside the field and are announced; nothing typed is lost.
 - The member web browser tests gain a phone-sized project (360 by 740 CSS
-  pixels, touch enabled) and run every screen in it, in addition to the
-  existing desktop-sized run. The check for sideways scrolling and for the
-  focused field staying visible is automated.
+  pixels, touch enabled) and run every screen in it as well as at desktop
+  size.
 
-Where logic lives: every rule above is enforced by the API. The app validates
-the shape of an email address and the presence of the consents only to give
-faster feedback; the API checks again.
+Every rule is enforced by the API. The app checks the shape of an email
+address and the three boxes only to respond faster.
 
-### 10. Compatibility with installed apps
+### 13. Test isolation
 
-No app has been released, so there is no old version to protect yet. The
-contract changes are additive and pass the existing compatibility check. The
-start-up behaviour of the shell changes, which is why its spec is modified.
+API tests currently share one database. With tables that would let tests
+interfere, so each test file gets its own schema, and the integration test
+uses a random email address per run. The integration stack serves the page
+and the API on the same host name (`localhost`), because the cookie is not
+sent between `localhost` and `127.0.0.1`.
+
+## Requirements on the deployment change
+
+Recorded here so they are not lost; each is a condition of opening the pilot.
+
+- Run the API as a long-lived process, and run `data:purge` daily.
+- Set `TRUSTED_PROXY_HEADER` to the header the host sets and clients cannot.
+- Prefer one origin for the member web app and the API.
+- The email delivery service: a contract under which it does not use the data
+  for itself; open tracking, click tracking and link rewriting off; what it
+  stores and for how long; erasure of a recipient on request; where it
+  processes data; breach notice to us; a send-only key; SPF, DKIM and DMARC
+  on the sending domain.
+- The host: what its request logs contain, how long they are kept, the
+  region, and when backups expire.
+- A real contact address, and a privacy notice and terms that match these
+  specs.
 
 ## Risks / Trade-offs
 
-- [Security-sensitive code written by us] → Small surface, the rules in
-  decisions 3 to 6, a test for every scenario, and a security review of the
-  design now and of the finished code.
-- [Email addresses can be mistyped, locking a person out of an account they
-  just created] → A code must be received at the address before the account
-  exists, so a mistyped address never becomes an account.
-- [Limits keyed on network address are weak, and can block several people
-  behind one mobile carrier address] → Limits are generous enough for a small
-  pilot; revisit before opening beyond invited people.
-- [A person who loses access to their email cannot sign in] → Handled by the
-  founder by hand during the pilot.
-- [Deleting everything on account deletion may conflict with a duty to retain
-  registration records] → The compliance persona flagged a possible 180-day
-  retention duty under India's intermediary rules, unverified. Deletion here
-  removes everything. This needs a lawyer's answer before the product opens
-  beyond the pilot.
-- [The consent records point at documents that do not exist yet] → Document
-  versions are configuration. The terms and privacy notice are a separate
+- [Security-sensitive code written by us] → Small surface, the rules above, a
+  test for every scenario, a security review of the finished code, and a
+  human specialist's review before opening beyond invited people.
+- [Guessing a six-digit code] → One address allows 25 guesses an hour
+  whatever the network, which the security persona estimates at about a 20
+  percent chance over a year against one targeted member. Acceptable for a
+  pilot of weeks. Before opening further: longer codes and delays that grow
+  with repeated failures.
+- [Locking someone out] → Anyone who knows a member's address can use up its
+  five codes an hour, blocking that member from signing in and killing codes
+  in flight. Existing sessions survive, and deletion has its own count.
+  Tolerable for the pilot.
+- [Limits keyed on network address can block several people behind one
+  mobile carrier address] → Twenty an hour is generous for a handful of
+  people; revisit before opening further.
+- [Purging depends on sign-in traffic until a daily run exists] → `data:purge`
+  can be run by hand; the daily run is a deployment requirement.
+- [The agreement records point at documents that do not exist yet] →
+  Versions are configuration. The terms and privacy notice are a separate
   change that must land before the pilot opens.
-- [Web sessions need a shared domain in production] → Recorded for the
-  deployment change. On GitHub Pages the member app could not sign in, which
-  is one reason it is not published there.
+- [Membership is itself sensitive] → Neutral email subjects, advice to use a
+  personal address, no public member lists.
+- [The pilot is on the web, where the member app is 2.4 times over its script
+  budget, and start-up gains a request] → Accepted by the user for now; the
+  two start-up requests run in parallel.
+- [A suspended person cannot see or delete their account in the app] → They
+  are pointed to the contact address; the operator handles it by hand.
 
 ## Migration Plan
 
@@ -271,10 +386,63 @@ deployed.
 
 ## Open Questions
 
-- Which email delivery service, and whether it processes data in India.
-  Decided in the deployment change.
-- Whether registration records must be retained after deletion. For a lawyer.
+For a qualified lawyer, none of which blocks building:
+
+- Is the founder an intermediary once members can post, and does the rule on
+  keeping registration details for 180 days after an account closes cover the
+  email address and the agreement records in an invite-only pilot?
+- From May 2027, does the data protection rule on retaining logs override
+  erasure on deletion, for which data, and must such logs be created or only
+  kept if they exist?
+- How long may evidence of agreement outlive the account?
+- Is a self-declared "18 or older" enough beyond people the founder knows?
+- What is the founder's personal liability while there is no company?
 
 ## Review
 
-To be filled in from the persona reviews of this plan.
+Three personas reviewed the written plan on 2026-11-29. None found a reason to
+stop. Every point below is reflected in the specs, this design or the tasks
+unless marked otherwise.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| security-engineer | Building sign-in ourselves is acceptable for this pilot only, with conditions. | Adopted as decision 1. |
+| security-engineer | High: the development inbox and sender were guarded only by `NODE_ENV`, so an unset variable on a server would expose every code. | Fixed: `EMAIL_SENDER` is required with no default, the development sender needs a local-only address, and the inbox route is removed. |
+| security-engineer | The specs contradicted the goal of identical responses (delivery failure, expired and exhausted codes). | Fixed: one `code_not_accepted`, the app times expiry itself, failures are not shown, identical work before the response. |
+| security-engineer | Wrong-attempt counting must be atomic. | Adopted, with a parallel-guess test. |
+| security-engineer | The CSRF conclusion was right but the reasoning leaned on `SameSite`, which does nothing between sibling subdomains; the public site would have been a credentialed origin. | Fixed as decision 6: member-app-only credentials, origin check on cookie requests, `__Host-` cookie, channel binding, `no-store`. |
+| security-engineer | Guessing odds and lockout; limits per purpose; proxy header required; limits on more routes. | Adopted in decision 9; residual risk recorded. |
+| security-engineer | HMAC should cover purpose and address; unbiased digits; separate key for limits; refuse the placeholder key. | Adopted in decision 5. |
+| security-engineer | An absolute session cap and a command to end sessions; re-checks at verification; `invite:revoke`; code in the URL fragment; advise a personal address. | Adopted. |
+| privacy-specialist | A notice is given, not accepted; "accept the privacy notice" is not specific consent. | Fixed: a short notice on the screen, a specific consent to email use, terms accepted separately, age as a declaration. |
+| privacy-specialist | Deletion should not promise to remove everything, and deleting the agreement records defeats their purpose. Recommends a closed-account record kept 180 days. | Written into the plan as recommended. **The retention period is the founder's decision; see below.** |
+| privacy-specialist | Undeclared data and missing retention periods (limit hashes of non-members' addresses, pending codes, sessions, invitations, suspension status, logs). | Declared in the specs with periods; purging in decision 4. |
+| privacy-specialist | The invitation note would hold details about people not yet told. | Replaced by a constrained label. |
+| privacy-specialist | Membership is sensitive: personal address, neutral subject. | Adopted. |
+| privacy-specialist | Keep logs free of network addresses; add account events for 90 days. | Adopted. |
+| privacy-specialist | Before opening: a contact address reachable when signed out, and the agreements visible in the account. | Adopted. Changing an email address, export and nomination follow later. |
+| privacy-specialist | Erase accounts unused for 12 months. | Deferred: no account can be that old yet. Listed under Non-Goals with the condition. |
+| privacy-specialist | Checks on the email delivery service and the host. | Recorded as requirements on the deployment change. |
+| architect | The contract, route table and client only handle `GET`; the largest piece of work was hidden in one task. | Fixed: decision 2 and a task group of its own. |
+| architect | The integration stack put page and API on different host names, so the cookie would never be sent. | Fixed in decision 13 and the tasks. |
+| architect | No queue needed, but the background step must catch failures and be drainable; nothing deleted expired rows. | Adopted as decisions 4 and 8. |
+| architect | Agreements had nowhere to live between request and verification; where versions come from. | Adopted: stored on the code, served through `/v1/config`. |
+| architect | Which routes return `invitation_not_valid`; link shape; how start-up learns sign-in state. | Specified in decision 7. |
+| architect | Injectable clock and limits, test isolation. | Adopted as decision 13 and a task. |
+| architect | Prefer one origin in production. | Recorded as a deployment requirement. |
+| architect | Estimate: two to three days of agent work including reviews, not one. Start the deployment change now, since email, hosting and legal text are the real schedule risk. | Noted. Not part of this change. |
+
+Not reviewed by a persona: this revised text. The legal-counsel and
+compliance-officer personas did not review this change; the retention
+questions are listed above for a lawyer.
+
+Unresolved, visible until settled:
+
+- **How long to keep a closed-account record.** The plan says 180 days,
+  following the privacy persona's reasoning that keeping it can be shortened
+  later and deleting cannot be undone. The alternative is to delete
+  everything at once and accept the risk that a retention duty applies. The
+  founder decides.
+- **Archiving the foundation change.** This change modifies a spec that only
+  exists once `establish-product-foundation` is archived, and that change has
+  three checks open that need a person with an Android phone.

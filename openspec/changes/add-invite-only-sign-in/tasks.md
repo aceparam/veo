@@ -1,65 +1,75 @@
 # Tasks
 
-## 1. Contract, wording and client
+## 1. Shared machinery for routes that change things
 
-- [ ] 1.1 Add the new routes, request and response schemas and the four new error codes to `packages/contract`, regenerate the OpenAPI baseline, and verify the contract check reports the change as compatible
-- [ ] 1.2 Add the wording for every new screen, every error message and the sign-in email to `packages/i18n`, and verify by test that each new key has English wording and that the product name still appears in one entry only
-- [ ] 1.3 Add sign-in, session and account calls to `packages/api-client`, sending credentials on web and the bearer header on mobile; verify with unit tests against a stubbed server for each call, including `sign_in_required` and `too_many_requests`
-- [ ] 1.4 Update the READMEs of the three packages for the additions and verify their examples compile
+- [ ] 1.1 Extend the contract's route definition with a method, an optional request schema, the success status and a session rule, key routes by method and path in the contract, the OpenAPI builder and the API's route table, and make every success carry a JSON body; verify the existing routes and tests still pass and the OpenAPI baseline is unchanged
+- [ ] 1.2 Give the API client a general `send` that carries a body, sends credentials on web, takes a token provider on mobile and calls back on `sign_in_required`; verify with unit tests against a stubbed server for each behaviour
+- [ ] 1.3 Replace the contract test's bare-GET assumption with a fixture per route; verify it still proves that served routes equal the contract and the OpenAPI document
+- [ ] 1.4 Give each API test file its own database schema and make the clock, the limit sizes and the network-origin resolver injectable; verify the full API suite passes when files run in parallel
 
-## 2. API: storage and secrets
+## 2. Contract, wording and client for sign-in
 
-- [ ] 2.1 Add the migration creating the member, invitation, sign-in code, session, consent and rate-limit tables; verify it applies to an empty database, is safe to run twice, and that deleting a member removes its sessions, codes and consents
-- [ ] 2.2 Add secret generation, hashing and constant-time comparison, and the required `SIGN_IN_CODE_KEY` setting; verify by test that stored values never equal the secrets, that a short key stops start-up with a message naming it, and that `.env.example` holds only a placeholder
-- [ ] 2.3 Add the rate-limit module counting in Postgres with daily-keyed hashes and removal after 24 hours; verify by test the limits, the reset after the window, and that no network address is stored
+- [ ] 2.1 Add the seven new routes, their schemas, the four new error codes and the optional `documents` field of `/v1/config` to `packages/contract`, with placeholder handlers in the API that answer "not implemented"; regenerate the OpenAPI baseline and verify the contract check reports the change as compatible
+- [ ] 2.2 Add the wording for every new screen, the short notice, every error message, the advice to use a personal address, and the sign-in and deletion emails with neutral subjects to `packages/i18n`; verify by test that each new key has English wording, that no subject contains a code placeholder, and that the product name still appears in one entry only
+- [ ] 2.3 Add typed sign-in, session and account calls to `packages/api-client` on top of `send`; verify with unit tests for each call, including `sign_in_required`, `too_many_requests` and `code_not_accepted`
+- [ ] 2.4 Update the READMEs of the three packages for the additions and verify their examples compile
 
-## 3. API: invitations, sign-in and sessions
+## 3. API: storage, secrets, limits and retention
 
-- [ ] 3.1 Add the `invite:create` command and the invitation check route; verify by test that links and codes are printed, that used, expired and unknown codes are refused alike, and that no client route can create one
-- [ ] 3.2 Add the email sender interface with the development sender and the test double, and the sign-in email built from the catalogue; verify its content by test and that start-up refuses the development sender in production
-- [ ] 3.3 Add the request-a-code route covering member, invited newcomer with consents, and everyone else; verify by test that all cases return the same response, that nothing is sent to an address with no account and no invitation or to a suspended member, and that a delivery failure leaves no usable code
-- [ ] 3.4 Add the verify-a-code route that starts a session and, for sign-up, creates the account, uses the invitation and stores the consents in one transaction; verify by test each scenario: correct, wrong, fifth wrong, expired, reused, superseded by a newer code, missing consents, and two sign-ups racing for one invitation
-- [ ] 3.5 Add session checking for member routes, with the cookie on web and the bearer header on mobile, the 90-day limit and the hourly last-used update; verify by test `sign_in_required` for missing, ended and expired sessions and that the web response body never contains the secret
-- [ ] 3.6 Add sign-out; verify by test that the session is refused afterwards
-- [ ] 3.7 Change the cross-origin settings to allow credentials, the new methods and `Content-Type` for configured origins only; verify by test that a configured origin succeeds with credentials and an unknown origin does not
-- [ ] 3.8 Add `account:suspend` and `account:restore`; verify by test that suspension ends sessions at once and that a suspended address is sent no code
-- [ ] 3.9 Verify by test that codes, invitation codes, session secrets and email addresses appear in no log line and no error response across the flows above
-- [ ] 3.10 Update `apps/api/README.md` and `.env.example` for the new settings and commands, and verify each documented command runs as written
+- [ ] 3.1 Add the migration creating the member, invitation, sign-in code, session, agreement, closed-account, account-event and rate-limit tables; verify it applies to an empty database and is safe to run twice
+- [ ] 3.2 Add secret generation (unbiased digits), SHA-256 hashing, the HMAC over purpose, address and code, the daily-derived limit key and constant-time comparison, with the required `SIGN_IN_CODE_KEY`; verify by test that stored values never equal the secrets, that a code's HMAC differs by purpose and by address, that a short key or the placeholder on a non-local address stops start-up with a message naming it, and document key rotation in the README
+- [ ] 3.3 Add the rate-limit module counting in Postgres per purpose, with the required `TRUSTED_PROXY_HEADER` when not listening locally and a shared bucket when the origin is unknown; verify by test the limits, the reset after the window, separate counts for sign-in and deletion, and that no email address or network address is stored
+- [ ] 3.4 Add opportunistic purging and the `data:purge` command covering pending codes, limit rows, old sessions, old invitations, account events and closed accounts; verify by test with an injected clock that each is removed at its stated age and not before
+- [ ] 3.5 Add the account-event module; verify by test that each event stores only the account identifier, the kind and the time
 
-## 4. API: account
+## 4. API: invitations, sign-in and sessions
 
-- [ ] 4.1 Add the account route returning email and join date; verify by test with and without a session
-- [ ] 4.2 Add the deletion-code and delete-account routes; verify by test that a correct fresh code removes the member, sessions, codes and consents and frees the invitation link, that a wrong code deletes nothing, and that the address can join again with a new invitation
+- [ ] 4.1 Add `invite:create` with the constrained label, `invite:revoke`, and the invitation check route with its limit; verify by test that links carry the code in the fragment, that used, expired, revoked and unknown codes are refused alike, that a bad label is refused, and that no client route can create one
+- [ ] 4.2 Add the email sender interface, the required `EMAIL_SENDER` setting, the development sender and the test double, and the two emails built from the catalogue; verify by test the email content, that start-up refuses a missing setting, and that it refuses the development sender on any non-local address whatever `NODE_ENV` says
+- [ ] 4.3 Add the drainable background helper that catches failures, makes the code unusable and logs without the address, and drain it on `SIGTERM`; verify by test a delivery failure leaves no usable code and shutdown waits for a send in progress
+- [ ] 4.4 Add the request-a-code route: shape-only validation, identical work, 202, then the background decision; verify by test that member, invited newcomer, unknown address, suspended member and invalid invitation all receive the same response, that the response is returned before anything is stored or sent, that nothing is stored or sent for the last three, and that out-of-date agreement versions are refused as `invalid_request`
+- [ ] 4.5 Add the verify-a-code route with full re-checks, the atomic attempt count, and the single transaction that creates the account, claims the invitation and stores the agreements; verify by test: correct, wrong, expired, reused, superseded, wrong purpose, issued before suspension, twenty parallel wrong guesses allowing at most five, and two sign-ups racing for one invitation
+- [ ] 4.6 Add sessions: cookie delivery whenever an `Origin` header is present, bearer delivery otherwise, the `__Host-` cookie attributes, channel binding, the 90-day and 180-day limits, the hourly last-used update and `Cache-Control: no-store`; verify by test `sign_in_required` for missing, ended, expired and wrong-channel sessions, and that a request with an `Origin` header claiming a mobile platform never receives the secret in the body
+- [ ] 4.7 Add the origin rule for cookie requests with the separate `MEMBER_APP_ORIGIN` setting, allow the new methods and `Content-Type` cross-origin, and keep `Authorization` out of the allowed headers; verify by test that the member app origin succeeds with credentials, that the public site's origin and an unknown origin are refused, and that every state-changing route requires client identification
+- [ ] 4.8 Add sign-out; verify by test that the session is refused afterwards
+- [ ] 4.9 Add `account:suspend`, `account:restore` and `account:end-sessions`; verify by test that suspension ends sessions at once, that a suspended address is sent no code, and that each command records an account event
+- [ ] 4.10 Verify by test that codes, invitation codes, session secrets and email addresses appear in no log line and no error response across the flows above, apart from the development sender's output
+- [ ] 4.11 Update `apps/api/README.md` and `.env.example` for the new settings and commands, and verify each documented command runs as written
 
-## 5. Member app: screens
+## 5. API: account
 
-- [ ] 5.1 Change start-up to show sign-in to a signed-out person and the home screen with their email address to a signed-in one, and return to sign-in with a message when any call answers `sign_in_required`; verify with component tests on Android and iOS
-- [ ] 5.2 Build the invitation, sign-up (email and three unticked consents with links) and sign-in screens; verify with component tests that a missing consent is named, that an invalid address is refused beside the field, and that nothing typed is lost on an error
-- [ ] 5.3 Build the code entry screen with a numeric keypad, paste support, resend, and messages for wrong, expired and too-many-attempts; verify with component tests for each message
-- [ ] 5.4 Build the account screen with sign-out, and the delete-account screens that explain what is removed before a code is requested; verify with component tests including a wrong confirmation code
-- [ ] 5.5 Mobile: keep the session in protected device storage and send it as a bearer header; verify with component tests that it is read at start-up, removed on sign-out and never written to ordinary storage
-- [ ] 5.6 Verify by component test that every new control has a role and a spoken name, that errors are announced, that touch targets are at least 48 by 48, and that every screen shows its full text at the largest font scale
+- [ ] 5.1 Add the account route returning email, join date and agreements; verify by test with and without a session
+- [ ] 5.2 Add the deletion-code route with its own limit and the delete-account route; verify by test that a correct fresh code ends every session, removes the member, codes and agreements, writes one closed-account record with the purge date, and leaves the invitation used; that a wrong code or a sign-in code deletes nothing; that no route returns anything from a closed-account record; and that the address can join again with a new invitation and is unlinked
 
-## 6. Member app: web and phone width
+## 6. Member app: screens
 
-- [ ] 6.1 Web: add a phone-sized project (360 by 740, touch) to the member web browser tests and run every existing and new screen in it; verify there is no sideways scrolling and every control is usable
-- [ ] 6.2 Web: add browser tests for the full sign-up, sign-in, sign-out and delete-account journeys with the API stubbed, in both sizes, with axe; verify no violations and that keyboard-only use works
-- [ ] 6.3 Web: verify by browser test that the code field asks for a numeric keypad and stays visible with the continue control when focused at phone size
-- [ ] 6.4 Web: verify by browser test that page scripts cannot read the session secret
-- [ ] 6.5 Update `apps/member/README.md` for the new screens, settings and test commands, and verify the documented commands run as written
+- [ ] 6.1 Change start-up to request configuration and the account together, show sign-in silently to a signed-out person and the home screen with their email address to a signed-in one, and return to sign-in with a message when a later call answers `sign_in_required`; verify with component tests on Android and iOS, including retry after cannot-connect
+- [ ] 6.2 Build the invitation, sign-up (email, the short notice, three unticked boxes with links, advice to use a personal address) and sign-in (with the contact address and reply time) screens; verify with component tests that a missing box is named, that an invalid address is refused beside the field, that the notice is on the screen itself, and that nothing typed is lost on an error
+- [ ] 6.3 Build the code entry screen with a numeric keypad, paste support, send-again, its own ten-minute timer, and the single not-accepted message; verify with component tests for not-accepted, expiry by the timer and too-many-requests with the wait shown
+- [ ] 6.4 Build the account screen showing email, join date and agreements with sign-out, and the delete-account screens that say what is removed, what is kept, for how long and why before a code is requested; verify with component tests including a wrong confirmation code
+- [ ] 6.5 Mobile: keep the session in protected device storage and send it as a bearer header; verify with component tests that it is read at start-up, removed on sign-out and never written to ordinary storage
+- [ ] 6.6 Verify by component test that every new control has a role and a spoken name, that errors are announced, that touch targets are at least 48 by 48, and that every screen shows its full text at the largest font scale
 
-## 7. Integration checks
+## 7. Member app: web and phone width
 
-- [ ] 7.1 Extend the real-API integration test: create an invitation with the command, sign up through the member web app at phone size reading the code from the development inbox, reload and remain signed in, sign out, sign in again, and delete the account; verify it passes against a real Postgres
-- [ ] 7.2 Verify against the running API that an address with no account and no invitation, and a suspended member, both receive the same response as a member and no email
-- [ ] 7.3 Run the full check set (`pnpm lint`, `pnpm typecheck`, `pnpm test`, member browser and integration tests, contract check, licence check, secret scan, `openspec validate --all --strict`) and verify everything passes, then confirm a green CI run on the branch
-- [ ] 7.4 Have the security-engineer persona review the finished code, record what it raises in the Review section of `design.md`, and resolve or record every blocker
+- [ ] 7.1 Web: add a phone-sized project (360 by 740, touch) to the member web browser tests and run every existing and new screen in it; verify there is no sideways scrolling and every control is usable
+- [ ] 7.2 Web: add browser tests for the full sign-up, sign-in, sign-out and delete-account journeys with the API stubbed, in both sizes, with axe; verify no violations and that keyboard-only use works
+- [ ] 7.3 Web: verify by browser test that the code field asks for a numeric keypad and stays visible with the continue control when focused at phone size
+- [ ] 7.4 Update `apps/member/README.md` for the new screens, settings and test commands, and verify the documented commands run as written
 
-## 8. Checks that need a person
+## 8. Integration checks
 
-- [ ] 8.1 Web: on a real phone, go through sign-up, sign-in and delete account in the phone's browser and confirm every screen is readable and usable. Needs the deployment change, since a phone cannot reach a development machine
+- [ ] 8.1 Serve the integration stack's page and API on the same host name, pass the new settings to the API it starts, and migrate its database; verify the existing integration tests still pass
+- [ ] 8.2 Extend the real-API integration test: create an invitation with the command, sign up through the member web app at phone size reading the code from the API's output, reload and remain signed in, sign out, sign in again, and delete the account, using a random address per run; verify it passes against a real Postgres
+- [ ] 8.3 Verify in the same test, against the real API, that page scripts cannot read the session and that a request from another origin carrying the cookie is refused
+- [ ] 8.4 Run the full check set (`pnpm lint`, `pnpm typecheck`, `pnpm test`, member browser and integration tests, contract check, licence check, secret scan, `openspec validate --all --strict`) and verify everything passes, then confirm a green CI run on the branch
+- [ ] 8.5 Have the security-engineer persona review the finished code and the privacy-specialist persona check the stored data against the specs, record what they raise in the Review section of `design.md`, and resolve or record every blocker
+
+## 9. Checks that need a person
+
+- [ ] 9.1 Web: on a real phone, go through sign-up, sign-in and delete account in the phone's browser and confirm every screen is readable and usable, and that the person is still signed in after eight days in Safari. Needs the deployment change, since a phone cannot reach a development machine
 
 ## Workflow follow-up
 
-- Archive `establish-product-foundation` before this change, so that the `member-app-shell` spec this change modifies exists.
-- The terms and privacy notice, the email delivery service and deployment are separate changes that must land before the pilot opens.
+- Archive `establish-product-foundation` before this change, once the user has decided what to do with its three on-device checks, so that the `member-app-shell` spec this change modifies exists.
+- The terms and privacy notice, the email delivery service and deployment are separate changes that must land before the pilot opens. The design lists what the deployment change must satisfy.
