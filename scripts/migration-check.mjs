@@ -53,9 +53,10 @@ export class CheckError extends Error {
 /**
  * SQL with its comments and the contents of its quoted text removed, so that
  * a word inside a comment, a string or a quoted name is never taken for a
- * statement. Quoted names become `"x"` and strings `''`.
+ * statement. Strings become `''` and quoted names `"x"`. With `keepNames`
+ * the quoted names stay as they are, which is the form shown to a person.
  */
-export function withoutCommentsAndText(sql) {
+export function withoutCommentsAndText(sql, { keepNames = false } = {}) {
   let result = '';
   let index = 0;
   while (index < sql.length) {
@@ -76,7 +77,9 @@ export function withoutCommentsAndText(sql) {
         else if (sql[end] === one) break;
         else end += 1;
       }
-      result += one === "'" ? "''" : '"x"';
+      if (one === "'") result += "''";
+      // A semicolon inside a name would divide the statement in the wrong place.
+      else result += keepNames ? `"${sql.slice(index + 1, end).replaceAll(';', ' ')}"` : '"x"';
       index = end + 1;
     } else if (one === '$') {
       // Dollar-quoted text: $$ ... $$ or $tag$ ... $tag$.
@@ -126,13 +129,14 @@ const shown = (statement) => (statement.length > 100 ? `${statement.slice(0, 100
  */
 export function destructiveStatementsIn(sql) {
   const found = [];
-  const statements = withoutCommentsAndText(sql)
-    .split(';')
-    .map(squeeze)
-    .filter((statement) => statement !== '');
+  const statements = withoutCommentsAndText(sql).split(';').map(squeeze);
+  // The same statements with their names, for the report. Both forms have a
+  // semicolon in exactly the same places.
+  const withNames = withoutCommentsAndText(sql, { keepNames: true }).split(';').map(squeeze);
 
-  for (const statement of statements) {
-    const report = (what) => found.push(`${what}: ${shown(statement)}`);
+  for (const [index, statement] of statements.entries()) {
+    if (statement === '') continue;
+    const report = (what) => found.push(`${what}: ${shown(withNames[index] ?? statement)}`);
 
     if (/\bDROP\b/i.test(statement)) report('drops something');
     if (/\bRENAME\b/i.test(statement)) report('renames something');
@@ -141,7 +145,9 @@ export function destructiveStatementsIn(sql) {
     }
     if (/\bSET\s+NOT\s+NULL\b/i.test(statement)) report('makes an existing column required');
 
-    const alterTable = /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+(.*)$/i.exec(statement);
+    const alterTable = /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+(.*)$/i.exec(
+      statement,
+    );
     if (alterTable) {
       for (const action of splitAtTopLevelCommas(alterTable[1])) {
         // `ADD COLUMN name ...`, or `ADD name ...`, which means the same.
@@ -182,7 +188,15 @@ function migrationsAtRef(repository, ref) {
       `"${ref}" is not a git ref in this repository. Fetch it first if it is remote (CI needs the full history).`,
     );
   }
-  const files = git(repository, ['ls-tree', '-r', '-z', '--name-only', ref, '--', MIGRATIONS_DIRECTORY])
+  const files = git(repository, [
+    'ls-tree',
+    '-r',
+    '-z',
+    '--name-only',
+    ref,
+    '--',
+    MIGRATIONS_DIRECTORY,
+  ])
     .split('\0')
     .filter(Boolean);
   return new Map(files.map((file) => [file, git(repository, ['show', `${ref}:${file}`])]));

@@ -20,16 +20,21 @@ import {
   nodeVersionOf,
   problemsIn,
 } from './lib/image-pinning.mjs';
+import { baseImages } from './licence-policy.mjs';
 
 const root = path.join(import.meta.dirname, '..');
 const nodeVersion = readFileSync(path.join(root, '.node-version'), 'utf8').trim();
 
 /** Every file git knows or would add, so a new image definition is found without listing it. */
-const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-  cwd: root,
-  encoding: 'utf8',
-  maxBuffer: 64 * 1024 * 1024,
-})
+const files = execFileSync(
+  'git',
+  ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+  {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  },
+)
   .split('\0')
   .filter(Boolean);
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
@@ -55,6 +60,27 @@ describe('the images this repository builds on', () => {
       problemsIn({ file, text: read(file), nodeVersion }),
     );
     assert.deepEqual(problems, []);
+  });
+
+  it('are each noted in the licence policy, for a lawyer to confirm', () => {
+    // The name of an image without its registry, tag and digest: "node", "caddy".
+    const names = new Set(
+      definitions.flatMap((file) =>
+        imagesInDefinition(read(file)).map(({ reference }) =>
+          reference.replace(/[:@].*$/, '').replace(/^(docker\.io\/)?(library\/)?/, ''),
+        ),
+      ),
+    );
+    assert.ok(names.size > 0);
+    for (const name of names) {
+      assert.ok(
+        baseImages.some(({ image }) => image.startsWith(`${name} `)),
+        `scripts/licence-policy.mjs has no note for the base image "${name}"`,
+      );
+    }
+    for (const note of baseImages) {
+      assert.match(note.confirmation, /lawyer/i);
+    }
   });
 
   it('builds the API on Node, in both of its stages', () => {
@@ -134,7 +160,10 @@ describe('the check itself', () => {
 
   it('fails for a Node image that is not the version in .node-version', () => {
     for (const [reference, said] of [
-      [`node:22.23.4-trixie-slim@${digest}`, /uses Node 22\.23\.4, but \.node-version says 22\.23\.5/],
+      [
+        `node:22.23.4-trixie-slim@${digest}`,
+        /uses Node 22\.23\.4, but \.node-version says 22\.23\.5/,
+      ],
       [`node:24.1.0@${digest}`, /uses Node 24\.1\.0/],
       [`node:22-slim@${digest}`, /without an exact version/],
       [`node@${digest}`, /without an exact version/],
@@ -186,7 +215,10 @@ describe('the check itself', () => {
   });
 
   it('lets a compose file take the digest, and only the digest, from a variable', () => {
-    for (const reference of ['ghcr.io/example/api@${API_DIGEST}', 'example/api@${API_DIGEST:?set it}']) {
+    for (const reference of [
+      'ghcr.io/example/api@${API_DIGEST}',
+      'example/api@${API_DIGEST:?set it}',
+    ]) {
       assert.deepEqual(check('compose.yaml', `services:\n  api:\n    image: ${reference}\n`), []);
     }
     // An image definition gets no such allowance.
@@ -194,13 +226,23 @@ describe('the check itself', () => {
   });
 
   it('knows an image definition and a compose file by their names', () => {
-    for (const file of ['Dockerfile', 'deploy/api.Dockerfile', 'tools/Dockerfile.test', 'Containerfile']) {
+    for (const file of [
+      'Dockerfile',
+      'deploy/api.Dockerfile',
+      'tools/Dockerfile.test',
+      'Containerfile',
+    ]) {
       assert.equal(isImageDefinition(file), true, file);
     }
     for (const file of ['deploy/Caddyfile', 'docs/dockerfile-notes.md']) {
       assert.equal(isImageDefinition(file), false, file);
     }
-    for (const file of ['compose.yaml', 'deploy/compose.yml', 'docker-compose.yml', 'deploy/compose.ci.yaml']) {
+    for (const file of [
+      'compose.yaml',
+      'deploy/compose.yml',
+      'docker-compose.yml',
+      'deploy/compose.ci.yaml',
+    ]) {
       assert.equal(isComposeFile(file), true, file);
     }
     assert.equal(isComposeFile('.github/workflows/ci.yml'), false);

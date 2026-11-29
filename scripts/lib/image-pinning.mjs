@@ -15,8 +15,7 @@ export const isImageDefinition = (file) =>
   /(^|\/)(Dockerfile|Containerfile)(\.[^/]+)?$|\.(Dockerfile|Containerfile)$/i.test(file);
 
 /** Files that arrange containers, by name. */
-export const isComposeFile = (file) =>
-  /(^|\/)(docker-)?compose(\.[^/]+)?\.ya?ml$/i.test(file);
+export const isComposeFile = (file) => /(^|\/)(docker-)?compose(\.[^/]+)?\.ya?ml$/i.test(file);
 
 /** Joins lines that end in a backslash, and drops comments and empty lines. */
 function instructionsOf(dockerfile) {

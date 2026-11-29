@@ -85,8 +85,9 @@ RUN XDG_DATA_HOME=/tmp/validate XDG_CONFIG_HOME=/tmp/validate \
  && rm -rf /tmp/validate
 
 # The web server runs as a user of its own, not as root. It can still listen
-# on ports 80 and 443: the base image gives the caddy program that one
-# privilege and no other. The files it serves and its configuration belong to
+# on ports 80 and 443: inside a container Docker opens the low ports to every
+# user. (Tested with every capability dropped, no new privileges and a
+# read-only file system.) The files it serves and its configuration belong to
 # root, so it cannot change them.
 #
 # Certificates and their keys are kept in /data, which must be a volume that

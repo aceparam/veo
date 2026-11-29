@@ -52,7 +52,10 @@ const containers = new Set();
 const volumes = new Set();
 
 function docker(...args) {
-  return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return execFileSync('docker', args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
 }
 
 /** Runs a container to its end. Never throws: returns its exit status and everything it wrote. */
@@ -101,7 +104,8 @@ before(() => {
 
 after(() => {
   for (const name of [...containers]) remove(name);
-  for (const volume of volumes) spawnSync('docker', ['volume', 'rm', '--force', volume], { stdio: 'ignore' });
+  for (const volume of volumes)
+    spawnSync('docker', ['volume', 'rm', '--force', volume], { stdio: 'ignore' });
   spawnSync('docker', ['network', 'rm', network], { stdio: 'ignore' });
   rmSync(scratch, { recursive: true, force: true });
 });
@@ -129,13 +133,27 @@ const DATABASE_PASSWORD = 'local-dev-only';
 async function startDatabase(name) {
   start(
     name,
-    ...environmentOf({ POSTGRES_USER: 'app', POSTGRES_PASSWORD: DATABASE_PASSWORD, POSTGRES_DB: 'app_image' }),
+    ...environmentOf({
+      POSTGRES_USER: 'app',
+      POSTGRES_PASSWORD: DATABASE_PASSWORD,
+      POSTGRES_DB: 'app_image',
+    }),
     POSTGRES_IMAGE,
   );
   await until('Postgres to accept connections', () => {
     const ready = spawnSync(
       'docker',
-      ['exec', name, 'pg_isready', '--username', 'app', '--dbname', 'app_image', '--host', '127.0.0.1'],
+      [
+        'exec',
+        name,
+        'pg_isready',
+        '--username',
+        'app',
+        '--dbname',
+        'app_image',
+        '--host',
+        '127.0.0.1',
+      ],
       { stdio: 'ignore' },
     );
     return ready.status === 0;
@@ -160,7 +178,9 @@ describe('the API image', () => {
   const settings = environmentOf({
     ...deployedSettings,
     SIGN_IN_CODE_KEY: randomBytes(48).toString('base64url'),
-    RESEND_API_KEY: ['re', randomBytes(6).toString('hex'), randomBytes(12).toString('hex')].join('_'),
+    RESEND_API_KEY: ['re', randomBytes(6).toString('hex'), randomBytes(12).toString('hex')].join(
+      '_',
+    ),
   });
 
   const database = `${run}-postgres`;
@@ -171,19 +191,29 @@ describe('the API image', () => {
   });
 
   it('runs as an unprivileged user, in the API directory, with the service as its command', () => {
-    const config = JSON.parse(docker('image', 'inspect', '--format', '{{json .Config}}', API_IMAGE));
+    const config = JSON.parse(
+      docker('image', 'inspect', '--format', '{{json .Config}}', API_IMAGE),
+    );
     assert.equal(config.User, 'node');
     assert.equal(config.WorkingDir, '/workspace/apps/api');
     // The exec form, so that Node itself receives the signal to stop.
     assert.deepEqual(config.Cmd, ['node', 'src/main.ts']);
     assert.ok(config.Env.includes('HOST=0.0.0.0'), 'HOST is not set to every address');
-    const { output } = dockerRun(API_IMAGE, 'sh', '-c', 'id -u; touch src/main.ts 2>&1 || echo cannot-write');
+    const { output } = dockerRun(
+      API_IMAGE,
+      'sh',
+      '-c',
+      'id -u; touch src/main.ts 2>&1 || echo cannot-write',
+    );
     assert.match(output, /^1000\n/);
     assert.match(output, /cannot-write/);
   });
 
   it('runs the Node version the repository names', () => {
-    const wanted = readFileSync(path.join(import.meta.dirname, '..', '..', '.node-version'), 'utf8').trim();
+    const wanted = readFileSync(
+      path.join(import.meta.dirname, '..', '..', '.node-version'),
+      'utf8',
+    ).trim();
     assert.equal(dockerRun(API_IMAGE, 'node', '--version').output.trim(), `v${wanted}`);
   });
 
@@ -204,19 +234,27 @@ describe('the API image', () => {
 
     assert.deepEqual(matching(/(^|\/)\.env(\.|$)/), [], 'an environment file');
     // Ours: anything under the workspace that is not an installed package.
-    const ours = files.filter((file) => file.startsWith('workspace/') && !file.includes('node_modules/'));
+    const ours = files.filter(
+      (file) => file.startsWith('workspace/') && !file.includes('node_modules/'),
+    );
     assert.deepEqual(
-      ours.filter((file) => /\.(test|spec)\.|(^|\/)(test|tests|e2e|integration|__tests__|test-support)\//.test(file)),
+      ours.filter((file) =>
+        /\.(test|spec)\.|(^|\/)(test|tests|e2e|integration|__tests__|test-support)\//.test(file),
+      ),
       [],
       'a test file',
     );
     assert.deepEqual(
-      matching(/node_modules\/(\.pnpm\/)?(typescript|vitest|vite|drizzle-kit|pnpm|npm|yarn|corepack|@types\+|@types\/)[@/]/),
+      matching(
+        /node_modules\/(\.pnpm\/)?(typescript|vitest|vite|drizzle-kit|pnpm|npm|yarn|corepack|@types\+|@types\/)[@/]/,
+      ),
       [],
       'a development tool or a package manager among the installed packages',
     );
     assert.deepEqual(
-      matching(/(^|\/)(npm|npx|pnpm|pnpx|yarn|yarnpkg|corepack)$|^opt\/yarn|^usr\/local\/lib\/node_modules\//),
+      matching(
+        /(^|\/)(npm|npx|pnpm|pnpx|yarn|yarnpkg|corepack)$|^opt\/yarn|^usr\/local\/lib\/node_modules\//,
+      ),
       [],
       'a package manager',
     );
@@ -242,7 +280,12 @@ describe('the API image', () => {
 
   it('refuses to start with the development sender', () => {
     const { status, output } = dockerRun(
-      ...settings, '--env', 'EMAIL_SENDER=development', '--env', `DATABASE_URL=${databaseUrl}`, API_IMAGE,
+      ...settings,
+      '--env',
+      'EMAIL_SENDER=development',
+      '--env',
+      `DATABASE_URL=${databaseUrl}`,
+      API_IMAGE,
     );
     assert.equal(status, 1, output);
     assert.match(output, /The API cannot start/);
@@ -252,7 +295,12 @@ describe('the API image', () => {
 
   it('refuses to start with no sender at all', () => {
     const { status, output } = dockerRun(
-      ...settings, '--env', 'EMAIL_SENDER=', '--env', `DATABASE_URL=${databaseUrl}`, API_IMAGE,
+      ...settings,
+      '--env',
+      'EMAIL_SENDER=',
+      '--env',
+      `DATABASE_URL=${databaseUrl}`,
+      API_IMAGE,
     );
     assert.equal(status, 1, output);
     assert.match(output, /EMAIL_SENDER/);
@@ -260,7 +308,10 @@ describe('the API image', () => {
 
   it('refuses to start with the real sender and a database address that skips the certificate check', () => {
     const { status, output } = dockerRun(
-      ...settings, '--env', `DATABASE_URL=${databaseUrl}?sslmode=no-verify`, API_IMAGE,
+      ...settings,
+      '--env',
+      `DATABASE_URL=${databaseUrl}?sslmode=no-verify`,
+      API_IMAGE,
     );
     assert.equal(status, 1, output);
     assert.match(output, /DATABASE_URL must not switch off the check/);
@@ -269,23 +320,45 @@ describe('the API image', () => {
 
   it('applies the migrations as a one-off container that is given only the database address', () => {
     const migrate = () =>
-      dockerRun('--network', network, '--env', `DATABASE_URL=${databaseUrl}`, API_IMAGE, 'node', 'src/migrate.ts');
+      dockerRun(
+        '--network',
+        network,
+        '--env',
+        `DATABASE_URL=${databaseUrl}`,
+        API_IMAGE,
+        'node',
+        'src/migrate.ts',
+      );
     const first = migrate();
     assert.equal(first.status, 0, first.output);
     assert.match(first.output, /Migrations are up to date/);
     // Safe to run again.
     assert.equal(migrate().status, 0);
     const tables = docker(
-      'exec', database, 'psql', '--username', 'app', '--dbname', 'app_image', '--tuples-only', '--no-align',
-      '--command', "select count(*) from information_schema.tables where table_schema = 'public'",
+      'exec',
+      database,
+      'psql',
+      '--username',
+      'app',
+      '--dbname',
+      'app_image',
+      '--tuples-only',
+      '--no-align',
+      '--command',
+      "select count(*) from information_schema.tables where table_schema = 'public'",
     );
     assert.ok(Number(tables) >= 8, `only ${tables} tables exist`);
   });
 
   it('fails the migration, with a status that says so, when the database cannot be reached', () => {
     const { status, output } = dockerRun(
-      '--network', network, '--env', 'DATABASE_URL=postgres://app:local-dev-only@nothing-here.invalid:5432/app_image',
-      API_IMAGE, 'node', 'src/migrate.ts',
+      '--network',
+      network,
+      '--env',
+      'DATABASE_URL=postgres://app:local-dev-only@nothing-here.invalid:5432/app_image',
+      API_IMAGE,
+      'node',
+      'src/migrate.ts',
     );
     assert.equal(status, 1, output);
     assert.doesNotMatch(output, /local-dev-only/);
@@ -315,10 +388,19 @@ describe('the API image', () => {
     const asArgument = dockerRun(...database, ...operator('invite:revoke', code));
     assert.equal(asArgument.status, 1, 'a code given as an argument was accepted');
 
-    for (const command of ['account:suspend', 'account:restore', 'account:end-sessions', 'account:delete']) {
+    for (const command of [
+      'account:suspend',
+      'account:restore',
+      'account:end-sessions',
+      'account:delete',
+    ]) {
       // Nobody has this address, so the command finds nothing to act on: it
       // ran, reached the database, and says so without repeating the address.
-      const { status, output } = dockerRunWithInput('nobody@example.com', ...database, ...operator(command));
+      const { status, output } = dockerRunWithInput(
+        'nobody@example.com',
+        ...database,
+        ...operator(command),
+      );
       assert.equal(status, 1, `${command}: ${output}`);
       assert.match(output, /No account has that email address/, command);
       assert.doesNotMatch(output, /nobody@example\.com/, command);
@@ -336,13 +418,21 @@ describe('the API image', () => {
     // Asked from another container, as the web server will.
     const ask = (route) =>
       dockerRun(
-        '--network', network, API_IMAGE, 'node', '--input-type=module', '--eval',
+        '--network',
+        network,
+        API_IMAGE,
+        'node',
+        '--input-type=module',
+        '--eval',
         `const answer = await fetch('http://${name}:3001${route}'); console.log(answer.status, await answer.text());`,
       ).output.trim();
     assert.equal(ask('/v1/health'), '200 {"status":"ok"}');
     assert.match(ask('/v1/health/ready'), /^200 \{"status":"ready"/);
     // The first process is Node itself, not a shell that would swallow the signal.
-    assert.equal(docker('exec', name, 'sh', '-c', 'tr "\\0" " " < /proc/1/cmdline').trim(), 'node src/main.ts');
+    assert.equal(
+      docker('exec', name, 'sh', '-c', 'tr "\\0" " " < /proc/1/cmdline').trim(),
+      'node src/main.ts',
+    );
 
     const asked = Date.now();
     docker('kill', '--signal', 'SIGTERM', name);
@@ -369,9 +459,14 @@ describe('the web image', () => {
   }
   function startStub() {
     start(
-      stub, '--network-alias', 'api',
-      '--volume', `${path.join(import.meta.dirname, 'stub-api.mjs')}:/stub-api.mjs:ro`,
-      API_IMAGE, 'node', '/stub-api.mjs',
+      stub,
+      '--network-alias',
+      'api',
+      '--volume',
+      `${path.join(import.meta.dirname, 'stub-api.mjs')}:/stub-api.mjs:ro`,
+      API_IMAGE,
+      'node',
+      '/stub-api.mjs',
     );
   }
   const stubIsUp = () => logsOf(stub).includes('The stub API is listening.');
@@ -380,12 +475,26 @@ describe('the web image', () => {
   function curlArguments(url, extra) {
     const { hostname } = new URL(url);
     return [
-      '--silent', '--show-error', '--noproxy', '*', '--max-time', '30',
-      '--cacert', authority,
-      '--resolve', `${hostname}:443:${webAddress}`, '--resolve', `${hostname}:80:${webAddress}`,
-      '--dump-header', '-', '--output', path.join(scratch, 'body'),
-      '--write-out', '\n%{http_code} %{time_total} %{http_version}',
-      ...extra, url,
+      '--silent',
+      '--show-error',
+      '--noproxy',
+      '*',
+      '--max-time',
+      '30',
+      '--cacert',
+      authority,
+      '--resolve',
+      `${hostname}:443:${webAddress}`,
+      '--resolve',
+      `${hostname}:80:${webAddress}`,
+      '--dump-header',
+      '-',
+      '--output',
+      path.join(scratch, 'body'),
+      '--write-out',
+      '\n%{http_code} %{time_total} %{http_version}',
+      ...extra,
+      url,
     ];
   }
 
@@ -454,7 +563,11 @@ describe('the web image', () => {
     assert.match(answer.header('content-security-policy') ?? '', MEMBER_POLICY, where);
     assert.equal(answer.header('x-frame-options'), 'DENY', where);
     assert.equal(answer.header('referrer-policy'), 'no-referrer', where);
-    assert.equal(answer.header('permissions-policy'), 'camera=(), microphone=(), geolocation=(), payment=()', where);
+    assert.equal(
+      answer.header('permissions-policy'),
+      'camera=(), microphone=(), geolocation=(), payment=()',
+      where,
+    );
     assert.equal(answer.header('cross-origin-opener-policy'), 'same-origin', where);
     assert.equal(answer.header('cross-origin-resource-policy'), 'same-origin', where);
   };
@@ -470,37 +583,79 @@ describe('the web image', () => {
     startStub();
     startWeb();
     webAddress = addressOf(web);
-    await until('the web server to make its certificates', () =>
-      spawnSync('docker', ['exec', web, 'test', '-s', `/data/caddy/certificates/local/${MEMBER}/${MEMBER}.crt`]).status === 0,
+    await until(
+      'the web server to make its certificates',
+      () =>
+        spawnSync('docker', [
+          'exec',
+          web,
+          'test',
+          '-s',
+          `/data/caddy/certificates/local/${MEMBER}/${MEMBER}.crt`,
+        ]).status === 0,
     );
-    writeFileSync(authority, docker('exec', web, 'cat', '/data/caddy/pki/authorities/local/root.crt'));
+    writeFileSync(
+      authority,
+      docker('exec', web, 'cat', '/data/caddy/pki/authorities/local/root.crt'),
+    );
     await until('the stub API', stubIsUp);
   });
 
   describe('as an image', () => {
     it('runs as a user of its own, on files it cannot change', () => {
       assert.equal(docker('image', 'inspect', '--format', '{{.Config.User}}', WEB_IMAGE), 'caddy');
-      const said = docker('exec', web, 'sh', '-c', 'id -u; touch /srv/member/index.html /etc/caddy/Caddyfile 2>&1 || echo cannot-write');
+      const said = docker(
+        'exec',
+        web,
+        'sh',
+        '-c',
+        'id -u; touch /srv/member/index.html /etc/caddy/Caddyfile 2>&1 || echo cannot-write',
+      );
       assert.match(said, /^1000\n/);
       assert.match(said, /cannot-write/);
     });
 
     it('is built for one domain, which is the one its member app calls', () => {
-      const env = JSON.parse(docker('image', 'inspect', '--format', '{{json .Config.Env}}', WEB_IMAGE));
-      assert.ok(env.includes('DOMAIN=localhost'), 'this test needs an image built with DOMAIN=localhost');
-      const scripts = docker('exec', web, 'sh', '-c', `grep -rlF 'https://${MEMBER}' /srv/member/_expo | wc -l`);
-      assert.ok(Number(scripts) >= 1, 'no script of the member app holds the configured API address');
+      const env = JSON.parse(
+        docker('image', 'inspect', '--format', '{{json .Config.Env}}', WEB_IMAGE),
+      );
+      assert.ok(
+        env.includes('DOMAIN=localhost'),
+        'this test needs an image built with DOMAIN=localhost',
+      );
+      const scripts = docker(
+        'exec',
+        web,
+        'sh',
+        '-c',
+        `grep -rlF 'https://${MEMBER}' /srv/member/_expo | wc -l`,
+      );
+      assert.ok(
+        Number(scripts) >= 1,
+        'no script of the member app holds the configured API address',
+      );
     });
 
     it('holds no address of a development machine, no robots.txt and no hidden surprise', () => {
       const count = (command) => Number(docker('exec', web, 'sh', '-c', `${command} | wc -l`));
-      assert.equal(count("grep -rlE '(^|[^A-Za-z0-9.-])(localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2):[0-9]+' /srv"), 0);
+      assert.equal(
+        count(
+          "grep -rlE '(^|[^A-Za-z0-9.-])(localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2):[0-9]+' /srv",
+        ),
+        0,
+      );
       assert.equal(count('find /srv -name robots.txt'), 0);
       assert.equal(count('find /srv -name "*.env" -o -name ".env*" -o -name "*.map"'), 0);
     });
 
     it('carries no certificate or key of its own: they are made where it runs', () => {
-      const { output } = dockerRun('--entrypoint', 'sh', WEB_IMAGE, '-c', 'find /data /config /tmp -type f | wc -l');
+      const { output } = dockerRun(
+        '--entrypoint',
+        'sh',
+        WEB_IMAGE,
+        '-c',
+        'find /data /config /tmp -type f | wc -l',
+      );
       assert.equal(output.trim(), '0');
     });
 
@@ -512,7 +667,13 @@ describe('the web image', () => {
     });
 
     it('holds a configuration that is written the way `caddy fmt` writes it', () => {
-      const { status, output } = dockerRun(WEB_IMAGE, 'caddy', 'fmt', '--diff', '/etc/caddy/Caddyfile');
+      const { status, output } = dockerRun(
+        WEB_IMAGE,
+        'caddy',
+        'fmt',
+        '--diff',
+        '/etc/caddy/Caddyfile',
+      );
       assert.equal(status, 0, `Run "caddy fmt --overwrite" on deploy/Caddyfile.\n${output}`);
     });
 
@@ -533,14 +694,24 @@ describe('the web image', () => {
         memberAppHeaders(answer, address);
       }
       // Four different screens, not one page four times.
-      const pages = ['/', '/invitation', '/account', '/delete-account'].map((address) => get(`https://${MEMBER}${address}`).text);
+      const pages = ['/', '/invitation', '/account', '/delete-account'].map(
+        (address) => get(`https://${MEMBER}${address}`).text,
+      );
       assert.equal(new Set(pages).size, 4);
     });
 
     it('answers an address that is no screen with its own not-found page and status 404', () => {
       const notFound = get(`https://${MEMBER}/+not-found.html`);
       assert.equal(notFound.status, 200);
-      for (const address of ['/no-such-screen', '/invitation/', '/account/extra', '/_expo/', '/assets/', '/_expo/.routes.json', '/v1x']) {
+      for (const address of [
+        '/no-such-screen',
+        '/invitation/',
+        '/account/extra',
+        '/_expo/',
+        '/assets/',
+        '/_expo/.routes.json',
+        '/v1x',
+      ]) {
         const answer = get(`https://${MEMBER}${address}`);
         assert.equal(answer.status, 404, address);
         assert.equal(answer.text, notFound.text, address);
@@ -550,7 +721,9 @@ describe('the web image', () => {
     });
 
     it('sends a script named by its content as long-lived, and compressed', () => {
-      const address = /\/_expo\/static\/js\/web\/entry-[0-9a-f]+\.js/.exec(get(`https://${MEMBER}/`).text)?.[0];
+      const address = /\/_expo\/static\/js\/web\/entry-[0-9a-f]+\.js/.exec(
+        get(`https://${MEMBER}/`).text,
+      )?.[0];
       assert.ok(address, 'the first page names no entry script');
 
       const plain = get(`https://${MEMBER}${address}`);
@@ -561,17 +734,28 @@ describe('the web image', () => {
       memberAppHeaders(plain, 'a script');
 
       for (const encoding of ['gzip', 'zstd']) {
-        const compressed = get(`https://${MEMBER}${address}`, '--header', `Accept-Encoding: ${encoding}`);
+        const compressed = get(
+          `https://${MEMBER}${address}`,
+          '--header',
+          `Accept-Encoding: ${encoding}`,
+        );
         assert.equal(compressed.header('content-encoding'), encoding);
         assert.equal(compressed.header('cache-control'), LONG_LIVED);
         assert.ok(compressed.body.length < plain.body.length / 2, `${encoding} saved too little`);
       }
       // A browser offers both; pages are compressed as well.
-      assert.match(get(`https://${MEMBER}/`, '--header', 'Accept-Encoding: gzip, deflate, br, zstd').header('content-encoding') ?? '', /^(zstd|gzip)$/);
+      assert.match(
+        get(`https://${MEMBER}/`, '--header', 'Accept-Encoding: gzip, deflate, br, zstd').header(
+          'content-encoding',
+        ) ?? '',
+        /^(zstd|gzip)$/,
+      );
     });
 
     it('answers a missing script with 404, and does not tell the browser to keep that', () => {
-      const answer = get(`https://${MEMBER}/_expo/static/js/web/entry-00000000000000000000000000000000.js`);
+      const answer = get(
+        `https://${MEMBER}/_expo/static/js/web/entry-00000000000000000000000000000000.js`,
+      );
       assert.equal(answer.status, 404);
       assert.equal(answer.header('cache-control'), 'no-cache');
       memberAppHeaders(answer, 'a missing script');
@@ -584,7 +768,7 @@ describe('the web image', () => {
     });
   });
 
-  describe('the API, under /v1 on the member app\'s name', () => {
+  describe("the API, under /v1 on the member app's name", () => {
     it('gets every address under /v1, whether or not it is a route, and never answers with a page', () => {
       for (const address of ['/v1', '/v1/health', '/v1/some/deep/address?with=query']) {
         const answer = get(`https://${MEMBER}${address}`);
@@ -598,7 +782,7 @@ describe('the web image', () => {
       assert.equal(missing.json.stub, true);
     });
 
-    it('carries the headers for an API answer, on a success and on an error, without touching the API\'s own', () => {
+    it("carries the headers for an API answer, on a success and on an error, without touching the API's own", () => {
       for (const address of ['/v1/health', '/v1/missing']) {
         const answer = get(`https://${MEMBER}${address}`);
         apiHeaders(answer, address);
@@ -611,9 +795,15 @@ describe('the web image', () => {
     it('passes a body through, for DELETE as for POST, and the cookie', () => {
       for (const method of ['POST', 'DELETE']) {
         const answer = get(
-          `https://${MEMBER}/v1/account`, '--request', method,
-          '--header', 'Content-Type: application/json', '--header', 'Cookie: __Host-session=example',
-          '--data', '{"code":"123456"}',
+          `https://${MEMBER}/v1/account`,
+          '--request',
+          method,
+          '--header',
+          'Content-Type: application/json',
+          '--header',
+          'Cookie: __Host-session=example',
+          '--data',
+          '{"code":"123456"}',
         );
         const seen = received(answer);
         assert.equal(seen.method, method);
@@ -625,9 +815,16 @@ describe('the web image', () => {
     it("is told the caller's address in one header, from the connection, whatever the caller claims", () => {
       const answer = get(
         `https://${MEMBER}/v1/health`,
-        '--header', 'X-Caller-Address: 198.51.100.1', '--header', 'x-caller-address: 198.51.100.2',
-        '--header', 'X-Forwarded-For: 203.0.113.1, 203.0.113.2', '--header', 'X-Real-IP: 192.0.2.1',
-        '--header', 'Forwarded: for=192.0.2.2',
+        '--header',
+        'X-Caller-Address: 198.51.100.1',
+        '--header',
+        'x-caller-address: 198.51.100.2',
+        '--header',
+        'X-Forwarded-For: 203.0.113.1, 203.0.113.2',
+        '--header',
+        'X-Real-IP: 192.0.2.1',
+        '--header',
+        'Forwarded: for=192.0.2.2',
       );
       const { headers } = received(answer);
 
@@ -636,7 +833,13 @@ describe('the web image', () => {
       assert.equal(headers['x-caller-address']?.length, 1);
       const [address] = headers['x-caller-address'];
       assert.match(address, /^\d{1,3}(\.\d{1,3}){3}$/);
-      const gateway = docker('network', 'inspect', '--format', '{{(index .IPAM.Config 0).Gateway}}', network);
+      const gateway = docker(
+        'network',
+        'inspect',
+        '--format',
+        '{{(index .IPAM.Config 0).Gateway}}',
+        network,
+      );
       assert.equal(address, gateway);
 
       // Nothing the caller claimed reaches the API, under any name.
@@ -693,7 +896,11 @@ describe('the web image', () => {
 
     it('redirects plain HTTP to HTTPS on every name, sending nothing else', () => {
       for (const name of [MEMBER, SITE, WWW]) {
-        const answer = get(`http://${name}/invitation?x=1`, '--header', 'Cookie: __Host-session=example');
+        const answer = get(
+          `http://${name}/invitation?x=1`,
+          '--header',
+          'Cookie: __Host-session=example',
+        );
         assert.equal(answer.status, 308, name);
         assert.equal(answer.header('location'), `https://${name}/invitation?x=1`, name);
         assert.equal(answer.body.length, 0, name);
@@ -702,7 +909,13 @@ describe('the web image', () => {
     });
 
     it('tells search engines to stay away on every kind of answer, and never forbids them to look', () => {
-      for (const url of [`https://${MEMBER}/`, `https://${SITE}/`, `https://${SITE}/index.txt`, `https://${WWW}/`, `https://${MEMBER}/v1/health`]) {
+      for (const url of [
+        `https://${MEMBER}/`,
+        `https://${SITE}/`,
+        `https://${SITE}/index.txt`,
+        `https://${WWW}/`,
+        `https://${MEMBER}/v1/health`,
+      ]) {
         assert.equal(get(url).header('x-robots-tag'), 'noindex, nofollow', url);
       }
       for (const name of [MEMBER, SITE]) {
@@ -715,21 +928,37 @@ describe('the web image', () => {
 
   // These stop and start the stub, so they come after everything that needs it.
   describe('while the API is away', () => {
-    const caller = ['--header', 'Cookie: __Host-session=COOKIE-THAT-MUST-NOT-BE-LOGGED', '--header', 'User-Agent: AgentThatMustNotBeLogged/1.0'];
+    const caller = [
+      '--header',
+      'Cookie: __Host-session=COOKIE-THAT-MUST-NOT-BE-LOGGED',
+      '--header',
+      'User-Agent: AgentThatMustNotBeLogged/1.0',
+    ];
 
     it('holds a request, a POST included, and delivers it once when the API is back', async () => {
-      for (const [method, wait] of [['GET', 3], ['POST', 4]]) {
+      for (const [method, wait] of [
+        ['GET', 3],
+        ['POST', 4],
+      ]) {
         remove(stub);
         const held = getLater(
-          `https://${MEMBER}/v1/sign-in/codes?address=ADDRESS-THAT-MUST-NOT-BE-LOGGED`, ...caller,
-          '--request', method, ...(method === 'POST' ? ['--header', 'Content-Type: application/json', '--data', '{"held":true}'] : []),
+          `https://${MEMBER}/v1/sign-in/codes?address=ADDRESS-THAT-MUST-NOT-BE-LOGGED`,
+          ...caller,
+          '--request',
+          method,
+          ...(method === 'POST'
+            ? ['--header', 'Content-Type: application/json', '--data', '{"held":true}']
+            : []),
         );
         await sleep(wait * 1000);
         startStub();
         const answer = await held;
 
         assert.equal(answer.status, 200, method);
-        assert.ok(answer.seconds >= wait - 0.5, `${method} was answered after ${answer.seconds} s, before the API was back`);
+        assert.ok(
+          answer.seconds >= wait - 0.5,
+          `${method} was answered after ${answer.seconds} s, before the API was back`,
+        );
         assert.equal(received(answer).method, method);
         if (method === 'POST') assert.equal(received(answer).body, '{"held":true}');
         await until('the stub API', stubIsUp);
@@ -738,7 +967,10 @@ describe('the web image', () => {
 
     it('gives up after about eight seconds, with its own error and the headers that apply to it', () => {
       remove(stub);
-      const answer = get(`https://${MEMBER}/v1/account?address=ADDRESS-THAT-MUST-NOT-BE-LOGGED`, ...caller);
+      const answer = get(
+        `https://${MEMBER}/v1/account?address=ADDRESS-THAT-MUST-NOT-BE-LOGGED`,
+        ...caller,
+      );
 
       assert.equal(answer.status, 502);
       assert.ok(answer.seconds >= 7.5 && answer.seconds < 9.9, `gave up after ${answer.seconds} s`);
@@ -750,19 +982,80 @@ describe('the web image', () => {
 
     it('writes nothing about a caller down: no address, cookie, user agent or requested address', async () => {
       // More ways for a request or a connection to go wrong.
-      spawnSync('curl', ['--silent', '--noproxy', '*', '--max-time', '2', '--cacert', authority, '--resolve', `${MEMBER}:443:${webAddress}`, ...caller, `https://${MEMBER}/v1/abandoned?address=ADDRESS-THAT-MUST-NOT-BE-LOGGED`]);
-      spawnSync('curl', ['--silent', '--noproxy', '*', '--max-time', '5', '--resolve', `${MEMBER}:443:${webAddress}`, ...caller, `https://${MEMBER}/`]);
-      spawnSync('curl', ['--silent', '--noproxy', '*', '--max-time', '5', '--insecure', '--resolve', `unknown.localhost:443:${webAddress}`, 'https://unknown.localhost/']);
-      spawnSync('curl', ['--silent', '--noproxy', '*', '--max-time', '5', '--header', 'Host:', `http://${webAddress}/`]);
+      spawnSync('curl', [
+        '--silent',
+        '--noproxy',
+        '*',
+        '--max-time',
+        '2',
+        '--cacert',
+        authority,
+        '--resolve',
+        `${MEMBER}:443:${webAddress}`,
+        ...caller,
+        `https://${MEMBER}/v1/abandoned?address=ADDRESS-THAT-MUST-NOT-BE-LOGGED`,
+      ]);
+      spawnSync('curl', [
+        '--silent',
+        '--noproxy',
+        '*',
+        '--max-time',
+        '5',
+        '--resolve',
+        `${MEMBER}:443:${webAddress}`,
+        ...caller,
+        `https://${MEMBER}/`,
+      ]);
+      spawnSync('curl', [
+        '--silent',
+        '--noproxy',
+        '*',
+        '--max-time',
+        '5',
+        '--insecure',
+        '--resolve',
+        `unknown.localhost:443:${webAddress}`,
+        'https://unknown.localhost/',
+      ]);
+      spawnSync('curl', [
+        '--silent',
+        '--noproxy',
+        '*',
+        '--max-time',
+        '5',
+        '--header',
+        'Host:',
+        `http://${webAddress}/`,
+      ]);
       // Long enough for the abandoned request to be given up on.
       await sleep(9000);
 
       const log = logsOf(web);
-      assert.ok(log.split('\n').length > 5, 'the web server wrote almost nothing: is this its log?');
-      const gateway = docker('network', 'inspect', '--format', '{{(index .IPAM.Config 0).Gateway}}', network);
+      assert.ok(
+        log.split('\n').length > 5,
+        'the web server wrote almost nothing: is this its log?',
+      );
+      const gateway = docker(
+        'network',
+        'inspect',
+        '--format',
+        '{{(index .IPAM.Config 0).Gateway}}',
+        network,
+      );
       for (const forbidden of [
-        gateway, 'MUST-NOT-BE-LOGGED', 'MustNotBeLogged', '__Host-session', 'curl/', '/v1/',
-        'remote_ip', 'remote_port', 'client_ip', '"uri"', '"request"', 'User-Agent', 'Cookie',
+        gateway,
+        'MUST-NOT-BE-LOGGED',
+        'MustNotBeLogged',
+        '__Host-session',
+        'curl/',
+        '/v1/',
+        'remote_ip',
+        'remote_port',
+        'client_ip',
+        '"uri"',
+        '"request"',
+        'User-Agent',
+        'Cookie',
       ]) {
         assert.ok(!log.includes(forbidden), `the web server's log holds "${forbidden}"`);
       }
@@ -773,13 +1066,29 @@ describe('the web image', () => {
 
   describe('across a deploy', () => {
     it('keeps its certificates when the container is replaced', async () => {
-      const fingerprint = () => docker('exec', web, 'sha256sum', `/data/caddy/certificates/local/${MEMBER}/${MEMBER}.crt`);
+      const fingerprint = () =>
+        docker('exec', web, 'sha256sum', `/data/caddy/certificates/local/${MEMBER}/${MEMBER}.crt`);
       const before = fingerprint();
       remove(web);
       startWeb();
       webAddress = addressOf(web);
-      await until('the new web server to answer', () =>
-        spawnSync('curl', ['--silent', '--noproxy', '*', '--max-time', '2', '--cacert', authority, '--resolve', `${MEMBER}:443:${webAddress}`, '--output', '/dev/null', `https://${MEMBER}/`]).status === 0,
+      await until(
+        'the new web server to answer',
+        () =>
+          spawnSync('curl', [
+            '--silent',
+            '--noproxy',
+            '*',
+            '--max-time',
+            '2',
+            '--cacert',
+            authority,
+            '--resolve',
+            `${MEMBER}:443:${webAddress}`,
+            '--output',
+            '/dev/null',
+            `https://${MEMBER}/`,
+          ]).status === 0,
       );
 
       assert.equal(fingerprint(), before);
@@ -805,31 +1114,59 @@ describe('the two images together', () => {
     const result = spawnSync(
       'curl',
       [
-        '--silent', '--show-error', '--noproxy', '*', '--max-time', '30', '--cacert', authority,
-        '--resolve', `${MEMBER}:443:${webAddress}`, '--include', ...extra, `https://${MEMBER}${address}`,
+        '--silent',
+        '--show-error',
+        '--noproxy',
+        '*',
+        '--max-time',
+        '30',
+        '--cacert',
+        authority,
+        '--resolve',
+        `${MEMBER}:443:${webAddress}`,
+        '--include',
+        ...extra,
+        `https://${MEMBER}${address}`,
       ],
       { encoding: 'utf8' },
     );
     assert.equal(result.status, 0, `curl ${address}: ${result.stderr}`);
     const [head, ...rest] = result.stdout.replaceAll('\r', '').split('\n\n');
     const header = (name) =>
-      head.split('\n').filter((line) => line.toLowerCase().startsWith(`${name}:`)).map((line) => line.slice(name.length + 1).trim());
+      head
+        .split('\n')
+        .filter((line) => line.toLowerCase().startsWith(`${name}:`))
+        .map((line) => line.slice(name.length + 1).trim());
     return { status: Number(head.split(' ')[1]), header, text: rest.join('\n\n') };
   }
 
   before(async () => {
     const databaseUrl = await startDatabase(database);
-    const migrated = dockerRun('--network', network, '--env', `DATABASE_URL=${databaseUrl}`, API_IMAGE, 'node', 'src/migrate.ts');
+    const migrated = dockerRun(
+      '--network',
+      network,
+      '--env',
+      `DATABASE_URL=${databaseUrl}`,
+      API_IMAGE,
+      'node',
+      'src/migrate.ts',
+    );
     assert.equal(migrated.status, 0, migrated.output);
 
     // The API under the name the web server looks for, publishing no port.
     start(
-      api, '--network-alias', 'api',
+      api,
+      '--network-alias',
+      'api',
       ...environmentOf({
         ...deployedSettings,
         DATABASE_URL: databaseUrl,
         SIGN_IN_CODE_KEY: randomBytes(48).toString('base64url'),
-        RESEND_API_KEY: ['re', randomBytes(6).toString('hex'), randomBytes(12).toString('hex')].join('_'),
+        RESEND_API_KEY: [
+          're',
+          randomBytes(6).toString('hex'),
+          randomBytes(12).toString('hex'),
+        ].join('_'),
       }),
       API_IMAGE,
     );
@@ -837,10 +1174,21 @@ describe('the two images together', () => {
     docker('volume', 'create', data);
     start(web, '--volume', `${data}:/data`, WEB_IMAGE);
     webAddress = addressOf(web);
-    await until('the web server to make its certificates', () =>
-      spawnSync('docker', ['exec', web, 'test', '-s', `/data/caddy/certificates/local/${MEMBER}/${MEMBER}.crt`]).status === 0,
+    await until(
+      'the web server to make its certificates',
+      () =>
+        spawnSync('docker', [
+          'exec',
+          web,
+          'test',
+          '-s',
+          `/data/caddy/certificates/local/${MEMBER}/${MEMBER}.crt`,
+        ]).status === 0,
     );
-    writeFileSync(authority, docker('exec', web, 'cat', '/data/caddy/pki/authorities/local/root.crt'));
+    writeFileSync(
+      authority,
+      docker('exec', web, 'cat', '/data/caddy/pki/authorities/local/root.crt'),
+    );
     await until('the API to listen', () => logsOf(api).includes('"event":"listening"'));
   });
 

@@ -18,7 +18,13 @@ import {
   scriptsOf,
 } from '../deploy/tools/content-security-policy.mjs';
 
-const script = path.join(import.meta.dirname, '..', 'deploy', 'tools', 'content-security-policy.mjs');
+const script = path.join(
+  import.meta.dirname,
+  '..',
+  'deploy',
+  'tools',
+  'content-security-policy.mjs',
+);
 
 /** A page shaped like the ones Expo writes: scripts of its own, then the one inline script. */
 const page = (inline = `<script id="_R_">${EXPECTED_INLINE_SCRIPT}</script>`, body = '') =>
@@ -28,7 +34,8 @@ const page = (inline = `<script id="_R_">${EXPECTED_INLINE_SCRIPT}</script>`, bo
 
 const directories = [];
 afterEach(() => {
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
 });
 
 function exportWith(pages) {
@@ -53,7 +60,11 @@ const failure = (directory) => {
 
 describe('the policy made from an export', () => {
   it('is exactly the policy of design decision 4, with the hash of the one inline script', () => {
-    const directory = exportWith({ 'index.html': page(), 'account.html': page(), '+not-found.html': page() });
+    const directory = exportWith({
+      'index.html': page(),
+      'account.html': page(),
+      '+not-found.html': page(),
+    });
     const hash = createHash('sha256').update(EXPECTED_INLINE_SCRIPT).digest('base64');
 
     assert.equal(
@@ -76,8 +87,14 @@ describe('the policy made from an export', () => {
   });
 
   it('reads pages in directories under the export', () => {
-    const directory = exportWith({ 'index.html': page(), 'help/index.html': page('<script>other()</script>') });
-    assert.match(failure(directory), /help\/index\.html: an inline script that is not the expected one: other\(\)/);
+    const directory = exportWith({
+      'index.html': page(),
+      'help/index.html': page('<script>other()</script>'),
+    });
+    assert.match(
+      failure(directory),
+      /help\/index\.html: an inline script that is not the expected one: other\(\)/,
+    );
   });
 });
 
@@ -112,7 +129,11 @@ describe('an export the policy would break, or that would break the policy', () 
   it('fails when a page loads a script from another origin', () => {
     for (const source of ['https://cdn.example.com/a.js', '//cdn.example.com/a.js', 'a.js']) {
       const html = page(`<script src="${source}"></script>`);
-      assert.match(failure(exportWith({ 'index.html': html })), /from outside the app's own origin/, source);
+      assert.match(
+        failure(exportWith({ 'index.html': html })),
+        /from outside the app's own origin/,
+        source,
+      );
     }
   });
 
@@ -173,9 +194,7 @@ describe('the command', () => {
     const lines = readFileSync(output, 'utf8')
       .split('\n')
       .filter((line) => line !== '' && !line.startsWith('#'));
-    assert.deepEqual(lines, [
-      `header Content-Security-Policy "${policyForExport(directory)}"`,
-    ]);
+    assert.deepEqual(lines, [`header Content-Security-Policy "${policyForExport(directory)}"`]);
   });
 
   it('fails the build, and writes nothing, when the inline script changed', () => {

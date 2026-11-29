@@ -48,7 +48,11 @@ describe('the deployment settings', () => {
   });
 
   it('give the member app and the API the same contact details and the same origin', () => {
-    const settings = readSettings({ ...valid, CONTACT_EMAIL: 'pilot@example.com', CONTACT_REPLY_DAYS: '5' });
+    const settings = readSettings({
+      ...valid,
+      CONTACT_EMAIL: 'pilot@example.com',
+      CONTACT_REPLY_DAYS: '5',
+    });
     const member = memberBuildVariables(settings);
     const api = apiVariables(settings);
 
@@ -70,12 +74,21 @@ describe('the deployment settings', () => {
       'utf8',
     );
     const read = new Set(environmentSource.match(/EXPO_PUBLIC_[A-Z_]+/g));
-    assert.deepEqual(Object.keys(memberBuildVariables(readSettings(valid))).sort(), [...read].sort());
+    assert.deepEqual(
+      Object.keys(memberBuildVariables(readSettings(valid))).sort(),
+      [...read].sort(),
+    );
   });
 
   it('accept a ".localhost" domain, which is what CI serves on', () => {
-    assert.equal(readSettings({ ...valid, DOMAIN: 'localhost' }).memberOrigin, 'https://app.localhost');
-    assert.equal(readSettings({ ...valid, DOMAIN: 'pilot.localhost' }).siteOrigin, 'https://pilot.localhost');
+    assert.equal(
+      readSettings({ ...valid, DOMAIN: 'localhost' }).memberOrigin,
+      'https://app.localhost',
+    );
+    assert.equal(
+      readSettings({ ...valid, DOMAIN: 'pilot.localhost' }).siteOrigin,
+      'https://pilot.localhost',
+    );
   });
 
   it('name each setting that is missing', () => {
@@ -103,10 +116,17 @@ describe('the deployment settings', () => {
   });
 
   it('refuse contact details the app or the API would refuse', () => {
-    assert.match(problemsOf({ ...valid, CONTACT_EMAIL: 'help' }), /CONTACT_EMAIL must be an email address/);
+    assert.match(
+      problemsOf({ ...valid, CONTACT_EMAIL: 'help' }),
+      /CONTACT_EMAIL must be an email address/,
+    );
     assert.match(problemsOf({ ...valid, CONTACT_EMAIL: 'a b@example.com' }), /CONTACT_EMAIL/);
     for (const days of ['0', '100', '2.5', 'two', '-1']) {
-      assert.match(problemsOf({ ...valid, CONTACT_REPLY_DAYS: days }), /CONTACT_REPLY_DAYS must be/, days);
+      assert.match(
+        problemsOf({ ...valid, CONTACT_REPLY_DAYS: days }),
+        /CONTACT_REPLY_DAYS must be/,
+        days,
+      );
     }
   });
 
@@ -118,7 +138,11 @@ describe('the deployment settings', () => {
   });
 
   it('never repeat a value in what they say is wrong', () => {
-    const message = problemsOf({ DOMAIN: 'Secret-Domain.example', CONTACT_EMAIL: 'not an address', CONTACT_REPLY_DAYS: '500' });
+    const message = problemsOf({
+      DOMAIN: 'Secret-Domain.example',
+      CONTACT_EMAIL: 'not an address',
+      CONTACT_REPLY_DAYS: '500',
+    });
     assert.doesNotMatch(message, /Secret-Domain|not an address|500/);
   });
 
@@ -187,7 +211,8 @@ describe('the settings command', () => {
 describe('the checks on a finished export', () => {
   const directories = [];
   afterEach(() => {
-    for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+    for (const directory of directories.splice(0))
+      rmSync(directory, { recursive: true, force: true });
   });
   function exportWith(files) {
     const directory = mkdtempSync(path.join(tmpdir(), 'export-check-test-'));
@@ -204,7 +229,8 @@ describe('the checks on a finished export', () => {
     const directory = exportWith({
       'index.html': noindex,
       '_expo/static/js/web/entry-1.js': 'var api="http://localhost:3001";',
-      '_expo/static/js/web/other-2.js': 'fetch("http://127.0.0.1/v1");connect("10.0.2.2:3001");x("[::1]:8081")',
+      '_expo/static/js/web/other-2.js':
+        'fetch("http://127.0.0.1/v1");connect("10.0.2.2:3001");x("[::1]:8081")',
     });
     assert.deepEqual(developmentAddressesIn(directory), [
       '_expo/static/js/web/entry-1.js: localhost:3001',
@@ -230,7 +256,10 @@ describe('the checks on a finished export', () => {
   it('refuse a robots.txt, which would hide the instruction not to index', () => {
     assert.doesNotThrow(() => requireNoRobotsFile(exportWith({ 'index.html': noindex })));
     assert.throws(
-      () => requireNoRobotsFile(exportWith({ 'index.html': noindex, 'robots.txt': 'User-agent: *\nDisallow: /\n' })),
+      () =>
+        requireNoRobotsFile(
+          exportWith({ 'index.html': noindex, 'robots.txt': 'User-agent: *\nDisallow: /\n' }),
+        ),
       /has a robots\.txt/,
     );
   });
@@ -243,10 +272,13 @@ describe('the checks on a finished export', () => {
     const mixed =
       '<html><head><meta name="robots" content="noindex"/><meta name="robots" content="index"/></head></html>';
 
-    assert.doesNotThrow(() => requireEveryPageNotIndexable(exportWith({ 'index.html': noindex, '404.html': twice })));
+    assert.doesNotThrow(() =>
+      requireEveryPageNotIndexable(exportWith({ 'index.html': noindex, '404.html': twice })),
+    );
     for (const html of [indexable, silent, mixed]) {
       assert.throws(
-        () => requireEveryPageNotIndexable(exportWith({ 'index.html': noindex, 'landing.html': html })),
+        () =>
+          requireEveryPageNotIndexable(exportWith({ 'index.html': noindex, 'landing.html': html })),
         /landing\.html/,
       );
     }

@@ -52,6 +52,11 @@ jobs:
       - name: Check dependency licences
         run: pnpm check:licences
 
+      # An applied migration must not change, and a new one must only add, so
+      # that the version deployed before stays usable (scripts/migration-check.mjs).
+      - name: Check the database migrations against main
+        run: pnpm check:migrations --baseline-ref origin/main
+
       - name: Install Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -211,6 +216,58 @@ jobs:
           path: apps/member/playwright-report
           if-no-files-found: ignore
           retention-days: 30
+
+  # Builds the two container images of deploy/ on a clean machine and tests
+  # them as built: what is in them, that the API starts only as a deployment
+  # may, and how the web server serves, proxies, sets headers and logs. The
+  # images are built for a ".localhost" domain with example contact details
+  # and are thrown away with the job: nothing is published or deployed from
+  # here. (Publishing is for a checked commit on main, and comes with the
+  # deploy workflow.)
+  images:
+    name: Container images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only Node is needed here, to run the test file: everything else
+      # happens inside the image builds, from the lockfile.
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: Build the API image
+        run: docker build --file deploy/api.Dockerfile --tag app-api:ci .
+
+      # The settings the member app's browser tests assume (apps/member/.env.example).
+      - name: Build the web image
+        run: >-
+          docker build --file deploy/web.Dockerfile --tag app-web:ci
+          --build-arg DOMAIN=localhost
+          --build-arg CONTACT_EMAIL=help@example.com
+          --build-arg CONTACT_REPLY_DAYS=2
+          .
+
+      - name: Test the images
+        run: node --test deploy/test/images.test.mjs
+
+      - name: Report the size of the images
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Container images"
+            echo ""
+            echo "| Image | Size as stored on the runner |"
+            echo "|---|---|"
+            for image in app-api:ci app-web:ci; do
+              echo "| $image | $(docker image inspect --format '{{.Size}}' "$image" | awk '{ printf "%.1f MB", $1 / 1000000 }') |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   site-budget:
     name: Site performance budget

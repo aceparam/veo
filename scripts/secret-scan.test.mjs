@@ -27,13 +27,17 @@ const FAKE_PRIVATE_KEY = [
 /** Random letters and digits, new on every run. */
 function lettersAndDigits(length) {
   let text = '';
-  while (text.length < length) text += randomBytes(32).toString('base64').replace(/[^A-Za-z0-9]/g, '');
+  while (text.length < length)
+    text += randomBytes(32)
+      .toString('base64')
+      .replace(/[^A-Za-z0-9]/g, '');
   return text.slice(0, length);
 }
 
 // A key in the form of the email delivery service's: the prefix, eight
 // characters, an underscore and twenty-four more.
-const fakeResendKey = () => [['r', 'e'].join(''), lettersAndDigits(8), lettersAndDigits(24)].join('_');
+const fakeResendKey = () =>
+  [['r', 'e'].join(''), lettersAndDigits(8), lettersAndDigits(24)].join('_');
 
 // A managed database password in the form the host's control panel shows.
 const fakeDatabasePassword = () => [['AV', 'NS'].join(''), lettersAndDigits(20)].join('_');
@@ -228,7 +232,7 @@ describe("the secret scan and the vendors' credentials", () => {
     const repository = newRepository();
     writeFileSync(
       path.join(repository, '.gitleaks.toml'),
-      'title = "No rules at all"\n[allowlist]\npaths = [\'\'\'.*\'\'\']\n',
+      "title = \"No rules at all\"\n[allowlist]\npaths = ['''.*''']\n",
     );
     writeFileSync(path.join(repository, 'settings.txt'), `RESEND_API_KEY=${fakeResendKey()}\n`);
     writeFileSync(path.join(repository, 'deploy-key.pem'), FAKE_PRIVATE_KEY);

@@ -49,7 +49,7 @@ describe('a migration that only adds', () => {
       '-- This does not DROP TABLE anything, and does not RENAME a column.',
       '/* ALTER TABLE "member" ALTER COLUMN "email" SET NOT NULL; */',
       'CREATE TABLE "drop_log" ("rename" text, "type" text DEFAULT \'DROP TABLE member; SET NOT NULL\');',
-      "INSERT INTO \"drop_log\" (\"rename\") VALUES ('it''s only text: DROP COLUMN');",
+      'INSERT INTO "drop_log" ("rename") VALUES (\'it\'\'s only text: DROP COLUMN\');',
     );
     assert.deepEqual(destructiveStatementsIn(sql), []);
   });
@@ -65,13 +65,31 @@ describe('a migration the previous version could not live with', () => {
     ['drop table "session";', /^drops something/],
     ['ALTER TABLE "member" RENAME TO "person";', /^renames something/],
     ['ALTER TABLE "member" RENAME COLUMN "email" TO "address";', /^renames something/],
-    ['ALTER TABLE "member" ALTER COLUMN "email" SET DATA TYPE varchar(64);', /^changes a column's type/],
+    [
+      'ALTER TABLE "member" ALTER COLUMN "email" SET DATA TYPE varchar(64);',
+      /^changes a column's type/,
+    ],
     ['ALTER TABLE "member" ALTER COLUMN "email" TYPE varchar(64);', /^changes a column's type/],
-    ['ALTER TABLE "member" ALTER "email" TYPE varchar(64) USING "email"::varchar;', /^changes a column's type/],
-    ['ALTER TABLE "member" ALTER COLUMN "display_name" SET NOT NULL;', /^makes an existing column required/],
-    ['ALTER TABLE "member" ADD COLUMN "display_name" text NOT NULL;', /^adds a required column without a default/],
-    ['ALTER TABLE "member" ADD "display_name" text NOT NULL;', /^adds a required column without a default/],
-    ['ALTER TABLE "member"\n\tADD COLUMN "a" integer DEFAULT 0 NOT NULL,\n\tADD COLUMN "b" numeric(10, 2) NOT NULL;', /^adds a required column without a default/],
+    [
+      'ALTER TABLE "member" ALTER "email" TYPE varchar(64) USING "email"::varchar;',
+      /^changes a column's type/,
+    ],
+    [
+      'ALTER TABLE "member" ALTER COLUMN "display_name" SET NOT NULL;',
+      /^makes an existing column required/,
+    ],
+    [
+      'ALTER TABLE "member" ADD COLUMN "display_name" text NOT NULL;',
+      /^adds a required column without a default/,
+    ],
+    [
+      'ALTER TABLE "member" ADD "display_name" text NOT NULL;',
+      /^adds a required column without a default/,
+    ],
+    [
+      'ALTER TABLE "member"\n\tADD COLUMN "a" integer DEFAULT 0 NOT NULL,\n\tADD COLUMN "b" numeric(10, 2) NOT NULL;',
+      /^adds a required column without a default/,
+    ],
   ];
 
   for (const [sql, said] of cases) {
@@ -90,23 +108,41 @@ describe('a migration the previous version could not live with', () => {
     );
     const found = destructiveStatementsIn(sql);
     assert.equal(found.length, 2);
-    assert.match(found[0], /^drops something: ALTER TABLE "x" DROP COLUMN "x"/);
+    assert.match(found[0], /^drops something: ALTER TABLE "member" DROP COLUMN "email"/);
     assert.match(found[1], /^renames something/);
   });
 
   it('is not hidden by a comment that only looks like the end of one', () => {
-    assert.equal(destructiveStatementsIn("SELECT '--'; DROP TABLE \"member\";").length, 1);
+    assert.equal(destructiveStatementsIn('SELECT \'--\'; DROP TABLE "member";').length, 1);
     assert.equal(destructiveStatementsIn('SELECT "a--b"; DROP TABLE "member";').length, 1);
-    assert.equal(destructiveStatementsIn("SELECT '/*'; DROP TABLE \"member\"; -- */").length, 1);
+    assert.equal(destructiveStatementsIn('SELECT \'/*\'; DROP TABLE "member"; -- */').length, 1);
   });
 });
 
 describe('reading a migration', () => {
   it('removes comments and the contents of quoted text', () => {
     assert.equal(
-      withoutCommentsAndText('SELECT \'a;b\', "c;d" -- e;f\nFROM t /* g;h */ WHERE $$i;j$$ = $tag$k$tag$;'),
-      'SELECT \'\', "x" \nFROM t   WHERE \'\' = \'\';',
+      withoutCommentsAndText(
+        'SELECT \'a;b\', "c;d" -- e;f\nFROM t /* g;h */ WHERE $$i;j$$ = $tag$k$tag$;',
+      ),
+      "SELECT '', \"x\" \nFROM t   WHERE '' = '';",
     );
+  });
+
+  it('keeps quoted names for the report, and still does not read them as statements', () => {
+    assert.equal(
+      withoutCommentsAndText('ALTER TABLE "drop;table" ADD COLUMN "rename" text;', {
+        keepNames: true,
+      }),
+      'ALTER TABLE "drop table" ADD COLUMN "rename" text;',
+    );
+    assert.deepEqual(
+      destructiveStatementsIn('ALTER TABLE "drop;table" ADD COLUMN "rename" text;'),
+      [],
+    );
+    assert.deepEqual(destructiveStatementsIn('SELECT 1; ALTER TABLE "a;b" DROP COLUMN "c";'), [
+      'drops something: ALTER TABLE "a b" DROP COLUMN "c"',
+    ]);
   });
 
   it('finds the marker only as a line of its own, with a reason', () => {
@@ -127,7 +163,13 @@ describe('comparing with the baseline', () => {
     JSON.stringify({
       version: '7',
       dialect: 'postgresql',
-      entries: tags.map((tag, idx) => ({ idx, version: '7', when: 1000 + idx, tag, breakpoints: true })),
+      entries: tags.map((tag, idx) => ({
+        idx,
+        version: '7',
+        when: 1000 + idx,
+        tag,
+        breakpoints: true,
+      })),
     });
   const file = (name) => `${MIGRATIONS_DIRECTORY}/${name}`;
   const baseline = new Map([
@@ -191,7 +233,10 @@ describe('comparing with the baseline', () => {
     const { problems, marked } = compareMigrations(baseline, current);
     assert.deepEqual(marked, []);
     assert.equal(problems.length, 1);
-    assert.match(problems[0], /0001_second\.sql drops something: ALTER TABLE "x" DROP COLUMN "x"/);
+    assert.match(
+      problems[0],
+      /0001_second\.sql drops something: ALTER TABLE "member" DROP COLUMN "email"/,
+    );
   });
 
   it('passes a new destructive migration that is marked, and reports it', () => {
@@ -223,7 +268,15 @@ describe('the migration check command', () => {
   function git(repository, ...args) {
     execFileSync(
       'git',
-      ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', '-c', 'commit.gpgsign=false', ...args],
+      [
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.test',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
       { cwd: repository, stdio: 'pipe' },
     );
   }
@@ -273,7 +326,7 @@ describe('the migration check command', () => {
     const { status, output } = check(repository);
 
     assert.equal(status, 1, output);
-    assert.match(output, /0001_destroy\.sql drops something: DROP TABLE "x"/);
+    assert.match(output, /0001_destroy\.sql drops something: DROP TABLE "session"/);
     assert.match(output, /cannot-be-undone/);
   });
 
@@ -288,13 +341,20 @@ describe('the migration check command', () => {
     const { status, output } = check(repository);
 
     assert.equal(status, 0, output);
-    assert.match(output, /0001_destroy\.sql is marked as one that cannot be undone: sessions moved/);
+    assert.match(
+      output,
+      /0001_destroy\.sql is marked as one that cannot be undone: sessions moved/,
+    );
     assert.match(output, /restoring a backup/);
   });
 
   it('fails when a migration that is on main was edited, committed or not', () => {
     const repository = repositoryWith({ '0000_first.sql': CREATES_TABLES });
-    write(repository, '0000_first.sql', CREATES_TABLES.replace('"email" text', '"email" varchar(320)'));
+    write(
+      repository,
+      '0000_first.sql',
+      CREATES_TABLES.replace('"email" text', '"email" varchar(320)'),
+    );
 
     assert.equal(check(repository).status, 1);
     git(repository, 'add', '.');

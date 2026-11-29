@@ -22,13 +22,25 @@ const has = (line) => lines.includes(line);
 
 describe("the caller's network address", () => {
   it('is set in one dedicated header, from the connection, without the port', () => {
-    const setting = lines.filter((line) => line.startsWith('header_up') && !line.startsWith('header_up -'));
+    const setting = lines.filter(
+      (line) => line.startsWith('header_up') && !line.startsWith('header_up -'),
+    );
     assert.deepEqual(setting, [`header_up ${CALLER_ADDRESS_HEADER} {remote_host}`]);
   });
 
   it('is never taken from anything the caller sent', () => {
-    for (const forbidden of ['trusted_proxies', 'client_ip', 'remote_port', '{remote}', 'X-Forwarded-For}', 'header.X-']) {
-      assert.ok(!lines.some((line) => line.includes(forbidden)), `"${forbidden}" appears in the file`);
+    for (const forbidden of [
+      'trusted_proxies',
+      'client_ip',
+      'remote_port',
+      '{remote}',
+      'X-Forwarded-For}',
+      'header.X-',
+    ]) {
+      assert.ok(
+        !lines.some((line) => line.includes(forbidden)),
+        `"${forbidden}" appears in the file`,
+      );
     }
   });
 
@@ -106,7 +118,11 @@ describe('the response headers', () => {
   };
 
   it('tell every browser to use HTTPS only, for a period that is a setting and starts at one day', () => {
-    assert.ok(block('headers_everywhere').includes('Strict-Transport-Security "max-age={$HSTS_MAX_AGE:86400}"'));
+    assert.ok(
+      block('headers_everywhere').includes(
+        'Strict-Transport-Security "max-age={$HSTS_MAX_AGE:86400}"',
+      ),
+    );
     assert.doesNotMatch(caddyfile, /preload/);
   });
 
@@ -126,17 +142,20 @@ describe('the response headers', () => {
     assert.ok(block('headers_member_app').includes('import member-content-security-policy.caddy'));
     assert.ok(
       block('headers_public_site').includes(
-        'header Content-Security-Policy "frame-ancestors \'none\'; object-src \'none\'; base-uri \'self\'"',
+        "header Content-Security-Policy \"frame-ancestors 'none'; object-src 'none'; base-uri 'self'\"",
       ),
     );
   });
 
-  it('are set when the request arrives, so that the server\'s own errors carry them', () => {
+  it("are set when the request arrives, so that the server's own errors carry them", () => {
     // A removal, `defer` or `>` in a header block delays the whole block
     // until an answer is written, which never happens for Caddy's own errors.
     for (const name of ['headers_everywhere', 'headers_member_app', 'headers_public_site']) {
       for (const line of block(name)) {
-        assert.ok(!/^(defer|-|>|\?)/.test(line) && !/^header\s+(-|>|\?)/.test(line), `${name}: ${line}`);
+        assert.ok(
+          !/^(defer|-|>|\?)/.test(line) && !/^header\s+(-|>|\?)/.test(line),
+          `${name}: ${line}`,
+        );
       }
     }
   });
