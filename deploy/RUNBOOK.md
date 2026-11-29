@@ -1,0 +1,1980 @@
+# Runbook: keeping the pilot running
+
+Open this when something needs doing on the running service, or when
+something has gone wrong. It is written for one person who is not a server
+administrator, working alone, possibly on a phone and possibly at night. Every
+procedure says what to open, what to type, what a good result looks like, what
+a bad one looks like, and what to do then.
+
+`deploy/PROVISIONING.md` (called "the checklist" below) is the list you
+followed once to set everything up. This book is for every day after that.
+
+**Nothing in this book has been done on a real server yet.** It was written
+from the scripts and from tests that run them on a developer's machine. The
+two workflows on GitHub, the script that sets the server up, real
+certificates, the real email service, the managed database and the host's
+console have never been used for real. Where a step depends on a vendor's
+screen that nobody has seen, it says what to look for and is marked **not yet
+confirmed on the real service**. If a screen or an answer is not what a step
+says, stop there and ask for help with the output of `sudo pilot-diagnose`. Do
+not improvise around it.
+
+How to read it:
+
+- Text `like this` is typed exactly as written. Text in angle brackets, like
+  `<domain>`, stands for a value of yours: type the value, without the
+  brackets.
+- Each grey block holds **one** command. Type it, press Enter, and wait for
+  the prompt that ends in `$` before you type the next.
+- Commands are typed in the server's console (section 1) unless a step says
+  "on GitHub" or "in the host's control panel".
+- "The assistant" is the AI assistant that works on the repository with you
+  (the checklist calls it "the agent"). It cannot see the server. It sees only
+  what you paste to it.
+
+## Find what you need
+
+| I want to…                                                   | Section |
+| ------------------------------------------------------------ | ------- |
+| Open the server's console                                    | 1       |
+| See how the service is, or collect what to share for help    | 2       |
+| Deploy a new version                                         | 3       |
+| Understand why a deploy failed                               | 3.4     |
+| Change a setting (reply days, document versions, HTTPS-only) | 3.5     |
+| Go back to the previous version                              | 4       |
+| Restart the service, or stop it                              | 5       |
+| Bring the server's own files up to a newer commit            | 6       |
+| Check that only I can release (the two GitHub environments)  | 7       |
+| Create, send or revoke an invitation                         | 8       |
+| Suspend, restore, sign out or delete an account              | 9       |
+| Find the log lines of one request                            | 10      |
+| Act on a monitoring issue ("The service is not well")        | 11      |
+| Prepare the database, or restore it from a backup            | 12      |
+| Replace a secret (a key, a password, a token)                | 13      |
+| Rebuild the server                                           | 14      |
+| Raise the base images (every month)                          | 15      |
+| Change the domain                                            | 16      |
+| Do the regular looks (weekly, monthly, after a reboot)       | 17      |
+| Know the rules for handling members' data                    | 18      |
+| Answer a member who asks for a copy or for deletion          | 19      |
+| Act in the first hour of a suspected breach                  | 20      |
+| Find where something is kept                                 | 21      |
+
+## Never
+
+These are short on purpose. Each is explained in the section named.
+
+1. **Never paste a secret anywhere** but the one question that asks for it:
+   not into a conversation with the assistant, an email, a note or a document,
+   not even to ask why it does not work (section 13).
+2. **Never paste anything that shows the secrets:** the files in `/etc/pilot`,
+   what `docker inspect` or `docker compose config` prints, or a file under
+   `/proc` such as `/proc/<a number>/environ`. Somebody helping, the assistant
+   included, may ask for one. The answer is no. **The only thing you share
+   from the server is the output of `sudo pilot-diagnose`** (section 2).
+3. **Never paste at the prompt that ends in `$`.** Paste only when a question
+   ending in a colon is waiting. What is pasted at `$` is shown on the screen
+   and run as a command.
+4. **Never type `docker run` or `docker compose` on the server.** Everything
+   goes through the `pilot-` commands (section 5 says why).
+5. **Never edit `/etc/pilot/api.env` or `/etc/pilot/database.env` by hand.**
+   Only `pilot-set-secret` writes them (sections 12 and 13).
+6. **Never use the database's administrator for the service, and never run
+   the migrations as the administrator** (section 12).
+7. **Never start an old Deploy run again, and never approve a run that
+   waited while `main` moved on.** Always start a new run (section 3).
+8. **Never approve a deploy while one of the two packages is not Private, and
+   never press "Change visibility"** (section 3).
+9. **Never approve a deploy, or type `INSTALL`, when the files that guard the
+   release changed and nobody reviewed that change for security** (section
+   3.1).
+10. **Never repair a server on which the start-up did not finish.** Destroy
+    it and make it again (section 14).
+11. **Never release the reserved address while the domain points at it**
+    (section 14).
+12. **Never add a key of your own to the user `admin`, never take a snapshot
+    of the server and never switch its backups on** (sections 1 and 14).
+13. **Never destroy the database cluster once somebody is invited:** its
+    backups are destroyed with it (section 12).
+14. **Never put a person's name, or anything that describes a person, in an
+    invitation's label** (section 8).
+15. **Never invite anyone but yourself until the privacy notice that names
+    the vendors is published** (section 18).
+16. **Never paste anything about a member to the assistant:** not an address,
+    not a message they wrote, not a line that names them (section 18).
+17. **Never write the real domain, the server's address or the contact
+    address in the repository,** an issue, a pull request or a commit message.
+    The repository is public.
+18. **Never give the environment `pilot-settings` a reviewer or the deploy
+    key, and never put anything in `production` but its three secrets**
+    (section 7).
+
+---
+
+## 1. Open the server's console
+
+You reach the server in one way only: through the host's control panel, in a
+browser.
+
+1. Sign in to the host's control panel (DigitalOcean).
+2. Open the server (the Droplet called `pilot`) and press **Console**.
+3. Where it asks which user to log in as, type `admin`. Not `root`: root
+   cannot log in.
+4. A terminal opens in the browser. The line it waits on ends in `$`. That is
+   "the prompt".
+
+Good: you can type this, and it prints a date and time.
+
+```bash
+sudo cat /var/lib/pilot/start-up-finished
+```
+
+Bad: the console cannot log in as `admin`, or stays black. Do not try `root`
+and do not look for another way in. Section 14 says what the last way in is
+(the host's Recovery Console) and when to use it.
+
+Things to know about this console:
+
+- **The shell keeps no history on the server.** Nothing you type is written
+  to a file, and it is forgotten when the console closes. It is still shown on
+  the screen, so type `clear` after anything you would not want read over your
+  shoulder.
+- **Every command typed with `sudo` in front is noted in the system's
+  journal for 30 days,** with everything typed after it. That is why an email
+  address, an invitation code or a label is never typed after a command: the
+  `pilot-` commands ask for it instead.
+- What you type here and what the console prints passes through the host's
+  own console service on its way to your browser. That includes an invitation
+  link while it is on the screen.
+- `admin` has no password and no key. **Never add a key of your own to
+  `admin`** to log in from your computer: the host's console is the one door,
+  and the host's account with its two-step sign-in is what guards it.
+- The root password in your password manager ("pilot server, root") is for
+  the host's **Recovery Console** only (section 14). It opens nothing over the
+  network.
+
+When a command answers
+`This must be run as root. Put "sudo" in front of the command.`, do that.
+
+## 2. See how the service is, and what to share when asking for help
+
+One command collects everything somebody helping needs, and nothing that
+must stay on the server:
+
+```bash
+sudo pilot-diagnose
+```
+
+It prints several parts, each under a heading between `==` signs. Select all
+of it, copy it, and paste it into the conversation with whoever is helping.
+It is the **only** thing from the server that is ever shared.
+
+What it holds, and what good looks like:
+
+| Part                                        | Good                                                                                                                                             | Look closer when                                                                                                                                                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First line                                  | `Collected <time>. Nothing below is a setting or a secret.`                                                                                      |                                                                                                                                                                        |
+| `System`                                    | The system's and Docker's versions, and `server files from commit <40 letters and digits>`.                                                      | It says `A restart of the server is waiting (security updates).` for more than a day. The server restarts itself at 03:00 India time when an update needs it.          |
+| `Deployed version`                          | `current:` with two long identifiers that start `sha256:`, `previous:` the same or `none`, and "the last deploy, step by step" ending in `done`. | It says `Nothing is deployed yet.`, or the last step is not `done` (section 3.4).                                                                                      |
+| `Containers`                                | `api` with `running` and `healthy`; `web` with `running`.                                                                                        | Either says `exited` or `restarting`, or "the API's container has been restarted by Docker" a number of times that is not 0.                                           |
+| `Readiness, asked inside the API container` | `200 {"status":"ready","lastPurgeAt":"<a time today>"}`                                                                                          | `503`, or `The API did not answer.` In the first seconds after a start `lastPurgeAt` is missing; that is normal for a minute.                                          |
+| `Memory and disk`                           | The line for `/` shows less than 80% under `Use%`.                                                                                               | 80% or more: say so, with this output.                                                                                                                                 |
+| `The API's log, last 24 hours`              | Four counts, all `0`, or a small number of "requests refused as too many (429)".                                                                 | Section 17 says what each count means.                                                                                                                                 |
+| `The API's last 50 log lines`               | Lines with `"event":"request"` and a `status` of 200, 202 or 400.                                                                                | A line with `"level":"error"`, or the events `uncaught_exception` or `unhandled_rejection`, which mean the API stopped on a fault it did not expect and started again. |
+| `The web server's last 20 log lines`        | Lines about starting and about certificates.                                                                                                     | A line with `"level":"error"`.                                                                                                                                         |
+
+Where the output says `[hidden]`, the command blanked out a value on purpose:
+a secret, the database's name on the network, the domain or the contact
+address, should one ever turn up in a line.
+
+## 3. Deploy a new version
+
+A deploy puts the newest commit of the `main` branch on the server. It is
+started by you, on GitHub, and approved by you **once**, after the two images
+are built and before the server is touched. Members stay signed in. For a few
+seconds during the restart a request waits, or the app shows its
+cannot-connect screen with "Try again".
+
+Do the three parts in order: 3.1, 3.2, 3.3.
+
+### 3.1 Before you start: look at what changed
+
+**Why this step exists.** The approval screen shows no diff: you approve a
+button, not a change. And a small set of files runs with the deploy key (the
+workflows) or as root on the server (the scripts, the container arrangement,
+the image definitions and the web server's configuration), so a wrong line in
+one of them reaches much further than any change to the app.
+
+1. Find the commit of the last deploy. On GitHub, in the repository:
+   **Actions** → **Deploy** → the newest run with a green tick. Under its
+   title is a short identifier of seven letters and digits. Click it and copy
+   the full identifier from the page that opens (40 letters and digits). If
+   there has never been a deploy, use the commit you wrote in your table at
+   checklist step B.2.
+2. Open the comparison. In the browser's address bar, after the repository's
+   address, add `/compare/`, the identifier you copied, three dots, and
+   `main`, so that it reads
+   `https://github.com/<account>/<repository>/compare/<older commit>...main`.
+3. Open the tab **Files changed**. Read the list of file names (you do not
+   have to read the changes).
+4. **If any name starts with `.github/` or `deploy/server/`, or is
+   `deploy/compose.yaml`, `deploy/Caddyfile`, `deploy/api.Dockerfile` or
+   `deploy/web.Dockerfile`:** ask for a security review before going on. Ask
+   the assistant, in these words:
+
+   > Have the security-engineer persona review everything that changed
+   > between commit `<older commit>` and the head of `main` in `.github/`,
+   > `deploy/server/`, `deploy/compose.yaml`, `deploy/api.Dockerfile`,
+   > `deploy/web.Dockerfile` and `deploy/Caddyfile`. Tell me its conclusion in
+   > plain words: may I approve a deploy of this, and may I install these
+   > files on the server, yes or no, and why.
+
+   Read the conclusion. If it is "no", or you cannot tell, do not deploy.
+
+5. **If any name is `deploy/compose.yaml` or starts with `deploy/server/`:**
+   the server's own files must be brought up to date **before** this deploy.
+   A deploy changes the two images and nothing else. Do section 6 now, then
+   come back. (The list of settings the server accepts for the API is one of
+   those files, `deploy/server/lib.sh`. A deploy that carries a setting the
+   server does not know yet fails with `settings`.)
+6. If `.github/workflows/deploy.yml` is among the names, or you changed
+   what the assistant may do on GitHub, or either environment: do section 7
+   before approving.
+
+If none of the names match steps 4 to 6, go on.
+
+### 3.2 Start the deploy and approve it
+
+1. The checks must have passed for the newest commit on `main`: on the
+   repository's **Actions** page, the newest **CI** run on `main` has a green
+   tick.
+2. **Actions** → **Deploy** → **Run workflow** → branch `main` → **Run
+   workflow**. It builds the two images, about ten minutes, without asking
+   you anything.
+3. It then stops and asks for a review. **Before you approve, check both
+   packages are Private.** Your picture → **Your profile** → **Packages**:
+   `pilot-api` and `pilot-web`, each marked **Private**. If one is not, do not
+   approve: cancel the run and say so. Never press **Change visibility**: a
+   package made public cannot be made private again.
+4. **Check that `main` has not moved** while the run was building or waiting.
+   The run's page shows the commit it was started for; the repository's front
+   page shows the newest commit. If they differ, press **Cancel run** and
+   start a new one (step 2). Do not approve the old one. (If you did, the
+   last job would stop with `deploy: failed (not-the-head-of-main)` and
+   nothing would be touched, but do not lean on that.)
+5. Press **Review deployments**, tick `production`, **Approve and deploy**.
+   **A deploy asks for your approval once.** If a run ever asks twice, or
+   asks before the images are built, do not approve: something changed in the
+   workflow. Say so.
+6. A minute or two later the last step prints one line.
+
+Good:
+
+```
+deploy: ok
+```
+
+Bad: `deploy: failed (<a word>)`, or a red cross on an earlier job. Go to
+section 3.4. **Never press "Re-run jobs" or "Re-run failed jobs" on a Deploy
+run.** Starting an old run again skips the check that it is still the newest
+commit and uses the images it built then. When a deploy is to be tried again,
+start a new run with **Run workflow**.
+
+### 3.3 Afterwards
+
+1. On your phone, on mobile data, open `https://app.<domain>`. The sign-in
+   screen appears, with a padlock. If you were signed in, you still are.
+2. In the server's console:
+
+   ```bash
+   sudo pilot-diagnose
+   ```
+
+   Under "Deployed version" the last step is `done`. Under "Readiness" it
+   says `200 {"status":"ready","lastPurgeAt":"…"}` (the time appears a few
+   seconds after the start).
+
+3. A tab that a member had open from before the deploy may fail to open
+   another screen until it is reloaded. That is expected.
+
+### 3.4 When a deploy fails
+
+The run on GitHub shows where it stopped. For every row: afterwards run
+`sudo pilot-diagnose` and share what it prints, unless the row says the
+answer is simply to start a new run.
+
+"Touched" means: was the version that was running changed or interrupted?
+
+| What the run shows                                                                           | What it means                                                                                                                                                                                                                                                        | Touched?                                                                                   | What to do                                                                                                                                                                                                                                           |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The first job, "Only the head of main, and only when its checks passed", is red              | It says which: `A deploy is started on the main branch and on no other.`, or `The main branch has moved on since this run was started. Start a new one.`, or `The checks have not passed for this commit on main. Wait for them, or look at why they failed.`        | No                                                                                         | Wait for CI to be green on the newest commit, then start a new run on `main`.                                                                                                                                                                        |
+| The second job, "Build and publish the two images", is red                                   | A setting in `pilot-settings` is missing or unusable (it is named, without its value), or the images could not be built or published.                                                                                                                                | No                                                                                         | Correct the setting (checklist steps G.9 and G.10) and start a new run. For anything else, give the assistant the address of the run: its log is public and holds no secret.                                                                         |
+| `deploy: failed (not-the-head-of-main)`                                                      | `main` moved on since the run was started, or an old run was started again, or GitHub could not be asked.                                                                                                                                                            | No                                                                                         | Start a **new** run. Never re-run the old one.                                                                                                                                                                                                       |
+| `deploy: failed (no-answer)`                                                                 | The workflow got no line it knows from the server. The server could not be reached, or did not accept the key, or is not recognised (the host key), **or the connection dropped while the server carried on**: a deploy that has begun is finished whatever happens. | **Not known.** Look before doing anything.                                                 | `sudo pilot-diagnose`. Under "the last deploy, step by step": if the newest lines are from now and end in `done`, the deploy worked; do not retry. If they are old, the server never heard the request: see below the table.                         |
+| `deploy: failed (arguments)`                                                                 | The server was asked for something that is not two image identifiers.                                                                                                                                                                                                | No                                                                                         | This should not happen. Share the run's address with the assistant; do not retry.                                                                                                                                                                    |
+| `deploy: failed (busy)`                                                                      | Another deploy is running on the server at this moment, for example a `pilot-redeploy` you typed.                                                                                                                                                                    | No                                                                                         | Wait two minutes and start a new run.                                                                                                                                                                                                                |
+| `deploy: failed (not-root)`                                                                  | The deploy script was not run as root.                                                                                                                                                                                                                               | No                                                                                         | This should not happen on a server made by the start-up script. Share `sudo pilot-diagnose`.                                                                                                                                                         |
+| `deploy: failed (pull)`                                                                      | The server could not fetch the images. The image token has expired (90 days), or was never entered, or GitHub's registry could not be reached.                                                                                                                       | No                                                                                         | Renew the token (section 13.6) and start a new run.                                                                                                                                                                                                  |
+| `deploy: failed (settings)`                                                                  | A secret or the database's certificate is missing; or the stored connection string was not written by `pilot-set-secret` (somebody edited the file); or the server's files are older than this version needs.                                                        | No                                                                                         | `sudo ls -l /etc/pilot` must list three files (checklist step F.6). If a secret is missing or was edited: `sudo pilot-set-secret <NAME>` (section 13). If the comparison of section 3.1 showed `deploy/server/` or `deploy/compose.yaml`: section 6. |
+| `deploy: failed (migration)`                                                                 | The changes to the database's tables could not be made. Before the first deploy, or after the database or its user was made again: the service's user may not create its tables yet.                                                                                 | No. The running version goes on as before.                                                 | `sudo pilot-prepare-database` (section 12.1). If that answers `ALREADY PREPARED`, the fault is in the change itself: share `sudo pilot-diagnose` and do not retry until it is understood.                                                            |
+| `deploy: failed (not-ready-previous-restored)`                                               | The new version started but did not say it was ready within two minutes. **The previous version is running again**, put back by the server itself.                                                                                                                   | Yes: a pause of up to a few minutes. The database's tables already have the new additions. | Nothing urgent. Check your phone can open the app. Share `sudo pilot-diagnose`. Do not deploy that commit again until it is fixed.                                                                                                                   |
+| `deploy: failed (not-ready-previous-not-restored)`                                           | The new version did not become ready, **and neither did the previous one. The service is down.**                                                                                                                                                                     | Yes: down                                                                                  | Something both versions need is broken, most likely the database or a secret. `sudo pilot-diagnose`, share it, then try `sudo pilot-redeploy current` once (it starts the last version that worked). Section 11 has the causes for "not ready".      |
+| `deploy: failed (not-ready-no-previous)`                                                     | The first version ever did not become ready. The API is stopped; the web server is up and shows the app's cannot-connect screen.                                                                                                                                     | Nothing ran before                                                                         | `sudo pilot-diagnose` and share it. Most often a secret or the database (checklist steps F.5 to F.7).                                                                                                                                                |
+| `deploy: failed (internal)`                                                                  | Something the script did not foresee.                                                                                                                                                                                                                                | Not known                                                                                  | `sudo pilot-diagnose`, share it, and do not retry until it is understood.                                                                                                                                                                            |
+| The last job is still running after 15 minutes and is stopped by GitHub, or you cancelled it | As `no-answer`: the server may have carried on.                                                                                                                                                                                                                      | Not known                                                                                  | As `no-answer`.                                                                                                                                                                                                                                      |
+
+**After `no-answer`, when the server never heard the request**, the cause is
+between GitHub and the server:
+
+- The server is off or unreachable: can you open its console (section 1)? Is
+  the app answering on your phone?
+- The firewall no longer admits port 22 (checklist step C.3).
+- The secret `SERVER_ADDRESS` in `production` is not the reserved address.
+- The secrets `DEPLOY_SSH_KEY` and `SERVER_HOST_KEY` in `production` are not
+  the ones this server made. That is so after a rebuild (section 14) until
+  you enter the new ones. **If you did not rebuild the server and the key it
+  shows has changed, stop and treat it as section 20:** something else may be
+  answering at that address.
+
+The detail of the last deploy is kept on the server only, in
+`/var/lib/pilot/deploy.log`, which only root can read. `pilot-diagnose` prints
+the steps from it, without what the programs wrote. Do not paste the file
+itself.
+
+### 3.5 Change a setting
+
+The settings that are not secret live on GitHub, in the environment
+`pilot-settings` (checklist steps G.9 and G.10): the reply days, the three
+document versions, the HTTPS-only period (`HSTS_MAX_AGE`), the contact
+address and the domain. They are compiled into the web image, so a changed
+setting takes effect with the next deploy.
+
+1. On GitHub: **Settings** → **Environments** → `pilot-settings`. Change the
+   value.
+2. Deploy (sections 3.1 to 3.3). A new run builds new images with the new
+   value even when `main` has not changed.
+
+Changing the domain is more than a setting: section 16. No secret of the
+running service is ever entered on GitHub: section 13.
+
+## 4. Go back to the previous version
+
+When a version that deployed without complaint turns out to be wrong, go
+back with one command. It needs neither GitHub nor the image token: both
+versions are on the server's disk.
+
+```bash
+sudo pilot-redeploy previous
+```
+
+Good, after half a minute or so:
+
+```
+deploy: ok
+```
+
+Members stay signed in. Then look with `sudo pilot-diagnose`: "current" and
+"previous" have changed places.
+
+Bad:
+
+- `There is no previous version on record.` Only one version has ever been
+  deployed. There is nothing to go back to.
+- `deploy: failed (…)`: read it as in section 3.4.
+
+Things to know:
+
+- **Going back swaps the two.** Typing the command a second time brings the
+  newer version back.
+- **Going back does not undo changes to the database's tables.** The rule
+  that makes this safe: a change may only add to the tables, and CI fails a
+  change that alters or removes something unless it is marked with a line
+  that starts `-- cannot-be-undone:`. **Going back past a change marked that
+  way means restoring a backup instead** (section 12.3). Before you go back,
+  ask the assistant: "Is any migration between the two deployed versions
+  marked cannot-be-undone?" If none is, go back.
+- `main` still holds the wrong version. The next deploy would put it on the
+  server again. Have it corrected on `main` first.
+- Only the version before the current one is kept. Older images are removed
+  at every deploy.
+
+## 5. Restart the service, or stop it
+
+**Restart.** This starts the running version again. It is how a replaced
+secret takes effect (section 13), and the first thing to try when the API
+has stopped. It needs neither GitHub nor the image token.
+
+```bash
+sudo pilot-redeploy current
+```
+
+Good: `deploy: ok`. Members stay signed in.
+
+**Stop.** There is no `pilot-` command that stops the service. Two plain
+commands do it; they store nothing and show nothing secret.
+
+To stop the API only (the app then shows its cannot-connect screen, and the
+monitoring check opens an issue, which is the drill of section 11):
+
+```bash
+sudo docker stop pilot-api-1
+```
+
+To close the service altogether (nothing answers at the domain):
+
+```bash
+sudo docker stop pilot-web-1
+```
+
+Each prints the name it stopped. A stopped container stays stopped, also
+after the server restarts itself. To open again, restart as above:
+`sudo pilot-redeploy current` starts both.
+
+If either says `No such container`, the names are different on this server
+(**not yet confirmed on the real service**). This prints the names and
+nothing else:
+
+```bash
+sudo docker ps --all --format '{{.Names}}'
+```
+
+**Why never `docker run` or `docker compose` by hand.** On this server,
+whatever a container prints goes to the system's journal and stays 30 days,
+unless the arrangement says otherwise. The `pilot-` commands run their
+containers with that switched off. A command typed by hand would not: an
+invitation link it printed would sit in the journal for 30 days, and
+`docker compose config` prints all three secrets on the screen. The three
+`docker` commands in this book (`stop`, `ps` with `--format`, and `login` in
+section 13.6) are the only ones you ever type.
+
+## 6. Bring the server's own files up to a newer commit
+
+The server keeps its own copy of two things from the repository: the
+container arrangement (`deploy/compose.yaml`) and the scripts behind the
+`pilot-` commands (`deploy/server/`). A deploy does not change them. When a
+change touches them, they are brought up to date **before** the deploy that
+needs them.
+
+**These files run as root on the server.** Nothing but this command and you
+stands between a commit and that. So the security review of section 3.1,
+step 4, comes first, and you read its conclusion.
+
+1. On GitHub, on the repository's page, press **Commits** and copy the
+   identifier of the newest commit on `main` with the copy button beside it
+   (40 letters and digits).
+2. In the server's console, type the command, a space, and paste the
+   identifier (it is not a secret, so pasting it at the prompt is right
+   here):
+
+   ```bash
+   sudo pilot-update-files <commit>
+   ```
+
+3. It prints `The files of this server that differ in that commit:` and a
+   list. **Read the list.** It should name only files you expected from the
+   comparison of section 3.1. If it says
+   `NOTE: that commit is OLDER than the one installed now. This goes back.`
+   and you did not mean to go back, stop.
+4. It asks
+   `Type INSTALL in capital letters to install them, or anything else to stop:`.
+   Type `INSTALL` and press Enter.
+
+Good:
+
+```
+The server's files are in place.
+```
+
+Then `sudo pilot-diagnose` shows `server files from commit` and the
+identifier you gave. Write it in your table (checklist, "The commit the
+server's files are from"). Then deploy (section 3).
+
+Bad:
+
+- `That commit is not on the main branch of the repository. Nothing was changed.`
+  Only commits on `main` are accepted. Copy the identifier again from the
+  **Commits** page of `main`.
+- `The repository could not be reached. Nothing was changed.` Try again in a
+  few minutes.
+- `Stopped. Nothing was changed.` You typed something other than `INSTALL`.
+- `Usage: pilot-update-files <the 40-character identifier of a commit on the main branch>`:
+  the identifier was not 40 letters and digits.
+
+Installing files changes nothing that is running. The running version keeps
+going until the next deploy or restart.
+
+## 7. GitHub: the two environments, and proof that only you can release
+
+The repository has two environments (checklist section G):
+
+| Environment      | Holds                                                                                                                                                                                                                     | Rules                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `production`     | Three secrets and **nothing else**: `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`. No variables.                                                                                                                  | Only the branch `main`. You as the only required reviewer. Administrators may not bypass.                          |
+| `pilot-settings` | Three secrets (`DOMAIN`, `CONTACT_EMAIL`, `SERVER_ADDRESS`) and the variables (`CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE`, the three `DOCUMENT_` versions). Read by the job that builds the images and by the monitoring check. | Only the branch `main`. **No** reviewer, ever: the monitoring check runs every 15 minutes and cannot wait for you. |
+
+Rules that never change:
+
+- `production` holds those three secrets and nothing else. Only the last job
+  of a deploy uses it, and that job runs no code from the repository.
+- `pilot-settings` never gets a reviewer, and never gets the deploy key.
+- No secret of the running service (the database's connection string, the
+  email credential, the signing key) is ever entered on GitHub.
+- The server's address is entered in both, on purpose. When it changes,
+  change both.
+
+**Repeat the three-refusals check (checklist step G.11) after any change to
+what the assistant may do on GitHub, to either environment, or to
+`.github/workflows/deploy.yml`.** The assistant can write to the repository;
+it must not be able to release. The check asks it to try three things and
+shows you what a refusal looks like. The third attempt needs a deploy that
+is waiting for review, so it is done at step 3 of section 3.2, before you
+approve. If any one of the three is not refused: do not deploy, delete the
+secret `DEPLOY_SSH_KEY` from `production`, and say what happened.
+
+## 8. Invitations: create, send, revoke
+
+An account can only be created with an invitation, and only you can create
+one. An invitation is a link. Whoever holds the link can create an account,
+once, within 14 days.
+
+**Before you create one:** invitations go only to people you know, and to
+nobody but yourself until the privacy notice that names the vendors is
+published (section 18).
+
+### 8.1 Create an invitation
+
+1. Open the server's console (section 1).
+2. Type:
+
+   ```bash
+   sudo pilot-operator invite:create --count 1
+   ```
+
+3. Good: after a few seconds it prints
+
+   ```
+   Created 1 invitation. Each works once, until <a date and time>.
+   The codes are shown now and stored nowhere: they cannot be shown again.
+
+   Link: https://app.<domain>/invitation#<a long code>
+   Code: <the same long code>
+   ```
+
+4. Select the address after `Link:`, from `https` to the end of the line,
+   and copy it.
+5. Send it to the one person it is for (section 8.2).
+6. Type `clear`, so that the link is no longer on the screen.
+
+The link cannot be shown again. If you lost it before sending it, create
+another and let the lost one expire, or revoke it if you still have it
+somewhere.
+
+For several invitations at once, change the number: `--count 3` prints three
+links. One link per person; a link works once.
+
+Bad:
+
+| It says                                                                                                            | What to do                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Nothing is deployed yet, so there is no service to run a command on.`                                             | Deploy first (section 3).                                                                                                           |
+| `--count must be a whole number from 1 to 50.`                                                                     | Type the command again with `--count` and a number.                                                                                 |
+| The list of commands, starting `Usage:`                                                                            | Something was typed after the command that it does not take. Type it exactly as above.                                              |
+| `invite:create prints invitation links, so it only runs with its output on a terminal: not into a file or a pipe.` | Type the command by itself, with nothing after it but `--count 1`.                                                                  |
+| `The command failed (<a short word or code>).` and a line about the database                                       | The database could not be reached or is not set up. `sudo pilot-diagnose`, and share that. The failure line itself holds no secret. |
+
+**A label, if you want one.** A label is a note for you that is stored with
+the invitation, such as `pilot-1`. Add `--label` and nothing after it:
+
+```bash
+sudo pilot-operator invite:create --count 1 --label
+```
+
+It asks
+`A label for these invitations, such as pilot-1. NEVER A PERSON'S NAME, and nothing else that describes a person. (Enter for none):`.
+Type the label there, not after the command. It is 1 to 24 lower-case
+letters, digits or hyphens; anything else is refused and asked for again. **Never a person's
+name, initials, place of work or anything else that describes a person.** The
+command cannot tell a name from a note. The label stays in the database for
+as long as the invitation does (30 days after it was used or expired).
+
+### 8.2 Send the link
+
+- Send it **to the one person, alone**, in a channel where you already talk
+  with that person privately: a direct message or an email to them only.
+  Never in a group, never where others can read it.
+- Use the same kind of channel every time, and write in your table which
+  one. (Nobody has decided the channel for you; this rule is the least that
+  keeps a link from reaching the wrong person.)
+- Send the link and nothing that is not needed. The link holds nothing about
+  the person.
+- **Afterwards, delete it from where it passed through on your side:** the
+  clipboard (copy something else), any note you parked it in, and your own
+  copy of the message if the channel lets you. The person's copy stops
+  working the moment it is used.
+- If the person says the link does not work: it was used already, it is older
+  than 14 days, or it was revoked. Create a new one. Do not ask them to send
+  the link back to you.
+
+### 8.3 Revoke an invitation
+
+For a link that went to the wrong person or is no longer wanted. You need
+the link or its code.
+
+```bash
+sudo pilot-operator invite:revoke
+```
+
+It asks `Invitation code or link (not shown while you type):`. Paste the
+link or the code at that question and press Enter. Nothing appears as you
+paste.
+
+Good: `The invitation is revoked. It is refused from now on.`
+
+Bad:
+
+- `No invitation was revoked. The code is unknown, or the invitation was already used or revoked.`
+  If it was already used, an account exists: suspend or delete it (section
+  9).
+- `That is not an invitation code.` Paste the whole link, or only the part
+  after `#`.
+
+**If you no longer have the link or its code, there is no command that
+revokes it.** Only a scrambled form of the code is stored, so nothing can
+look an invitation up by anything else. It stops working by itself 14 days
+after it was created.
+
+## 9. Accounts: suspend, restore, sign out everywhere, delete
+
+All four ask for the account's email address at a question. **Never type
+the address after the command.** The address is shown as you type it, so
+that you can see a mistake; type `clear` afterwards.
+
+| To…                                             | Type                                       | Good                                                                      |
+| ----------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------- |
+| Suspend: sign the person out and stop new codes | `sudo pilot-operator account:suspend`      | `The account is suspended. Sessions ended: <a number>.`                   |
+| Restore: lift a suspension                      | `sudo pilot-operator account:restore`      | `The suspension is lifted. The person can sign in again.`                 |
+| Sign out everywhere (they can sign in again)    | `sudo pilot-operator account:end-sessions` | `Sessions ended: <a number>. The person has to sign in again everywhere.` |
+| Delete the account for good                     | `sudo pilot-operator account:delete`       | See 9.1                                                                   |
+
+Each asks `Email address of the account:`. Type the address and press Enter.
+
+Bad, for all four:
+
+- `No account has that email address.` Nothing was changed. Check the
+  spelling.
+- `That is not an email address.` Nothing was changed.
+- `Nothing is typed after "account:suspend". You will be asked for what it acts on.`
+  You typed the address after the command. Nothing was done with it, but it
+  is now in the journal's note of that command for 30 days. Type the command
+  by itself.
+- `The command failed (…).`: `sudo pilot-diagnose`, and share that.
+
+A suspended person is told nothing by the service: they are signed out, and
+codes they ask for do not arrive. Tell them yourself, from the contact
+mailbox, if they should know.
+
+### 9.1 Delete an account
+
+Use this when a person asks for their account to be deleted and cannot do it
+themselves in the app, for example because it is suspended. **Be sure the
+request comes from the account's own address** (section 19). A person who
+can sign in deletes the account in the app: "Your account" → "Delete your
+account", confirmed with a code sent to their address.
+
+```bash
+sudo pilot-operator account:delete
+```
+
+1. `Email address of the account:` Type the address, press Enter.
+2. It says `This deletes the account for good. It cannot be undone.` and
+   asks `Type DELETE in capital letters to go on, or anything else to stop:`.
+   Type `DELETE` and press Enter.
+
+Good:
+
+```
+The account is deleted and its sessions are ended. This cannot be undone.
+One closed-account record is kept until <a date 180 days from now>, as after deletion from the app.
+```
+
+`Stopped. Nothing was deleted.` means you typed something other than
+`DELETE`.
+
+The result is exactly what deletion in the app leaves. Section 19 lists what
+remains afterwards and for how long, and what else you do by hand (the email
+service's do-not-send list, your request list).
+
+## 10. Find the log lines of one request
+
+Every answer the API gives carries a **request identifier**: 36 letters,
+digits and hyphens, such as `0b36b820-40ab-40de-8649-93536bfe6b7a` (a made-up
+one). The API writes the same identifier in its log lines for that request.
+The identifier names a request, not a person, and the lines hold no email
+address, network address, code or secret. They are kept for 30 days,
+including across deploys.
+
+**What you can and cannot get from a member.** The identifier travels with
+every answer (in the header `X-Request-Id`, and as `requestId` inside an
+error), but **the app's screens do not show it**: a screen says, for
+example, "Something went wrong. Please try again." and no more. So a member
+cannot read an identifier out to you. There are two ways to find a request.
+
+### 10.1 By time (what you will usually do)
+
+1. Ask the member **when** it happened, to within a few minutes, and **what
+   they were doing** (signing in, entering the code, deleting the account).
+   Never ask for a code, and do not ask them to send a screenshot of an
+   email.
+2. The server's clock is in UTC. India is 5 hours 30 minutes ahead: 14:10 in
+   India is 08:40 UTC, on the same date unless it is before 05:30 in India,
+   when UTC is still the day before.
+3. In the server's console, with a start a few minutes before and an end a
+   few minutes after, each written as `YYYY-MM-DD HH:MM` in UTC:
+
+   ```bash
+   sudo journalctl -t pilot-api --since "<date> <time>" --until "<date> <time>" --output cat --no-pager | grep -v '/v1/health/ready'
+   ```
+
+   For example `--since "2026-12-10 08:30" --until "2026-12-10 08:50"`. The
+   last part of the command leaves out the check the server makes of itself
+   every 30 seconds.
+
+4. Good: a handful of lines, one request on each, oldest first. Find the one
+   whose `route` fits what the member was doing (the table below) and whose
+   `time` fits. Its `requestId` is the identifier; 10.2 then shows every line
+   of that request.
+
+Nothing printed: no request reached the API in those minutes. Widen the
+times. If still nothing, the request never arrived: the member's connection,
+or the web server answering by itself while the API was restarting (that
+answer has no identifier).
+
+### 10.2 By identifier
+
+When you have an identifier, from 10.1 or from your own browser (10.3):
+
+```bash
+sudo journalctl -t pilot-api --since "-30 days" --output cat --no-pager | grep -F "<request identifier>"
+```
+
+Good: one line or a few, the last of them the request itself. They look like
+this (a made-up example of a code that was not accepted):
+
+```
+{"level":"info","time":"2026-12-10T08:41:07.874Z","event":"verification_failed","requestId":"0b36b820-40ab-40de-8649-93536bfe6b7a","code":"code_not_accepted"}
+{"level":"info","time":"2026-12-10T08:41:07.874Z","event":"request","requestId":"0b36b820-40ab-40de-8649-93536bfe6b7a","method":"POST","route":"/v1/sign-in/sessions","status":400,"durationMs":3.5}
+```
+
+Nothing printed: the identifier was mistyped, or the request is older than
+30 days, or it was not this service.
+
+### 10.3 Getting an identifier yourself
+
+When you can make the problem happen with your own account, on a computer
+(a phone's browser cannot show this):
+
+1. Open `https://app.<domain>` in a desktop browser and open its developer
+   tools (F12, or the browser's menu → More tools → Developer tools). Choose
+   the **Network** tab.
+2. Do what fails.
+3. Click the request to an address starting `/v1/` that is marked red or has
+   the status you are after. Under **Headers**, **Response headers**, find
+   `x-request-id`. The same value is in the **Response** tab as `requestId`
+   when the answer is an error.
+
+### 10.4 Reading the lines
+
+| In the line                                                               | Meaning                                                                                                                                                                        |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"event":"request"`                                                       | One request: its `method`, `route`, `status` and how long it took in milliseconds.                                                                                             |
+| `"route":"/v1/sign-in/codes"`                                             | Somebody asked for a code to sign in or sign up. The answer is always 202, whether or not a code is sent.                                                                      |
+| `"route":"/v1/sign-in/sessions"`                                          | `POST`: a code was entered. 200 signed in; 400 the code or the invitation was not accepted. `DELETE` on `/v1/sign-in/sessions/current`: signed out.                            |
+| `"route":"/v1/invitations/check"`                                         | An invitation link was opened. 200 usable; 400 not usable.                                                                                                                     |
+| `"route":"/v1/account"`                                                   | `GET`: the account screen. `DELETE`: the account was deleted (200) or the code was not accepted (400). `/v1/account/deletion-codes`: a code to confirm deletion was asked for. |
+| `"status":401`                                                            | Not signed in, or the session has ended.                                                                                                                                       |
+| `"status":429`                                                            | Too many tries in an hour, from that address or that network. The person waits and tries again.                                                                                |
+| `"status":500` with `"event":"unhandled_error"` before it                 | A fault in the service. This is one to report.                                                                                                                                 |
+| `"status":503` on `/v1/health/ready`, or `"event":"database_unreachable"` | The API could not reach its database.                                                                                                                                          |
+| `"event":"verification_failed"`                                           | Why a code was refused, as a word such as `code_not_accepted`. Never the code itself.                                                                                          |
+| `"event":"background_task_failed"` with `"reason":"email_…"`              | An email could not be handed to the email service (section 17 lists the reasons). The identifier is the one of the request that asked for the code.                            |
+| `"event":"caller_address_unusable"`                                       | The API was not told the caller's network address. This must never appear; if it does, say so at once (section 17).                                                            |
+
+**What to share.** The rule stands: only `sudo pilot-diagnose` output is
+pasted to the assistant. Do not paste the lines from the commands above. Tell
+it in your own words what you found: the route, the status, the event's name,
+the time, and the identifier (which is random and names nobody). If the
+assistant needs the lines themselves, make the problem happen again and run
+`sudo pilot-diagnose` straight afterwards: it prints the API's last 50 lines
+through its filter.
+
+## 11. Monitoring: when "The service is not well" arrives
+
+Every 15 minutes GitHub looks at the service from outside (the workflow
+called **Monitor**). When a check fails it opens an issue in the repository
+called **The service is not well**, assigned to you, and GitHub notifies you
+as it does for any issue assigned to you. ("You" is the owner of the
+repository, unless a repository variable `FOUNDER_LOGIN` names another
+account.) While the fault lasts the same issue is updated; when every check
+passes again the issue is closed by itself with "Every check passes again".
+
+**How fast.** Scheduled runs on GitHub can start late or be dropped when
+GitHub is busy. Expect to hear of a fault **normally within an hour**, not
+within 15 minutes.
+
+**The schedule can switch itself off.** GitHub disables a schedule after 60
+days without activity in a public repository. It says so by email and on the
+**Actions** page. To switch it on again: **Actions** → **Monitor** →
+**Enable workflow** (**not yet confirmed on the real service**). The monthly
+look of section 17 checks that the newest Monitor run is less than an hour
+old.
+
+The issue and the run's log are public, so they never hold the domain, the
+address or anything the server sent: only which check failed and one of a
+fixed set of reasons.
+
+### 11.1 What to do first
+
+1. Open the issue and read the lines that start `FAIL`.
+2. Open the app on your phone, on mobile data. Does the sign-in screen
+   appear?
+3. Open the server's console and run `sudo pilot-diagnose`.
+4. Find the failing check below.
+
+### 11.2 The seven checks
+
+| Check         | It fails when                                                                                                                                                                                                     | What it means, and what to do                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`       | `no answer over HTTPS`, `answered with status <number>`, `the answer is not JSON`, `the answer does not say ready`                                                                                                | The API is down, or cannot reach its database (status 503), or the web server is down or shows a certificate that is not trusted. In `pilot-diagnose`: if `api` or `web` is not `running`, `sudo pilot-redeploy current`. If the API runs and readiness says 503, the database is the cause: in the host's control panel, is the database active, and is the server still its only trusted source? Share the diagnose output.                       |
+| `purge`       | `no purge has succeeded since the API started`, `the last purge was <number> hours ago, more than 26`, `readiness could not be read`, `the time of the last purge is not a time`                                  | The API deletes what is past its time every six hours; that has stopped working. Records may be kept longer than promised. In `pilot-diagnose`, "purges that failed" counts the failures. Run `sudo pilot-operator data:purge` now (it deletes what is due and prints six counts), then `sudo pilot-redeploy current` to start the schedule again, and share the diagnose output.                                                                   |
+| `certificate` | `<a name>: no answer with a certificate this machine trusts`, `<a name>: the certificate expires in <number> days, not more than 7`, `<a name>: the certificate has no end date`                                  | The web server renews certificates by itself about a month before they end; renewal is failing, or a name answers with the wrong certificate. Check `names` and `ports` below pass, and that the DNS record of type CAA still names `letsencrypt.org` (checklist section E). Do not restart again and again: the certificate authority limits how often it will be asked. Share the diagnose output; the web server's last lines say what it tried. |
+| `names`       | `<a name>: the name does not point at the server's address alone`, `<a name>: the name has no address`, `<a name>: the name has an IPv6 address`, `<a name>: the name could not be looked up` (also `… for IPv6`) | A DNS record at the registrar is not what the checklist set, or `SERVER_ADDRESS` in `pilot-settings` is not the server's reserved address. If you changed neither: **somebody else may have changed your DNS. Go to section 20.**                                                                                                                                                                                                                   |
+| `ports`       | `port <number> does not answer` (22, 80 or 443), or `port <numbers> answers and must not`                                                                                                                         | The first: the server is off, or the firewall is too strict (checklist step C.3). The second is serious: something answers from outside that must not. In the host's control panel, the firewall `pilot-web` must have exactly three inbound rules and be applied to the server. If it is as it should be and the check still fails, go to section 20.                                                                                              |
+| `redirect`    | `<a name>: plain HTTP is not redirected to HTTPS`, `<a name>: something is sent over plain HTTP besides the redirect`, `<a name>: no answer over plain HTTP`                                                      | The web server's configuration is not what was tested, or port 80 is closed. If it began with a deploy: `sudo pilot-redeploy previous`, and say so.                                                                                                                                                                                                                                                                                                 |
+| `headers`     | `<which answer>: <a header's name> is missing`, `… is not what it must be`, `<which answer>: no answer`                                                                                                           | A protection the web server adds to every answer is gone. If it began with a deploy: `sudo pilot-redeploy previous`, and say so. Do not leave it until morning: these headers are part of what protects a signed-in member.                                                                                                                                                                                                                         |
+
+`<a name>` is one of "the member app", "the public site" and "the www name".
+Any check can also say `the check itself could not run`, which is a fault of
+the check and not of the service: share the run's address with the assistant.
+
+A run can also fail before any check with a line such as
+`DOMAIN is not set to a bare domain.` or
+`SERVER_ADDRESS is not set to an IPv4 address.`: a
+secret of `pilot-settings` is missing or mistyped (checklist step G.9).
+
+### 11.3 The drill
+
+Do this once after the first deploy (task 6.2 of the change), and **again
+after any change to `.github/workflows/monitor.yml` or
+`deploy/monitor/check.mjs`**. It proves that a fault really reaches you.
+
+1. Stop the API (section 5):
+
+   ```bash
+   sudo docker stop pilot-api-1
+   ```
+
+2. On GitHub: **Actions** → **Monitor** → **Run workflow**, or wait for the
+   next scheduled run.
+3. Good: the run is red; an issue "The service is not well" appears,
+   assigned to you, with `FAIL  ready` among its lines; and you are notified
+   the way you would be at night (look at your phone).
+4. Start the API again:
+
+   ```bash
+   sudo pilot-redeploy current
+   ```
+
+5. Run **Monitor** again. Good: all seven lines say `ok`, and the issue is
+   closed by itself.
+
+Bad: no issue, or no notification. Then a real fault would not reach you
+either. Say so before anybody is invited.
+
+## 12. The database
+
+The database is a managed one beside the server (checklist section A). The
+host backs it up daily and can take it back to any moment of the last seven
+days. The service signs in as its own user, `app`, which owns only what it
+created. The administrator, `doadmin`, is used once, by one command, and its
+password is reset straight afterwards.
+
+Rules:
+
+- **Never use the administrator for the service.** The service refuses it,
+  and so does `pilot-prepare-database`.
+- **Never run the migrations as the administrator.** They run by themselves,
+  as the service's user, at every deploy.
+- **Never edit `/etc/pilot/database.env` by hand.** The deploy then fails
+  with `deploy: failed (settings)`, because the stored connection string is
+  no longer in the form that checks the database's certificate. The only way
+  to change it is `sudo pilot-set-secret DATABASE_URL` (section 13.2).
+- **Backups are used only to restore the whole database.** Never to look
+  something up, and never to bring back one person's data.
+- **Destroying the database cluster destroys its backups with it.** There is
+  no second copy anywhere.
+- The database's "Trusted sources" hold the server and nothing else: never
+  your home address, never "everyone".
+
+### 12.1 Prepare the database
+
+Do this before the first deploy (checklist steps F.7 and F.8), and again
+**whenever the database or its user `app` has been made anew**. Without it a
+deploy stops with `deploy: failed (migration)`.
+
+1. In the host's control panel, on the database's page, **Users &
+   Databases**: beside the user `doadmin`, show its password and copy it.
+2. In the server's console:
+
+   ```bash
+   sudo pilot-prepare-database
+   ```
+
+3. It says the service's user cannot create its tables yet and asks
+   `The password of the database's administrator "doadmin" (not shown while you paste):`.
+   Paste the password **at that question** and press Enter. Nothing appears
+   as you paste.
+4. Good: a line starting `PREPARED:`, then three lines about the database's
+   own log, then `NOW RESET THE ADMINISTRATOR'S PASSWORD.`
+5. **Reset the administrator's password at once.** In the host's control
+   panel: the database, **Users & Databases**, the `…` menu beside `doadmin`,
+   **Reset password**. The password that was typed on the server then no
+   longer exists.
+6. Run the command once more:
+
+   ```bash
+   sudo pilot-prepare-database
+   ```
+
+   Good: a line starting `ALREADY PREPARED:`, and it asks for nothing.
+
+7. **Write the three log lines in your table** every time they are printed:
+   `log_min_duration_statement`, `log_statement` and `log_error_verbosity`.
+   **`log_min_duration_statement` must be `-1`** (off) before anybody is
+   invited. The database's own log can print a member's email address in the
+   line about a slow statement; `-1` means it writes no such line. If it is
+   anything else, say so and invite nobody.
+
+On another host the administrator may have another name. Then:
+`sudo pilot-prepare-database --administrator <name>`.
+
+Bad:
+
+| It says                                                                        | What it means                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A line starting `COULD NOT SIGN IN to the database as the service's own user.` | Before it asked for anything: the server cannot reach the database (is the server its trusted source?), or the certificate in `/etc/pilot` is not this database's, or the stored string is wrong. |
+| A line starting `COULD NOT SIGN IN as "doadmin":`                              | The password was not right. It asks again: paste it again at the question, or press Enter to stop.                                                                                                |
+| A line starting `REFUSED:`                                                     | The service is set up to sign in as the administrator, or as a user that can create users or databases. Make a plain user `app` and set its connection string (section 13.2).                     |
+| A line starting `THE DATABASE REFUSED:` or `THE TWO RIGHTS WERE GIVEN, BUT`    | Reset the administrator's password all the same, and ask for help with that line. It holds no secret.                                                                                             |
+| `The stored connection string is not in the form "pilot-set-secret" writes.`   | Set it again: `sudo pilot-set-secret DATABASE_URL` (section 13.2).                                                                                                                                |
+
+Every one of these lines may be shared: none repeats anything that was
+typed.
+
+### 12.2 Practise a restore (once, before anybody else has an account)
+
+Task 6.3 of the change. It proves that a backup can be brought back and that
+you can do it. Do it in one sitting, on a day when only you have an account.
+The running service stays on the real database; only the stored connection
+string is pointed at the copy for a few minutes, to look into it.
+
+The host's screens for this are **not yet confirmed on the real service**.
+Look for what each step names.
+
+1. In the host's control panel, open the database `pilot-db`. Look for
+   **Backups** or **Restore from backup**. Choose **the latest moment**
+   offered (a point in time, as late as it lets you), not an earlier day.
+   Restoring makes a **new** database cluster beside the old one. Name it
+   `pilot-db-copy`. Wait until it is active.
+2. **Before anything else: set the copy's trusted sources.** On the copy's
+   page, **Settings** → **Trusted sources**: add the server, by choosing the
+   Droplet from the list. It must be the only entry. A copy does not inherit
+   this from the original, and until it is set the copy can be reached from
+   anywhere by whoever has a password.
+3. From the copy's **Connection details** choose the network **VPC
+   network**, the user **app**, the database **app**, the format
+   **Connection string**, and copy it. Then:
+
+   ```bash
+   sudo pilot-set-secret DATABASE_URL
+   ```
+
+   Paste at its question. Good: a line starting `DATABASE_URL: stored.`
+   **Do not restart the service now.**
+
+4. Ask the copy whether the server can reach it as the service's user:
+
+   ```bash
+   sudo pilot-prepare-database
+   ```
+
+   Good: a line starting `ALREADY PREPARED:`. The copy is reached, and the
+   certificate already on the server proves it. Go to step 5.
+
+   If it asks for the administrator's password, the copy did not keep the
+   two rights: paste the **copy's** `doadmin` password. The copy is
+   destroyed below, so nothing has to be reset.
+
+   If it answers with a line starting
+   `COULD NOT SIGN IN to the database as the service's own user.`: look at
+   step 2 again first. If the trusted source is right, the copy has a
+   certificate of its own. Then, and only then, download the CA certificate from the copy's page and put it on the
+   server as in checklist steps F.1 and F.2, and run the command again.
+   **Know what that does:** the running service reads that file every time
+   it opens a connection to the database, so from this moment until step 6
+   has put the original certificate back, the app will show "cannot connect"
+   and the monitoring check may open an issue. That is acceptable in this
+   drill only because nobody but you has an account.
+
+5. Ask the copy whether your own test account is in it:
+
+   ```bash
+   sudo pilot-operator account:end-sessions
+   ```
+
+   Type your own address at the question. Good:
+   `Sessions ended: <a number>. The person has to sign in again everywhere.`
+   That answer comes from the copy, and proves it holds your account.
+   `No account has that email address.` means the copy does not hold it: the
+   restore did not bring back what it should. Say so.
+
+6. **Point the server back at the real database.** If you replaced the
+   certificate in step 4, first put the original's back (checklist steps F.1
+   and F.2, from the page of `pilot-db`). Copy the original's connection
+   string as in step 3, and:
+
+   ```bash
+   sudo pilot-set-secret DATABASE_URL
+   ```
+
+7. Check, then restart so that nothing is left in doubt:
+
+   ```bash
+   sudo pilot-prepare-database
+   ```
+
+   Good: a line starting `ALREADY PREPARED:`. Then:
+
+   ```bash
+   sudo pilot-redeploy current
+   ```
+
+   Good: `deploy: ok`. Open the app on your phone: you are still signed in.
+   (The sessions that step 5 ended were the copy's.)
+
+8. **Destroy the copy** in the host's control panel (`pilot-db-copy`,
+   **Destroy**). Read the name twice before confirming: destroying
+   `pilot-db` would destroy the real data and its backups.
+9. Write in your table: the date of the drill, and whether the copy had a
+   certificate of its own. You will want to know that in a real restore.
+
+### 12.3 Restore the database for real
+
+When the database is lost or damaged, or when a version must be undone past
+a change marked `cannot-be-undone` (section 4).
+
+**What a restore brings back that should stay gone.** A backup is the
+database as it was at one moment. Everything after that moment is undone: an
+account deleted since then **exists again, with its sessions**; a suspension
+made since then is lifted; a person who signed out since then is signed in
+again; an invitation revoked since then works again. So the service **stays
+closed** until the steps below have put those right.
+
+1. **Write down the time now** (in your incident list, section 20). Note the
+   last time you know the database was right.
+2. **Close the service.** Nobody may sign in until the end of this procedure:
+
+   ```bash
+   sudo docker stop pilot-web-1
+   ```
+
+   ```bash
+   sudo docker stop pilot-api-1
+   ```
+
+3. In the host's control panel, restore as in 12.2 step 1, choosing **the
+   latest moment** that is still before the damage. The later the moment,
+   the less is undone. Name the new cluster `pilot-db-2` (or the next
+   number). **Not yet confirmed on the real service.**
+4. **Before anything else: set the new cluster's trusted sources** to the
+   server alone (12.2 step 2).
+5. Download the new cluster's CA certificate from its page and put it on the
+   server as in checklist steps F.1 and F.2. (The service is closed, so this
+   interrupts nothing.) Store the new cluster's connection string (12.2 step 3) and check it (12.2 step 4): a line starting `ALREADY PREPARED:` is
+   good. If `pilot-prepare-database` asks for the administrator's password,
+   give the new cluster's, and **reset it straight afterwards** as in 12.1.
+6. **Run the purge on the restored data,** while the service is closed. It
+   deletes everything that was already past its time, or has passed it since
+   the backup's moment:
+
+   ```bash
+   sudo pilot-operator data:purge
+   ```
+
+   Good: `Deleted what has been kept as long as it may be:` and six counts.
+
+7. **Apply again every deletion and suspension made after the backup's
+   moment.** Take them from your request list (section 19) and your own
+   notes of what you did:
+   - for each account you deleted on request since then:
+     `sudo pilot-operator account:delete`;
+   - for each account you suspended since then:
+     `sudo pilot-operator account:suspend`;
+   - for each person who asked to be signed out, or reported a lost phone,
+     since then: `sudo pilot-operator account:end-sessions`;
+   - for each invitation you revoked since then, if you still have its link:
+     `sudo pilot-operator invite:revoke`. If you do not have the link, it
+     cannot be revoked again (section 8.3); it expires 14 days after it was
+     created.
+
+   `No account has that email address.` is a good answer here: that deletion
+   was already in the backup.
+
+8. **What you cannot know.** A member who deleted their own account in the
+   app after the backup's moment left no trace outside the database. If the
+   moment you restored to is more than a few minutes before the service was
+   closed, you cannot be sure nobody did. Then **tell all members that a
+   restore happened**, from the contact mailbox, in plain words: when, that
+   anything they did in the app after that time was undone, and that a
+   person who deleted their account since should do it again or write to
+   you. This is what the specification requires when a deletion cannot be
+   identified.
+9. **Open the service:**
+
+   ```bash
+   sudo pilot-redeploy current
+   ```
+
+   Good: `deploy: ok`. Then `sudo pilot-diagnose`: readiness is 200. Sign in
+   on your phone.
+
+   If you restored in order to go back past a change marked
+   `cannot-be-undone`, the moment you restored to is before that version was
+   deployed, and here you type `sudo pilot-redeploy previous` instead, so
+   that the version from before the change runs.
+
+10. In the host's control panel, check the new cluster makes backups of its
+    own (its **Backups** page lists them, within a day). Check the three log
+    settings printed in step 5 and write them in your table.
+11. **The old cluster.** Leave it, untouched and unused, until the new one
+    has run for a week and has backups of its own. Then destroy it.
+    Destroying it destroys its backups; until then they are the only copy of
+    what the old one held.
+12. Write in your incident list what was done and when. If the restore
+    followed a fault that may have exposed data, section 20 applies.
+
+## 13. Replace a secret
+
+A secret is replaced when it may have been seen by anyone, when a person or
+a tool that knew it should no longer, and for the image token every 90 days.
+
+The rules for typing one, every time:
+
+- Paste **only** at the question the command asks, never at the `$` prompt.
+- `pilot-set-secret` refuses a value that cannot be right, says why without
+  repeating it, and **asks again**. Paste again at the question. To give up,
+  press Enter on an empty line. Do not close the console or press Ctrl+C
+  while a paste may still be on its way: what arrives after the command has
+  ended lands at the `$` prompt, on the screen.
+- A replaced secret takes effect only when the service is restarted:
+  `sudo pilot-redeploy current`.
+
+What each replacement breaks:
+
+| Secret                                          | Where it lives                                           | Replace it with | What breaks                                                                                                                                                               |
+| ----------------------------------------------- | -------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The signing key                                 | The server, `/etc/pilot/api.env`                         | 13.1            | Codes that were sent and not yet used stop working; the person asks for a new one. The counts behind the hourly limits start again. Nobody is signed out.                 |
+| The database's password (the connection string) | The host; the server, `/etc/pilot/database.env`          | 13.2            | Between resetting the password and restarting, the service cannot reach its database: a few minutes of "cannot connect". Nobody is signed out.                            |
+| The email service's sending credential          | The email service; the server, `/etc/pilot/api.env`      | 13.3            | Nothing, when done in the order given. If the old one is deleted first, no sign-in email goes out until the new one is in place; people already signed in are unaffected. |
+| The deploy key                                  | GitHub, `production`, `DEPLOY_SSH_KEY`                   | 13.4            | Deploys from GitHub answer `no-answer` until the new key is entered there. The running service is untouched.                                                              |
+| The server's host key                           | GitHub, `production`, `SERVER_HOST_KEY`                  | 13.5            | It changes only when the server is made anew. Until the new one is entered, deploys answer `no-answer`.                                                                   |
+| The image token                                 | GitHub (your account); the server, root's Docker sign-in | 13.6            | When it has expired (90 days): only a **new** version cannot be fetched (`pull`). The running version, going back and restarting are unaffected.                          |
+| The administrator's password (`doadmin`)        | The host only                                            | 13.7            | Nothing. Nothing uses it.                                                                                                                                                 |
+| The server's root password                      | Your password manager; the host                          | 13.8            | Nothing over the network. It opens the host's Recovery Console only.                                                                                                      |
+
+### 13.1 The signing key
+
+Nobody ever sees this key; the server makes it. Replace it at once if the
+files in `/etc/pilot` may have been read by anyone, or if a copy of the
+database may have been taken.
+
+```bash
+sudo pilot-set-secret SIGN_IN_CODE_KEY
+```
+
+It says
+`A signing key is already set. A new one makes every code that has been sent and not yet used stop working.`
+and asks `Type REPLACE to make a new one, or anything else to keep it:`.
+Type `REPLACE`.
+
+Good:
+`SIGN_IN_CODE_KEY: a new key was made and stored. It was not shown, and nobody needs it.`
+Then:
+
+```bash
+sudo pilot-redeploy current
+```
+
+Good: `deploy: ok`.
+
+### 13.2 The database's password
+
+**Not yet confirmed on the real service** for the host's screens. Do it at a
+quiet hour: the service is unreachable for the minutes between steps 1 and 4.
+
+1. In the host's control panel, the database, **Users & Databases**: the `…`
+   menu beside the user **app**, **Reset password**.
+2. **Connection details**: network **VPC network**, user **app**, database
+   **app**, format **Connection string**. Press **Copy**.
+3. In the server's console:
+
+   ```bash
+   sudo pilot-set-secret DATABASE_URL
+   ```
+
+   It asks
+   `The connection string of the database, as its host shows it (not shown while you paste):`.
+   Paste and press Enter.
+
+   Good:
+   `DATABASE_URL: stored. The service will check the database's certificate against /etc/pilot/database-ca.crt.`
+
+   If it says `STOP, AND DO NOT PASTE THE CONNECTION STRING`, the database's
+   certificate is not on the server: do checklist steps F.1 and F.2, then
+   this step again. If it refuses the value, it says why (it is not a
+   connection string, or it holds a character that cannot be stored, or it
+   asks for the certificate not to be checked) and asks again.
+
+4. Check, then restart:
+
+   ```bash
+   sudo pilot-prepare-database
+   ```
+
+   Good: `ALREADY PREPARED:`. Then:
+
+   ```bash
+   sudo pilot-redeploy current
+   ```
+
+   Good: `deploy: ok`, and `sudo pilot-diagnose` shows readiness 200.
+
+5. Clear the clipboard (copy something else).
+
+### 13.3 The email service's sending credential
+
+The email service's dashboard is as sensitive as the database: whoever can
+open it can read the sign-in emails of the last 30 days. Its screens here
+are **not yet confirmed on the real service**.
+
+In this order nothing breaks:
+
+1. In the email service's dashboard (Resend): **API Keys** → **Create API
+   Key**. Name: `pilot-sending` and today's date. Permission: **Sending
+   access**. Domain: your domain, not "all domains". Copy the key it shows;
+   it is shown once.
+2. In the server's console:
+
+   ```bash
+   sudo pilot-set-secret RESEND_API_KEY
+   ```
+
+3. It asks
+   `The credential of the email service, limited to sending (not shown while you paste):`.
+   Paste the key at that question and press Enter. Nothing appears as you
+   paste.
+
+   Good:
+
+   ```
+   RESEND_API_KEY: stored.
+   The running service keeps what it had until it is restarted: sudo pilot-redeploy current
+   ```
+
+   If it answers
+   `RESEND_API_KEY: that is not a credential as the email service shows it: 8 to 200 letters, digits, "_" and "-", with no spaces.`,
+   the paste was not the key (often a connection string or two lines). It
+   asks again: copy the key once more and paste it at the question. To give
+   up, press Enter on the empty question; it then says
+   `RESEND_API_KEY: nothing was entered. Nothing was changed.` and the old
+   credential is still in place.
+
+4. Restart, so that the service uses the new credential:
+
+   ```bash
+   sudo pilot-redeploy current
+   ```
+
+   Good: `deploy: ok`.
+
+5. **Prove it sends.** On your phone, sign out of the app and sign in again.
+   The email with the code arrives within a minute.
+
+   If it does not arrive after two minutes:
+
+   ```bash
+   sudo pilot-diagnose
+   ```
+
+   "emails that could not be handed over" is 1 or more, and a line holds
+   `"reason":"email_refused"`: the email service did not accept the new key
+   (it was made for another domain, or without sending access). Make a new
+   key and do steps 1 to 5 again. The old key still exists, so do not delete
+   it yet.
+
+6. **Only now delete the old key** in the dashboard: the `…` menu beside it,
+   delete. The dashboard then lists one key, with sending access for your
+   domain only, and one user.
+7. Clear the clipboard (copy something else).
+
+**If the old credential may have been seen by somebody else,** change the
+order: delete the old key in the dashboard **first**, then steps 1 to 5.
+Sign-in emails fail for those few minutes; people who are signed in notice
+nothing. A leaked sending credential can send email as the service; it
+cannot read past emails or the list of recipients.
+
+### 13.4 The deploy key
+
+Replace it if the secret `DEPLOY_SSH_KEY` may have been read, and after any
+doubt about who can change the `production` environment.
+
+```bash
+sudo pilot-new-deploy-key
+```
+
+It prints two things, once: the private key under
+`1. The secret DEPLOY_SSH_KEY.` and one line under
+`2. The secret SERVER_HOST_KEY.` **The old key stops working at once.**
+
+1. On GitHub: **Settings** → **Environments** → `production` →
+   `DEPLOY_SSH_KEY` → update its value with the first block, every line from
+   `-----BEGIN OPENSSH PRIVATE KEY-----` to
+   `-----END OPENSSH PRIVATE KEY-----`.
+2. The second line is the server's host key. It has not changed unless the
+   server was rebuilt; you need not enter it again.
+3. Type `clear`. The key exists on GitHub only. If it was not copied in
+   time, run the command again.
+4. This was a change to the environment: do the check of section 7.
+
+### 13.5 The server's host key
+
+The line in `SERVER_HOST_KEY` is how the deploy recognises the server. It is
+made when the server is made and changes only with a rebuild (section 14),
+which enters the new one. There is nothing to replace otherwise.
+
+**If a deploy answers `no-answer` and you did not rebuild the server, do not
+"fix" it by entering whatever key the address now shows.** A changed key at
+the same address can mean that something else is answering there. Section 20.
+
+### 13.6 The image token (every 90 days)
+
+The token lets the server fetch the two private images. Put its end date in
+your calendar and renew it a week before. **Not yet confirmed on the real
+service.**
+
+1. On GitHub: your picture → **Settings** → **Developer settings** →
+   **Personal access tokens** → **Tokens (classic)** → **Generate new token
+   (classic)**. Note: `pilot server, read images`. Expiration: **90 days**.
+   Tick exactly one box: **read:packages**. **Generate token** and copy it.
+2. In the server's console:
+
+   ```bash
+   sudo docker login ghcr.io --username <your GitHub user name>
+   ```
+
+   At `Password:` paste the token and press Enter. Nothing appears as you
+   paste. Good: `Login Succeeded`.
+
+3. On GitHub, delete the old token from the same page.
+4. Write the new end date in your table and your calendar.
+
+It needs no restart. If it has already expired, nothing is wrong with the
+running service: only the next deploy of a new version would fail with
+`deploy: failed (pull)`.
+
+### 13.7 The administrator's password of the database
+
+In the host's control panel, the database, **Users & Databases**: the `…`
+menu beside `doadmin`, **Reset password**. Do it straight after every time
+it was typed on the server (section 12.1), and whenever it may have been
+seen. Nothing uses it, so nothing breaks.
+
+### 13.8 The server's root password
+
+It is in your password manager and nowhere else. Nobody can log in with it
+over the network. It is asked for only by the host's Recovery Console, which
+itself needs your host account. If it may have been seen together with
+access to the host account, the host account is the problem: section 20.
+There is no `pilot-` command that changes it; a rebuild (section 14) sets a
+new one.
+
+## 14. Rebuild the server
+
+**A server is never repaired by hand.** If the start-up script did not
+finish, or you cannot tell which of its protections are in place, or
+somebody may have been inside it: destroy it and make it again. Nothing that
+matters lives only on the server.
+
+What is lost with the old server, and what it means:
+
+- The secrets in `/etc/pilot`: entered again below. The signing key is made
+  new, so codes that were sent and not yet used stop working.
+- The certificates: the web server obtains new ones at its first start. Do
+  not rebuild several times in one week: the certificate authority limits
+  how many certificates it gives for the same names.
+- The journal: the last 30 days of log lines are gone. If the rebuild
+  follows a suspected breach, save `sudo pilot-diagnose` output first
+  (section 20).
+- The deploy key, the host key and the image sign-in: made again below.
+
+The database is not on the server and is untouched. Members are still
+signed in when the service is back.
+
+**The last way in.** If the console cannot log in as `admin` but the server
+runs, the host's **Recovery Console** logs in as root with the password from
+your password manager (**not yet confirmed on the real service**). Use it
+for one thing: `sudo pilot-diagnose`, to have something to share. Then
+rebuild.
+
+Steps. The letters are the checklist's sections; follow each there.
+
+1. If the old server still runs and is to be replaced, close the service
+   first (section 5), so that two servers never answer at once.
+2. **B**: make a new server from `deploy/server/start-up.sh`, with the
+   newest commit on `main` in `COMMIT=`, and a new root password in your
+   password manager.
+3. **C.1**: move the reserved address to the new server (in the host's
+   control panel, **Networking** → **Reserved IPs**: reassign it). **Never
+   release the reserved address while the domain's records point at it.** A
+   released address can be given to somebody else, who would then receive
+   your members' visits. If the address did change, for any reason: change
+   the three DNS records of type A (checklist section E), and
+   `SERVER_ADDRESS` in **both** environments.
+4. **C.2 and C.3**: apply the firewall `pilot-web` to the new server.
+5. **C.4**: in the database's **Trusted sources**, add the new server and
+   remove the old one, so that the new server is the only entry. The entry
+   is the server itself, so this is needed even when the address is the same.
+6. **D**: look at the server. If its start-up did not finish, destroy it and
+   start again from step 2.
+7. **F.1, F.2**: the database's certificate. **F.5**: `sudo pilot-set-secret`
+   (it makes a new signing key, and asks for the connection string and the
+   email credential; make a new email key for this as in section 13.3, and
+   delete the old key afterwards).
+8. **F.7**: `sudo pilot-prepare-database`. With the same database it answers
+   `ALREADY PREPARED:` and asks for nothing.
+9. **G.6**: `sudo pilot-new-deploy-key`, and enter **both** things it prints
+   in `production`: `DEPLOY_SSH_KEY` and `SERVER_HOST_KEY`. A new server has
+   a new host key.
+10. **H**: a new image token and `sudo docker login` (section 13.6). Delete
+    the old token on GitHub.
+11. Deploy (section 3). It is this server's first deploy, so there is no
+    previous version to go back to yet.
+12. **J**: run **Monitor** by hand. All seven lines say `ok`.
+13. Do the check of section 7: the environment changed.
+14. Destroy the old server in the host's control panel, if it still exists.
+    After a suspected breach, a professional may want to look at it first:
+    then switch it off instead and keep it until you are told (section 20).
+15. Do the looks of section 17 that follow a first deploy and a restart.
+    Write the new commit and dates in your table.
+
+If the rebuild followed a suspected breach, the secrets that were on the old
+server are replaced at their source as well: reset the password of the
+database's user `app` (section 13.2) before step 7, and delete the old email
+key before making the new one.
+
+## 15. Raise the base images (every month)
+
+The two images are built on top of two public ones: Node (for the API and
+for building) and Caddy (the web server). Each is named in the repository
+by an exact version and a fingerprint, so nothing changes by itself. That
+also means their security fixes arrive only when somebody raises them. Once
+a month:
+
+1. Ask the assistant: "Raise the base images to their current versions and
+   fingerprints, as `deploy/README.md` describes, and open a pull request."
+   The files that hold them:
+   - `deploy/api.Dockerfile`: two lines that start `FROM node:`;
+   - `deploy/web.Dockerfile`: one line that starts `FROM node:` and one that
+     starts `FROM caddy:`;
+   - `.node-version`, which must name the same Node version;
+   - for the checks only: the Postgres image in `deploy/compose.ci.yaml` and
+     `deploy/test/images.test.mjs`, and the registry image in
+     `deploy/test/lib/arrangement.mjs`.
+2. **The pull request with green checks is the proof.** The jobs "Container
+   images" and "Production arrangement on one origin" build both images on
+   the new bases and run the whole arrangement on them. A red check means
+   the new base broke something: do not merge.
+3. Merge it. This change touches `deploy/*.Dockerfile`, so the security
+   review of section 3.1 applies: ask for it, and read its conclusion.
+4. Deploy (section 3).
+
+The server's own system (Ubuntu and Docker) updates itself every night and
+restarts at 03:00 India time when an update needs it. Nothing to do there
+but the look after a restart (section 17).
+
+In the same sitting: renew the image token if it ends within a month
+(section 13.6).
+
+## 16. Change the domain
+
+The pilot runs on a holding domain. When the final name is chosen, the
+domain changes. **This is a day's work spread over about a week, not a
+setting.** Nothing in it has been tried.
+
+What changes for members: the address of the app; they have to sign in
+again, because a browser keeps the sign-in for the old address only; and
+emails come from a new sending address.
+
+**A mobile build must not be given to anyone before the final domain
+exists.** The API's address is compiled into a build.
+
+1. **Tell every member beforehand.** The design says they are told from the
+   old sender. The service has no command that sends an announcement, so
+   write from the contact mailbox, which does not change and which every
+   email already names: the new address, the date, that they will sign in
+   once more, and that nothing else changes.
+2. Buy the new domain and set it up as the old one was (task 1.3 of the
+   change: two-step sign-in, transfer lock, DNSSEC).
+3. Enter **every** record of checklist section E for the new domain, the
+   same reserved address. DMARC starts at `p=none` again.
+4. In the email service: add the new domain, enter the records it shows,
+   wait until it is verified. Make a new sending key limited to the new
+   domain (section 13.3 enters it, at step 7 below).
+5. Publish what the change of name requires of the terms and the privacy
+   notice, if the name appears in them. That is a change of its own.
+6. On GitHub, in `pilot-settings`: change the secret `DOMAIN` to the new
+   bare domain. Nothing else there changes (the contact address is not at
+   the domain).
+7. `sudo pilot-set-secret RESEND_API_KEY` with the new key (section 13.3,
+   steps 2 and 3; the restart comes with the deploy).
+8. Deploy (section 3). The web server obtains certificates for the three
+   new names at its first start; the names must already resolve to the
+   server.
+9. Repeat the delivery check (task 5.7 of the change): a sign-in email
+   arrives, not as spam, at a mailbox of each mail provider the members use;
+   then move the new domain's DMARC to reject.
+10. Run **Monitor** by hand: all seven `ok`.
+11. **Outstanding invitation links** name the old address. Nothing is built
+    that sends a visitor of the old address on to the new one. Either wait
+    with the change until no invitation is outstanding (they last 14 days),
+    or revoke those you still have the links of (section 8.3) and send new
+    ones afterwards.
+12. **Keep the old domain for a year.** Do not let it lapse: whoever
+    registers it next would receive your members' visits and could send
+    email in its name. Leave its SPF record at `v=spf1 -all`, set its DMARC
+    record to `p=reject`, and remove its three A records once members have
+    moved. Delete the old domain and its key in the email service.
+
+## 17. Regular looks
+
+Put each in your calendar. Each takes a few minutes.
+
+### 17.1 Once, after the first real deploy
+
+1. **The web server wrote nothing about a caller.** It is built to write
+   down only its start, its stop and what it does about certificates, and to
+   strip the fields a caller's address would travel in. This counts the
+   lines that suggest otherwise:
+
+   ```bash
+   sudo journalctl -t pilot-web --output cat --no-pager | grep -c -E 'remote|user_agent|acme-challenge'
+   ```
+
+   Good: `0`. Anything else: **do not paste those lines**; they may hold
+   network addresses. Say the number, and invite nobody until it is
+   understood. Repeat this look after the first certificate renewal, about
+   two months later.
+
+2. **The clock.**
+
+   ```bash
+   timedatectl
+   ```
+
+   Good: `Time zone: Etc/UTC`, `System clock synchronized: yes` and
+   `NTP service: active`. Write the date you looked in your table. Log times
+   and the lifetime of a code depend on it.
+
+3. The checks still owed by the change, in its task list: the caller's
+   address on the real service (5.6), delivery to each mail provider and
+   then DMARC to reject and a longer HTTPS-only period (5.7; section 3.5
+   changes `HSTS_MAX_AGE`), going back once (5.8; section 4), the
+   monitoring drill (6.2; section 11.3) and the restore drill (6.3; section
+   12.2).
+
+### 17.2 Every week
+
+1. In the server's console:
+
+   ```bash
+   sudo pilot-diagnose
+   ```
+
+   Read the part "The API's log, last 24 hours", and the disk:
+
+   | Line                                               | Good             | Otherwise                                                                                                                                                                                                                                                                                             |
+   | -------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `emails that could not be handed over:`            | `0`              | Look in the 50 lines below for `"reason"`: `email_refused` (the credential or the sending domain is not accepted: section 13.3), `email_quota_exhausted` (the day's free allowance is used up, or requests came too fast), `email_timeout`, `email_network` (the email service could not be reached). |
+   | `requests refused as too many (429):`              | `0` or a few     | Many, on a day with few people: somebody is trying addresses or codes, or the next line is not 0.                                                                                                                                                                                                     |
+   | `requests with no usable caller address:`          | **`0`, always**  | The API is not being told who is calling, so everybody shares one hourly allowance and people will be refused. Say so at once.                                                                                                                                                                        |
+   | `purges that failed:`                              | `0`              | Section 11.2, `purge`.                                                                                                                                                                                                                                                                                |
+   | The line for `/` under "Memory and disk"           | `Use%` under 80% | Say so, with the output.                                                                                                                                                                                                                                                                              |
+   | "the API's container has been restarted by Docker" | `0 times`        | The API stopped by itself and was started again. Share the output.                                                                                                                                                                                                                                    |
+
+2. `pilot-diagnose` shows one day. For the week, count the times the API
+   stopped on a fault it did not expect:
+
+   ```bash
+   sudo journalctl -t pilot-api --since "-7 days" --output cat --no-pager | grep -c -E '"event":"(uncaught_exception|unhandled_rejection)"'
+   ```
+
+   Good: `0`. Otherwise the API restarted itself that many times: say so,
+   and share `sudo pilot-diagnose`.
+
+3. **The email service's do-not-send list** (it may be called
+   "Suppressions"; **not yet confirmed on the real service**). When an email
+   to an address bounced or was reported as unwanted, the email service
+   stops sending to that address and keeps it on a list **until somebody
+   removes it**, also after the account is deleted. Sign-in email to that
+   person then silently stops. Each week: open the list; for each entry,
+   find out from the person (in your usual channel) whether their address is
+   right; remove the entry. **And remove a person's entry whenever their
+   account is deleted** (section 19).
+4. **The email service's account** still shows one user (you) and one
+   credential, with sending access for your domain only; tracking is off;
+   no contact lists, webhooks or inbound mail exist.
+5. On GitHub: **Actions** → **Monitor**. The newest run is green and less
+   than an hour old, and no issue "The service is not well" is open.
+
+### 17.3 Every month
+
+1. Raise the base images (section 15).
+2. The image token: renew it if it ends within a month (section 13.6).
+3. **Monitor still runs on its schedule** (section 11): the newest run is
+   less than an hour old.
+4. The contact mailbox: delete every thread whose matter closed more than
+   90 days ago (section 18).
+5. **One month after the first deploy, and once more a month later:** the
+   journal keeps nothing older than 30 days. This prints its oldest line:
+
+   ```bash
+   sudo journalctl --no-pager --output short-iso | head -n 1
+   ```
+
+   Good: the date at the start of the line is less than 30 days ago. Write
+   the date you looked in your table. Older than 30 days: say so; the limit
+   was worked out, not watched.
+
+### 17.4 After each restart of the server
+
+The server restarts itself at 03:00 India time when a security update needs
+it. `sudo pilot-diagnose` shows under "System" how long it has been up.
+After a restart:
+
+```bash
+cat /proc/sys/kernel/core_pattern
+```
+
+Good: `|/bin/false`. That is what keeps a copy of a crashed program's
+memory, with members' addresses and the secrets in it, from being written to
+the disk. Anything else: say so at once.
+
+Then `sudo pilot-diagnose`: both containers are `running` and readiness is 200.
+
+## 18. Members' data: the rules
+
+What the service holds about a person is little: an email address, what they
+agreed to and when, and the records of their sign-ins. These rules keep it
+that way. They are rules for you; nothing built enforces them.
+
+1. **Who is invited.** Only people you know. **Nobody but yourself until the
+   privacy notice that names the vendors is published** and the three
+   `DOCUMENT_` settings hold its real versions. Your own account, made on
+   draft versions to check the deployment, is deleted and made again
+   afterwards.
+2. **Invitation links** go to the one person, alone, in one kind of private
+   channel, and are deleted from your clipboard and notes afterwards
+   (section 8.2). A label never names or describes a person.
+3. **The contact mailbox** is used for nothing else, has two-step sign-in
+   and no forwarding. **Delete each thread 90 days after its matter is
+   closed.** Put a reminder in your calendar on the first of every month to
+   do it. Do not copy what members write into other tools.
+4. **Backups are used only to restore the whole database** (section 12).
+   Never to look at, or bring back, one person's data.
+5. **Nothing about a member is pasted to the assistant:** not an address,
+   not what they wrote, not a screenshot. Describe the problem in your own
+   words. The only thing from the server that is shared is
+   `sudo pilot-diagnose` output.
+6. **Do not look members up.** There is no command that lists accounts.
+   The email service's dashboard shows who was sent an email in the last 30
+   days and what it said, codes included: open it for the weekly look and
+   when something is wrong, not out of curiosity.
+7. **An address is typed only at a question** of a `pilot-` command, never
+   after one, and `clear` follows.
+8. **Nothing personal goes into the repository,** an issue or a pull
+   request: it is public.
+9. **Collect nothing more.** If a member offers information you did not ask
+   for, do not keep it beyond answering.
+10. The database's own log must not write slow statements
+    (`log_min_duration_statement` is `-1`, section 12.1), and nothing
+    forwards the database's or the server's logs anywhere else.
+
+## 19. A member asks for a copy of their data, or for deletion
+
+This section describes what the service can do. **It is not legal advice.**
+Whether the law sets a time limit or a form for the answer is a question for
+a lawyer, listed among the open questions of the change.
+
+### 19.1 Keep a request list, outside the repository
+
+On paper or in your password manager's notes. One line per request, and no
+more of the person's data than is needed to answer:
+
+| Date received | What was asked | Date answered | What was done |
+| ------------- | -------------- | ------------- | ------------- |
+
+This list is also what a restore of the database is put right from (section
+12.3, step 7), so write every deletion and suspension in it, with the
+address, on the day you do it. A restore can reach back seven days, so each
+of those lines is needed for at least 8 days. How much longer a line should
+be kept, as the record that a request was answered, is a question for the
+lawyer; until it is answered, keep the lines and nothing else about the
+person.
+
+### 19.2 Make sure who is asking
+
+A request counts when it comes **from the account's own email address** to
+the contact mailbox. If it comes from another address, answer that address
+with one sentence asking them to write from the account's address, and say
+nothing about whether an account exists. A person who can sign in needs
+nothing from you to delete their account: point them to "Your account" →
+"Delete your account".
+
+Acknowledge within the reply days the service promises (the setting
+`CONTACT_REPLY_DAYS`).
+
+### 19.3 A copy
+
+**There is no operator command that produces a copy of one person's data.**
+Do not look in the database by hand and do not ask anyone to write a query
+for you to run. Answer with what can be produced, and describe the rest:
+
+What exists about one person, and where:
+
+| What                                                                                                                                           | Kept                                  | How to give it                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Their email address, the date they joined, and the three things they agreed to with the versions                                               | For as long as the account exists     | The member sees exactly this on the "Your account" screen. Tell them where.                                                                                  |
+| Whether the account is active or suspended                                                                                                     | For as long as the account exists     | You know it if you suspended it; say so.                                                                                                                     |
+| Their sign-ins: for each, the start, the last use, the end, and whether it was a browser or an app. No device, no location, no network address | Until 30 days after a sign-in ended   | No command reads these out. Describe them in words, as here.                                                                                                 |
+| Events on the account (such as "suspended", "sessions ended"), with times                                                                      | 90 days                               | No command reads these out. Say which you know of from your request list.                                                                                    |
+| A code that is waiting to be used, in scrambled form                                                                                           | At most 24 hours                      | Nothing to give.                                                                                                                                             |
+| The invitation they used: its dates and your label, in scrambled form                                                                          | 30 days after it was used             | Say that it exists; the label, if you gave one, names no person.                                                                                             |
+| Counts behind the hourly limits                                                                                                                | At most 24 hours                      | Scrambled under a key that changes daily; they cannot be tied to a person, even by you.                                                                      |
+| Each email the service sent them, with its text                                                                                                | 30 days, at the email service         | They have these in their own mailbox. The dashboard is expected to list them by recipient, if they ask for the list (not yet confirmed on the real service). |
+| An entry on the email service's do-not-send list, if their address bounced                                                                     | Until removed                         | Look in the dashboard; say so, and remove it.                                                                                                                |
+| What they wrote to the contact mailbox                                                                                                         | Until 90 days after the matter closed | It is their own correspondence; send the thread back if asked.                                                                                               |
+| Log lines                                                                                                                                      | 30 days                               | They hold nothing that identifies a person; there is nothing to give.                                                                                        |
+| Copies of all of the above database records in the backups                                                                                     | About a week                          | Not readable one person at a time; say that they exist and for how long.                                                                                     |
+
+If a request needs more than this (the exact times of each sign-in, for
+example), say to the assistant that a command for it has to be built, as a
+change of its own, before the answer can be complete; and tell the member
+what you can give now and what will follow.
+
+### 19.4 Deletion
+
+1. If they can sign in: "Your account" → "Delete your account", confirmed
+   with a code. Nothing for you to do but steps 3 to 5.
+2. If they cannot (the account is suspended, or they no longer manage):
+   `sudo pilot-operator account:delete` (section 9.1), after 19.2.
+3. Remove their address from the email service's do-not-send list, if it is
+   there (section 17.2).
+4. Write the line in your request list.
+5. Answer them, and say plainly what remains and for how long:
+
+| What remains                                                                                  | For how long                             | Can it go sooner?                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| One closed-account record: the address, the dates of joining and deleting, what was agreed to | 180 days, then it is deleted by itself   | No. It is kept as the record that the account existed and what was agreed.                                          |
+| One note that an account was deleted, with no address                                         | 90 days                                  | No                                                                                                                  |
+| Copies in the database's backups                                                              | About a week (gone within 8 days)        | No. Backups cannot be changed one person at a time.                                                                 |
+| The email service's own record of each email it sent them, with its text                      | Up to 30 days after each email was sent  | Only by asking the email service's support to erase them; you cannot do it yourself. Say so if they ask for sooner. |
+| An entry on the email service's do-not-send list                                              | Until you remove it: do so now (step 3)  | Yes                                                                                                                 |
+| The thread in the contact mailbox                                                             | Until 90 days after the matter is closed | Yes, delete it sooner if they ask.                                                                                  |
+| The line in your request list                                                                 | At least 8 days (section 19.1)           | How much longer is a question for the lawyer.                                                                       |
+
+The emails themselves also remain in the person's own mailbox, which is
+theirs.
+
+**A request to erase one person's sent emails before the 30 days are up**
+goes to the email service's support, in writing, from your account there.
+It needs the identifiers of the emails, which the dashboard shows when you
+look up the recipient. **Not yet confirmed on the real service.** Note in
+your request list when you asked and what they answered.
+
+## 20. The first hour of a suspected breach
+
+A breach is anything that may have let somebody else read or change
+members' data, or act as you: a sign-in to one of your accounts that was not
+yours, a secret that was shown or pasted somewhere, a server that behaves as
+if somebody else was on it, a DNS record you did not change, an email from a
+vendor about an incident on their side.
+
+**This section is not legal advice.** It says what the service lets you do
+and whom the design says to call.
+
+Suspecting is enough to start. Do the steps in order; they are written to be
+done by one person in about an hour.
+
+### 20.1 Start a list (2 minutes)
+
+Outside the repository, on paper or in a note that is not shared: an
+incident list. Four columns, filled in as you go, with times:
+
+| Time noticed | What was seen | What was done | When |
+| ------------ | ------------- | ------------- | ---- |
+
+Write the first line now. Everything below gets a line. **Do not describe
+the incident in the repository, an issue or a pull request,** and tell the
+assistant only what it needs to help, without anything about a member.
+
+### 20.2 Keep what the server knows (3 minutes)
+
+Before restarting, going back or rebuilding anything:
+
+```bash
+sudo pilot-diagnose
+```
+
+Copy all of it into a file on your own computer, next to the incident list.
+A rebuild destroys the journal; this is what will be left of it.
+
+### 20.3 Contain (20 minutes)
+
+Pick what fits. When in doubt, do more.
+
+| What may have happened                                                               | Do now                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Somebody signed in as a member, or a member's phone or mailbox is in the wrong hands | `sudo pilot-operator account:end-sessions` for that address; `account:suspend` if they could sign in again (section 9).                                                                                                                                                                                                           |
+| Several accounts, or you cannot tell which                                           | **There is no command that signs everybody out at once, and none that lists the accounts.** Run `account:end-sessions` once for each person you invited; you know who they are. If that is not fast enough or not sure enough, stop the API (next row).                                                                           |
+| It is still going on, or you do not understand it                                    | Stop the service: `sudo docker stop pilot-api-1`, and `sudo docker stop pilot-web-1` to close it altogether (section 5). A stopped service leaks nothing more. Members see "cannot connect".                                                                                                                                      |
+| The email service's account or its credential                                        | In its dashboard: change the password, check two-step sign-in is on, delete every key and every user that is not yours, then make a new key (section 13.3, with the old one deleted first). Whoever was in there could read 30 days of sign-in emails and ask for codes: end the sessions of every account, as in the second row. |
+| The files on the server, or the server itself                                        | Everything on it counts as seen: replace the signing key (13.1), the database's password (13.2), the email credential (13.3), the image token (13.6) and the deploy key (13.4). If somebody may have been **inside** the server: stop it, and rebuild (section 14).                                                               |
+| A copy of the database                                                               | Replace the signing key at once (13.1) and the database's password (13.2). The copy holds members' email addresses; it does not hold codes or sign-ins in usable form.                                                                                                                                                            |
+| Your GitHub account, the deploy key, or a deploy you did not approve                 | `sudo pilot-new-deploy-key` at once: the old key stops working that second (13.4). On GitHub: change the password, check two-step sign-in, look at the newest Deploy runs. If a version is running that you did not approve: `sudo pilot-redeploy previous`, or stop the service.                                                 |
+| The registrar or DNS (a record you did not change; the `names` check failing)        | In the registrar's account: change the password, check two-step sign-in, put the records back as in checklist section E. While a name pointed elsewhere, visitors may have reached somebody else's server: treat every sign-in of that time as exposed and end the sessions of every account.                                     |
+| The host's account                                                                   | It is the key to everything: change its password, check two-step sign-in and that no API token and no other member exists; then treat the server and the database as seen (the rows above), and rebuild.                                                                                                                          |
+| Your own mailbox                                                                     | It can reset every account above. Secure it first, then go through each vendor's account and look at its recent sign-ins.                                                                                                                                                                                                         |
+
+Write each thing you did in the incident list, with the time.
+
+### 20.4 Tell (the rest of the hour)
+
+1. **Call the lawyer.** Say what you saw, what you did, and when. Ask what
+   has to be reported, to whom and by when.
+2. **If no lawyer has been engaged yet, treat the six-hour report as
+   applying.** Indian rules may require an incident to be reported to
+   CERT-In within six hours of noticing it, and may require telling the
+   people affected and the data protection board. Whether these apply to an
+   individual running a small pilot is an open question for a lawyer; until
+   one has answered it, act as if they do. CERT-In's own website says how to
+   report. Look that up **today**, not during an incident, and keep it with
+   the documents of task 1.9.
+3. **The vendors.** If the host's or the email service's systems are
+   involved, write to the breach-notice address in the terms you saved in
+   task 1.9, from your account's address. If the notice came from them, read
+   what they say was affected and for how long; it decides whom you tell.
+4. **The members.** Unless the lawyer says otherwise, tell the people
+   affected, from the contact mailbox, in plain words: what happened and
+   when, what of theirs was involved (it can only be their email address,
+   what they agreed to, and the fact and times of their sign-ins; there are
+   no passwords), what you have done, and what they should do (sign in
+   again; be wary of emails that ask for a code). Do not wait for certainty
+   to tell them the service is closed.
+5. Write every message and its time in the incident list.
+
+### 20.5 Afterwards
+
+- Do not open the service again until you know how it happened, or have
+  rebuilt everything that might have been touched.
+- Keep the incident list and the saved diagnose output; a lawyer says for
+  how long.
+- Tell the assistant what happened, without members' data, and ask for the
+  security-engineer persona's review of what should change.
+
+## 21. What is where
+
+### The commands on the server
+
+All are typed in the server's console with `sudo` in front.
+
+| Command                                  | What it does                                                                                                                                    |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pilot-diagnose`                         | Prints what to share when asking for help. Never a setting or a secret. (Section 2)                                                             |
+| `pilot-redeploy previous`                | Goes back to the version before. (Section 4)                                                                                                    |
+| `pilot-redeploy current`                 | Starts the running version again; how a replaced secret takes effect. (Section 5)                                                               |
+| `pilot-operator invite:create --count N` | Creates invitations and prints their links once. `--label` asks for a label. (Section 8)                                                        |
+| `pilot-operator invite:revoke`           | Revokes an unused invitation; asks for its link or code. (Section 8.3)                                                                          |
+| `pilot-operator account:suspend`         | Suspends an account and signs it out; asks for the address. (Section 9)                                                                         |
+| `pilot-operator account:restore`         | Lifts a suspension. (Section 9)                                                                                                                 |
+| `pilot-operator account:end-sessions`    | Signs a person out everywhere. (Section 9)                                                                                                      |
+| `pilot-operator account:delete`          | Deletes an account for good; asks for the address, then for the word `DELETE`. (Section 9.1)                                                    |
+| `pilot-operator data:purge`              | Deletes everything past its time, now. The service also does it every six hours. (Sections 11 and 12.3)                                         |
+| `pilot-set-secret`                       | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13) |
+| `pilot-prepare-database`                 | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1) |
+| `pilot-new-deploy-key`                   | Makes a new deploy key, shows it once, and shows the server's host key. The old key stops working. (Section 13.4)                               |
+| `pilot-update-files <commit>`            | Brings the server's own files up to a commit on `main`; lists what changes and asks for `INSTALL`. (Section 6)                                  |
+| `pilot-deploy`                           | The deploy itself. The workflow asks for it; you never type it. Use `pilot-redeploy`.                                                           |
+
+Besides these, the only commands in this book are `docker stop`,
+`docker ps --all --format '{{.Names}}'` and `docker login` (sections 5 and 13.6),
+`journalctl` (sections 10 and 17), `timedatectl`, `cat`, `ls` and `clear`.
+
+### The files on the server
+
+You never open, edit or paste the first two. They are listed so that you
+know what a command or a message means.
+
+| Path                               | Holds                                                                                                                                                                                                                                 | Who can read it      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `/etc/pilot/api.env`               | The signing key and the email credential. **Secret.**                                                                                                                                                                                 | root                 |
+| `/etc/pilot/database.env`          | The database's connection string, with its password. **Secret.** Written only by `pilot-set-secret`.                                                                                                                                  | root                 |
+| `/etc/pilot/database-ca.crt`       | The certificate that proves the database is the real one. Not a secret. Replaced only as checklist steps F.1 and F.2 say; the running service reads it at every new connection, so a wrong one cuts it off from the database at once. | anyone on the server |
+| `/var/lib/pilot/current`           | The two image identifiers of the version that is running.                                                                                                                                                                             | root                 |
+| `/var/lib/pilot/previous`          | The two image identifiers of the version before.                                                                                                                                                                                      | root                 |
+| `/var/lib/pilot/api-settings.env`  | The API's settings that are not secret, copied out of the web image at each deploy. Holds the domain.                                                                                                                                 | root                 |
+| `/var/lib/pilot/deploy.log`        | What the last deploy did, in detail (`deploy.log.1`: the one before). `pilot-diagnose` prints its steps.                                                                                                                              | root                 |
+| `/var/lib/pilot/start-up-finished` | The time the start-up script finished. If it is missing, the server is not to be used.                                                                                                                                                | root                 |
+| `/opt/pilot/compose.yaml`          | The container arrangement, as installed.                                                                                                                                                                                              | anyone on the server |
+| `/opt/pilot/bin/`                  | The scripts behind the `pilot-` commands.                                                                                                                                                                                             | anyone on the server |
+| `/opt/pilot/src/`                  | The server's copy of the repository, which `pilot-update-files` installs from.                                                                                                                                                        | anyone on the server |
+| `/opt/pilot/VERSION`               | The commit the installed files are from.                                                                                                                                                                                              | anyone on the server |
+| `/var/log/pilot-start-up.log`      | What the start-up script did when the server was made.                                                                                                                                                                                | read it with `sudo`  |
+| `/etc/ssh/pilot-deploy-keys`       | The public half of the deploy key, tied to the deploy command alone. Not a secret.                                                                                                                                                    | anyone on the server |
+| `/root/.docker/config.json`        | The sign-in that lets the server fetch the images (the image token). **Secret.**                                                                                                                                                      | root                 |
+
+The web server's certificates and their keys are in a storage volume that
+Docker keeps (`pilot_caddy-data`), which outlives every deploy and is lost
+only with the server. The log lines are in the system's journal, under the
+names `pilot-api` and `pilot-web`.
+
+### On GitHub
+
+| Where                                | Holds                                                                                                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environment `production`             | The secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else. Only `main`; you as the only reviewer; no bypass.                                    |
+| Environment `pilot-settings`         | The secrets `DOMAIN`, `CONTACT_EMAIL`, `SERVER_ADDRESS`; the variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE` and the three `DOCUMENT_` versions. Only `main`; no reviewer. |
+| Repository variable `MONITORING`     | `on` while the monitoring check runs. Anything else switches it off.                                                                                                      |
+| Workflow **Deploy**                  | Started by hand on `main`; builds the images, waits for your approval, asks the server to deploy. (Section 3)                                                             |
+| Workflow **Monitor**                 | Every 15 minutes; opens or updates the issue "The service is not well". (Section 11)                                                                                      |
+| Packages `pilot-api` and `pilot-web` | The images, under your account. **Private**, always.                                                                                                                      |
+| Your account, personal access tokens | The image token `pilot server, read images`: `read:packages` only, 90 days.                                                                                               |
+
+### At the vendors, and with you
+
+| Where                          | What                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The host's control panel       | The server `pilot`, its reserved address, the firewall `pilot-web`, the database `pilot-db` with its users `app` and `doadmin`, backups and trusted sources. |
+| The registrar's DNS page       | The records of checklist section E.                                                                                                                          |
+| The email service's dashboard  | The sending domain, one sending key, the emails of the last 30 days, the do-not-send list.                                                                   |
+| The contact mailbox            | What members wrote. Threads deleted 90 days after the matter closed.                                                                                         |
+| Your password manager or paper | The table of the checklist, the server's root password, your request list, your incident list, the vendors' terms and breach-notice addresses (task 1.9).    |
+| Nowhere in the repository      | The real domain, the server's address, the contact address, any secret, anything about a member.                                                             |
