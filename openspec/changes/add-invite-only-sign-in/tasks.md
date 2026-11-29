@@ -60,7 +60,7 @@
 
 ## 8. Integration checks
 
-- [ ] 8.1 Serve the integration stack's page and API on the same host name, pass the new settings to the API it starts, and migrate its database; verify the existing integration tests still pass
+- [x] 8.1 Serve the integration stack's page and API on the same host name, pass the new settings to the API it starts, and migrate its database; verify the existing integration tests still pass
 - [ ] 8.2 Extend the real-API integration test: create an invitation with the command, sign up through the member web app at phone size reading the code from the API's output, reload and remain signed in, sign out, sign in again, and delete the account, using a random address per run; verify it passes against a real Postgres
 - [ ] 8.3 Verify in the same test, against the real API, that page scripts cannot read the session and that a request from another origin carrying the cookie is refused
 - [ ] 8.4 Run the full check set (`pnpm lint`, `pnpm typecheck`, `pnpm test`, member browser and integration tests, contract check, licence check, secret scan, `openspec validate --all --strict`) and verify everything passes, then confirm a green CI run on the branch
