@@ -1,6 +1,8 @@
 import { createTranslator } from '@app/i18n';
 import { getLocales } from 'expo-localization';
 
+const deviceLanguages = getLocales().map((entry) => entry.languageTag);
+
 /**
  * Wording for the languages the person has chosen on their device or browser,
  * in their order of preference. A language the product has no catalogue for,
@@ -9,4 +11,24 @@ import { getLocales } from 'expo-localization';
  * Every word a screen shows comes from `t`. Screens contain no wording of
  * their own.
  */
-export const { locale, t } = createTranslator(getLocales().map((entry) => entry.languageTag));
+export const { locale, t } = createTranslator(deviceLanguages);
+
+/**
+ * The regional form of the wording's language that the person has chosen, if
+ * they chose one: `en-IN` writes a date as "1 December 2026", `en-US` as
+ * "December 1, 2026". The wording itself is the same for both.
+ */
+const dateLocale =
+  deviceLanguages.find((tag) => tag === locale || tag.startsWith(`${locale}-`)) ?? locale;
+
+/** A date written out in full for the person's locale, from a moment given as ISO 8601 text. */
+export function formatDate(timestamp: string): string {
+  const date = new Date(timestamp);
+  // Never show "Invalid Date": an answer the app cannot read as a date is shown as it came.
+  if (Number.isNaN(date.getTime())) return timestamp;
+  return new Intl.DateTimeFormat(dateLocale, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(date);
+}

@@ -2,12 +2,13 @@
 // update-required screen. These tests drive the shell with the platform set to
 // web; `e2e/update-required.spec.ts` checks the same in the real web build.
 import { createTranslator } from '@app/i18n';
-import { screen, userEvent } from '@testing-library/react-native';
+import { screen } from '@testing-library/react-native';
 
 import { AppButton } from '../components/AppButton';
 import { HomeScreen } from '../screens/HomeScreen';
 import { useApi } from '../shell/ShellContext';
 import { renderApp } from '../test-support/renderApp';
+import { user } from '../test-support/user';
 import { stubApi } from '../test-support/stubApi';
 
 const { t } = createTranslator('en');
@@ -45,9 +46,9 @@ describe('update required on web', () => {
     const callTheApi = await screen.findByRole('button', { name: 'Call the API' });
 
     api.respondWithError(426, 'update_required');
-    await userEvent.setup().press(callTheApi);
+    await user().press(callTheApi);
 
-    expect(api.requests).toHaveLength(2);
+    expect(api.requests.at(-1)?.route).toBe('GET /v1/health');
     expect(screen.getByTestId('home-screen')).toBeOnTheScreen();
     expect(screen.queryByTestId('update-required-screen')).not.toBeOnTheScreen();
   });

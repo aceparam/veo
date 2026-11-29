@@ -15,6 +15,15 @@ export interface AppEnvironment {
   readonly version: string;
   /** Where the update button sends the person, per app store. */
   readonly storeUrls: Readonly<Record<VersionedPlatform, string>>;
+  /** How a person reaches us, shown on the sign-in screen and in the notice at sign-up. */
+  readonly contact: ContactDetails;
+}
+
+export interface ContactDetails {
+  /** The address people write to. The API puts the same one in its emails. */
+  readonly email: string;
+  /** Within how many working days we reply. */
+  readonly replyDays: number;
 }
 
 /**
@@ -31,6 +40,8 @@ export interface PublicVariables {
   readonly EXPO_PUBLIC_API_BASE_URL?: string | undefined;
   readonly EXPO_PUBLIC_ANDROID_STORE_URL?: string | undefined;
   readonly EXPO_PUBLIC_IOS_STORE_URL?: string | undefined;
+  readonly EXPO_PUBLIC_CONTACT_EMAIL?: string | undefined;
+  readonly EXPO_PUBLIC_CONTACT_REPLY_DAYS?: string | undefined;
 }
 
 /** A variable left empty in an `.env` file counts as not set. */
@@ -48,6 +59,17 @@ const variablesSchema = z.object({
   EXPO_PUBLIC_IOS_STORE_URL: z.preprocess(
     emptyAsUnset,
     z.url({ protocol: /^https$/, error: 'must be an https URL' }).optional(),
+  ),
+  EXPO_PUBLIC_CONTACT_EMAIL: z.preprocess(
+    emptyAsUnset,
+    z.email({ error: 'must be an email address' }),
+  ),
+  EXPO_PUBLIC_CONTACT_REPLY_DAYS: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .regex(/^[1-9][0-9]?$/, { error: 'must be a whole number of days from 1 to 99' })
+      .transform(Number),
   ),
 });
 
@@ -71,6 +93,9 @@ export function readEnvironment(
     EXPO_PUBLIC_API_BASE_URL: process.env.EXPO_PUBLIC_API_BASE_URL as string | undefined,
     EXPO_PUBLIC_ANDROID_STORE_URL: process.env.EXPO_PUBLIC_ANDROID_STORE_URL as string | undefined,
     EXPO_PUBLIC_IOS_STORE_URL: process.env.EXPO_PUBLIC_IOS_STORE_URL as string | undefined,
+    EXPO_PUBLIC_CONTACT_EMAIL: process.env.EXPO_PUBLIC_CONTACT_EMAIL as string | undefined,
+    EXPO_PUBLIC_CONTACT_REPLY_DAYS: process.env.EXPO_PUBLIC_CONTACT_REPLY_DAYS as
+      string | undefined,
   },
   installed: { readonly platform: ClientPlatform; readonly version: string | undefined } = {
     platform: currentPlatform(),
@@ -105,6 +130,10 @@ export function readEnvironment(
     storeUrls: {
       android: parsed.data.EXPO_PUBLIC_ANDROID_STORE_URL ?? defaultStoreUrls.android,
       ios: parsed.data.EXPO_PUBLIC_IOS_STORE_URL ?? defaultStoreUrls.ios,
+    },
+    contact: {
+      email: parsed.data.EXPO_PUBLIC_CONTACT_EMAIL,
+      replyDays: parsed.data.EXPO_PUBLIC_CONTACT_REPLY_DAYS,
     },
   };
 }

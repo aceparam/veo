@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
 import { stubApi } from './support/api';
+import type { ScreenState } from './support/screens';
 import { expectScreenShown, screens } from './support/screens';
 import { t } from './support/wording';
 
@@ -35,9 +36,10 @@ function measure(page: Page, testId: string) {
   return page.evaluate((id) => {
     const screen = document.querySelector(`[data-testid="${id}"]`)!;
     const scroller = screen.querySelector('[data-testid="screen-scroll"]')!;
-    const texts = [...screen.querySelectorAll<HTMLElement>('[dir="auto"]')].filter(
-      (element) => element.closest('[aria-hidden="true"]') === null,
-    );
+    // Text only: a field also declares its direction, and is measured as a control.
+    const texts = [
+      ...screen.querySelectorAll<HTMLElement>('[dir="auto"]:not(input):not(textarea)'),
+    ].filter((element) => element.closest('[aria-hidden="true"]') === null);
     return {
       viewportWidth: window.innerWidth,
       pageScrollsSideways:
@@ -66,6 +68,25 @@ function measure(page: Page, testId: string) {
   }, testId);
 }
 
+/**
+ * Brings the screen up with the text size already set, as it is for a person
+ * who has chosen it in their browser, and waits until it is fully shown.
+ */
+async function openAt(page: Page, screen: ScreenState, rootFontSize: string | null) {
+  if (rootFontSize) {
+    await page.addInitScript((size) => {
+      const apply = () => (document.documentElement.style.fontSize = size);
+      if (document.documentElement) apply();
+      document.addEventListener('DOMContentLoaded', apply);
+    }, rootFontSize);
+  }
+  const api = await stubApi(page, { signedIn: screen.signedIn });
+  screen.arrange?.(api);
+  await page.goto(screen.path);
+  await screen.steps?.(page, api);
+  await expectScreenShown(page, screen);
+}
+
 test.describe('text at 200 percent on web', () => {
   test('text follows the browser text size setting', async ({ page }) => {
     await stubApi(page);
@@ -87,16 +108,7 @@ test.describe('text at 200 percent on web', () => {
         page,
       }) => {
         await page.setViewportSize(setting.viewport);
-        const api = await stubApi(page);
-        screen.arrange(api);
-        await page.goto('/');
-        if (setting.rootFontSize) {
-          await page.evaluate(
-            (size) => (document.documentElement.style.fontSize = size),
-            setting.rootFontSize,
-          );
-        }
-        await expectScreenShown(page, screen);
+        await openAt(page, screen, setting.rootFontSize);
 
         const measured = await measure(page, screen.testId);
 
@@ -105,7 +117,7 @@ test.describe('text at 200 percent on web', () => {
         expect(measured.scrollerScrollsSideways).toBe(false);
 
         // All of the text is there, at the larger size, inside the width of the display.
-        expect(measured.texts.map(({ text }) => text)).toEqual(screen.text);
+        expect(measured.texts.map(({ text }) => text)).toEqual([...screen.text]);
         for (const text of measured.texts) {
           expect(text.fontSize).toBeGreaterThanOrEqual(18 * setting.scale);
           expect(text.lineHeight).toBeGreaterThanOrEqual(text.fontSize * 1.2);
@@ -121,11 +133,22 @@ test.describe('text at 200 percent on web', () => {
           );
         }
 
-        // Every piece of text can be brought fully into view.
+        // Every piece of text can be brought fully into view: all of it at
+        // once, or, when it is taller than the display, from its first line
+        // to its last by scrolling.
+        const displayHeight = setting.viewport.height;
         for (const text of screen.text) {
-          const element = page.getByTestId(screen.testId).getByText(text, { exact: true });
-          await element.scrollIntoViewIfNeeded();
-          await expect(element).toBeInViewport({ ratio: 1 });
+          const element = page.getByTestId(screen.testId).getByText(text, { exact: true }).first();
+          const edges = await element.evaluate((node) => {
+            node.scrollIntoView({ block: 'start' });
+            const top = node.getBoundingClientRect().top;
+            node.scrollIntoView({ block: 'end' });
+            return { top, bottom: node.getBoundingClientRect().bottom };
+          });
+          expect(edges.top).toBeGreaterThanOrEqual(-1);
+          expect(edges.top).toBeLessThan(displayHeight);
+          expect(edges.bottom).toBeGreaterThan(0);
+          expect(edges.bottom).toBeLessThanOrEqual(displayHeight + 1);
         }
 
         // And the automated accessibility check still passes at this size.
@@ -151,7 +174,8 @@ test.describe('text at 200 percent on web', () => {
       await retry.scrollIntoViewIfNeeded();
       await expect(retry).toBeInViewport({ ratio: 1 });
       await retry.click();
-      await expect.poll(() => api.requests.length).toBe(2);
+      // The configuration and the account, asked for a second time.
+      await expect.poll(() => api.requests.length).toBe(4);
 
       // By keyboard: focusing it brings it into view, and Enter presses it.
       await expect(retry).toBeVisible();

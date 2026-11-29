@@ -177,6 +177,41 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # iPhone browsers all use the WebKit engine, whichever name they carry, so
+  # the member web app is also run in WebKit at iPhone size. It is a job of its
+  # own because WebKit is a separate download, and so that a failure here does
+  # not hide the results of the Chromium tests.
+  member-web-webkit:
+    name: Member web browser tests in WebKit at iPhone size
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Install WebKit
+        run: pnpm --filter @app/member exec playwright install --with-deps webkit
+
+      # The same browser tests as the job above, with the API answered by the
+      # tests. The WebKit project exists only when PLAYWRIGHT_WEBKIT is 1.
+      - name: Run the browser tests in WebKit
+        env:
+          PLAYWRIGHT_WEBKIT: '1'
+        run: pnpm --filter @app/member test:e2e --project webkit-iphone
+
+      - name: Keep the browser test report (accessibility results)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: member-webkit-browser-test-report
+          path: apps/member/playwright-report
+          if-no-files-found: ignore
+          retention-days: 30
+
   site-budget:
     name: Site performance budget
     runs-on: ubuntu-24.04

@@ -1,0 +1,95 @@
+import type { AccountResponse } from '@app/contract';
+import { agreementKinds } from '@app/contract';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { AppButton } from '../components/AppButton';
+import { AppLink } from '../components/AppLink';
+import { AppText } from '../components/AppText';
+import { FormMessage } from '../components/FormMessage';
+import { Screen } from '../components/Screen';
+import { useAnnounce } from '../components/ScreenAnnouncer';
+import { problemMessage } from '../forms/problems';
+import { useSubmission } from '../forms/useSubmission';
+import { formatDate, t } from '../i18n';
+import { useShell } from '../shell/ShellContext';
+import { spacing } from '../theme/tokens';
+
+const agreementWording = {
+  age18OrOver: 'member.account.agreements.age18OrOver',
+  emailUse: 'member.account.agreements.emailUse',
+  terms: 'member.account.agreements.terms',
+} as const;
+
+export interface AccountScreenProps {
+  readonly account: AccountResponse;
+}
+
+/**
+ * Everything the service holds for the person to see: the email address they
+ * signed up with, the date they joined, and what they agreed to and when.
+ * From here they can sign out or go on to delete the account.
+ */
+export function AccountScreen({ account }: AccountScreenProps) {
+  const { signOut } = useShell();
+  const announce = useAnnounce();
+  const { sending, sendingMessage, run } = useSubmission();
+  const [problem, setProblem] = useState<string | null>(null);
+  const title = t('member.account.title');
+
+  const pressSignOut = () =>
+    run(async () => {
+      setProblem(null);
+      const failure = await signOut();
+      if (failure === null) return;
+      // Web only: the browser still holds the session, so say it did not work.
+      const message = problemMessage(failure);
+      setProblem(message);
+      announce(message);
+    });
+
+  return (
+    <Screen announcement={title} layout="form" testID="account-screen">
+      <AppText variant="title">{title}</AppText>
+      <View style={styles.pair}>
+        <AppText variant="label">{t('member.account.email')}</AppText>
+        <AppText testID="account-email">{account.email}</AppText>
+      </View>
+      <AppText testID="account-joined">
+        {t('member.account.joined', { date: formatDate(account.joinedAt) })}
+      </AppText>
+
+      <AppText variant="heading">{t('member.account.agreements.title')}</AppText>
+      {agreementKinds.map((kind) => (
+        <View key={kind} style={styles.pair} testID={`agreement-${kind}`}>
+          <AppText>{t(agreementWording[kind])}</AppText>
+          <AppText>
+            {t('member.account.agreements.when', {
+              date: formatDate(account.agreements[kind].acceptedAt),
+              version: account.agreements[kind].version,
+            })}
+          </AppText>
+        </View>
+      ))}
+
+      <AppLink label={t('member.account.home')} href="/" testID="home-link" />
+      <FormMessage problem={problem} sending={sending ? sendingMessage : null} testID="account" />
+      <AppButton
+        label={t('member.account.signOut')}
+        onPress={() => void pressSignOut()}
+        variant="secondary"
+        busy={sending}
+        testID="sign-out-button"
+      />
+      <AppLink
+        label={t('member.account.delete')}
+        href="/delete-account"
+        testID="delete-account-link"
+      />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  pair: { gap: spacing.small / 2 },
+});
