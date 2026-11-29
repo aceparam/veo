@@ -12,23 +12,50 @@ deploys, watches and repairs it.
 ### Requirement: One address for the member app and the API
 
 Surface: web. The member web app and the API SHALL be served from the same
-origin, with the API under `/v1`. The API SHALL NOT be reachable from the
-internet except through that origin.
+origin, with the API under `/v1`. From outside the server, only the web
+ports SHALL answer, and the API SHALL be reachable only through the member
+app's origin.
 
 #### Scenario: Signed-in use on a phone
 
-- **WHEN** a member opens the member web app's address in a phone browser and signs in
-- **THEN** every API call the app makes goes to the same origin, and the member stays signed in after closing and reopening the browser
+- **WHEN** a member opens the member web app in a phone browser and signs in
+- **THEN** every request the app makes goes to its own origin, with no preflight request, and the member stays signed in after closing and reopening the browser
 
-#### Scenario: API reached directly
+#### Scenario: Reading the account without an Origin header
 
-- **WHEN** anyone tries to reach the API process other than through the member app's origin
-- **THEN** the connection is refused
+- **WHEN** the signed-in app reads the member's account and the browser sends the session cookie with no `Origin` header, as browsers do for a same-origin read
+- **THEN** the account is returned
 
-#### Scenario: Unknown path
+#### Scenario: API reached another way
 
-- **WHEN** a person opens an address under the member app's origin that is neither a screen nor an API route
-- **THEN** they are shown the member app's own page for an unknown address, not a server error
+- **WHEN** anyone tries to reach the API on any port other than the web ports, or through the public site's name
+- **THEN** the attempt does not succeed
+
+#### Scenario: Unknown API address
+
+- **WHEN** a client requests an address under `/v1` that is not a route
+- **THEN** it receives the API's standard error in JSON, not a web page
+
+### Requirement: Each screen has an address that can be opened directly
+
+Surface: web. Every member app screen that has its own address SHALL load
+when that address is opened directly or reloaded, and an address that is not
+a screen SHALL show the app's own not-found page with a not-found status.
+
+#### Scenario: Invitation link
+
+- **WHEN** an invited person opens their invitation link in a new browser tab
+- **THEN** the invitation screen loads
+
+#### Scenario: Reload
+
+- **WHEN** a signed-in member reloads the account screen
+- **THEN** the account screen loads again
+
+#### Scenario: Unknown address
+
+- **WHEN** a person opens an address that is not a screen
+- **THEN** they see the app's not-found page, not a server error
 
 ### Requirement: Encrypted connections only
 
@@ -44,165 +71,279 @@ be redirected to HTTPS without being served.
 #### Scenario: Certificate renewal
 
 - **WHEN** the certificate nears its expiry
-- **THEN** it is renewed without action by the operator, and the uptime check fails if a certificate is within seven days of expiring
+- **THEN** it is renewed without action by the operator, and the monitoring check fails if a certificate is within seven days of expiring
+
+#### Scenario: Deploy does not ask for a new certificate
+
+- **WHEN** a new version is deployed
+- **THEN** the existing certificate is still in use
 
 ### Requirement: Browser security headers
 
 Surface: web. Responses from the member app's origin SHALL forbid framing by
-any other page, restrict scripts to the app's own, tell browsers to use HTTPS
-only, forbid content-type guessing and limit what is sent as a referrer. API
-responses SHALL carry the HTTPS-only and no-guessing headers.
+any other page, allow only the app's own scripts, forbid content-type
+guessing, send no referrer, deny camera, microphone, location and payment,
+and tell browsers to use HTTPS only. API responses SHALL carry the
+HTTPS-only and no-guessing headers. The policy SHALL be enforced, not only
+reported.
 
 #### Scenario: Framing attempt
 
 - **WHEN** another website tries to show the member app inside a frame
 - **THEN** the browser refuses to display it
 
+#### Scenario: Injected script
+
+- **WHEN** a page of the member app contains a script that is not part of the built app
+- **THEN** the browser refuses to run it
+
 #### Scenario: Headers do not break the app
 
 - **WHEN** the full sign-up, sign-in and delete-account journey is run in a browser with the headers in force
-- **THEN** it completes with no script blocked
+- **THEN** it completes, and the browser reports no blocked script other than the validation library's own probe
+
+#### Scenario: Headers on every kind of answer
+
+- **WHEN** the member app's origin answers with a page, a script file, the not-found page, an API success, an API error or the web server's own error
+- **THEN** the headers that apply to that kind of answer are present
+
+#### Scenario: A new inline script in the build
+
+- **WHEN** a build of the member app contains an inline script the policy does not already allow
+- **THEN** the build fails
+
+### Requirement: Fast, fresh pages
+
+Surface: web. Pages SHALL always be fetched fresh, so that a deploy or a
+return to a previous version takes effect on the next load. Script and style
+files whose names change with their content SHALL be cached by the browser.
+Text responses SHALL be compressed.
+
+#### Scenario: After a deploy
+
+- **WHEN** a member opens the app after a new version was deployed
+- **THEN** they get the new version without clearing anything
+
+#### Scenario: A tab left open across a deploy
+
+- **WHEN** a member with the app open from before a deploy moves to another screen and its script file no longer exists
+- **THEN** reloading the page brings the app back; the missing file is not cached as if it were permanent
+
+#### Scenario: Compression
+
+- **WHEN** a browser that accepts compressed responses requests the app's scripts
+- **THEN** they are sent compressed
 
 ### Requirement: The caller's network address cannot be forged
 
 Surface: web. The API SHALL learn a caller's network address only from a
-value set by the product's own web server from the connection itself. A value
-sent by the caller SHALL be discarded.
+value the product's own web server sets from the connection itself. Any
+value the caller sent SHALL be discarded.
 
 #### Scenario: Forged address
 
-- **WHEN** a caller sends a request that claims a different network address in a header
-- **THEN** the limits on requesting codes count it against the caller's real address
+- **WHEN** a caller makes more requests than the hourly allowance, each on a new connection and each claiming a different network address in every header commonly used for it
+- **THEN** the request beyond the allowance is refused as too many
 
 #### Scenario: Limits are per caller
 
-- **WHEN** two people on different networks each request a code
-- **THEN** each is counted separately and neither uses up the other's allowance
+- **WHEN** one caller has used up their allowance
+- **THEN** a caller on a different network address is not refused
 
-### Requirement: What request logs hold and for how long
+#### Scenario: Address missing or malformed
 
-Surface: web. Personal data: the web server SHALL NOT keep an access log.
-The API's log lines hold no email address, network address, code or secret,
-as the sign-in capability requires, and SHALL be deleted after 30 days. They
-are kept to investigate faults by request identifier.
+- **WHEN** a request reaches the API with no usable caller address
+- **THEN** it is counted against a single shared allowance and a warning is logged without the value
+
+### Requirement: What logs hold and for how long
+
+Surface: web. Personal data: the web server SHALL NOT record a caller's
+network address, user agent or requested address in any log. The API's log
+lines hold no email address, network address, code or secret, and SHALL be
+deleted after 30 days. They are kept to investigate faults by request
+identifier. No member data SHALL reach the deploy or monitoring system.
 
 #### Scenario: Looking up a failed request
 
 - **WHEN** a member reports a problem and gives the request identifier shown with the error
-- **THEN** the operator can find that request's log lines for 30 days, and they contain nothing that identifies the member
+- **THEN** the operator can find that request's log lines for 30 days, including after a deploy, and they contain nothing that identifies the member
+
+#### Scenario: API down
+
+- **WHEN** a person makes a request while the API is stopped
+- **THEN** nothing the web server records holds their network address, their cookie or the address they asked for
 
 #### Scenario: Old logs
 
 - **WHEN** a log line is more than 30 days old
 - **THEN** it no longer exists on the server
 
+#### Scenario: Deploy output
+
+- **WHEN** a deploy or a migration fails
+- **THEN** the deploy system is told only that it failed; any detail stays on the server
+
 ### Requirement: Data is stored in India and backed up
 
 Surface: web. Personal data: the database and its backups SHALL be stored in
-India. The database SHALL accept connections only from the product's server.
-Backups SHALL be taken daily and kept for no more than 7 days, so data a
-member deleted is gone from backups within 7 days.
+India, confirmed in writing by the host. The database SHALL accept
+connections only from the product's server, over a connection whose
+certificate is verified. Backups SHALL be taken daily, kept no more than 7
+days, and used only to restore the whole database.
 
 #### Scenario: Database reached from elsewhere
 
 - **WHEN** anything other than the product's server tries to connect to the database
-- **THEN** the connection is refused
+- **THEN** the attempt does not succeed
+
+#### Scenario: Deleted data in backups
+
+- **WHEN** a member deletes their account
+- **THEN** what was removed is gone from every backup within 8 days, and the delete-account screen says so
 
 #### Scenario: Restore
 
 - **WHEN** the database is lost or damaged
-- **THEN** the operator can restore it from a backup no more than 24 hours old by following the runbook, and this has been done once before the pilot opens
+- **THEN** the operator can restore it to a moment no more than 24 hours old by following the runbook, and this has been done once before anyone but the founder has an account
+
+#### Scenario: Restore brings back deleted accounts
+
+- **WHEN** the database is restored to a moment before an account was deleted or suspended
+- **THEN** the service stays closed until the purge has run and every later deletion and suspension has been applied again; if one cannot be identified, all members are told that a restore happened
 
 ### Requirement: Retention periods are enforced every day
 
 Surface: web. The purge that removes records at the end of their stated
-periods SHALL run at least once a day without action by the operator, whether
-or not anyone signs in that day.
+periods SHALL run at least every six hours while the service runs, without
+action by the operator and whether or not anyone signs in. The service SHALL
+report when the purge last succeeded.
 
 #### Scenario: A quiet week
 
 - **WHEN** nobody requests a code for seven days
 - **THEN** records that passed their retention period during that week were still removed within a day of doing so
 
-#### Scenario: The purge fails
+#### Scenario: The purge stops working
 
-- **WHEN** a daily purge run fails
-- **THEN** the failure is visible to the operator and the next run still happens
+- **WHEN** no purge has succeeded for 26 hours
+- **THEN** the monitoring check fails
+
+#### Scenario: A late purge does not stop the service
+
+- **WHEN** the purge is late
+- **THEN** the service still reports itself ready to serve
 
 ### Requirement: Operator commands leave no trace of people
 
 Surface: web. The operator SHALL be able to create and revoke invitations,
-suspend and restore accounts and end sessions on the running service. Running
-them SHALL NOT leave email addresses or invitation codes in a command history
-or a stored log.
+suspend, restore and delete accounts and end sessions on the running
+service. Running them SHALL NOT leave an email address or an invitation code
+in a command history, a process list, a log or any stored record on the
+server.
 
 #### Scenario: Creating an invitation
 
 - **WHEN** the operator creates an invitation on the running service
-- **THEN** the link is shown once to the operator and is stored nowhere on the server in readable form
+- **THEN** the link is shown once in the operator's terminal and is stored nowhere on the server in readable form
 
 #### Scenario: Suspending by address
 
 - **WHEN** the operator suspends an account by its email address
-- **THEN** the address does not remain in the server's command history
+- **THEN** the address was typed at a prompt and is afterwards in no history, log or record on the server
+
+#### Scenario: Deleting on request
+
+- **WHEN** a member who cannot sign in asks by email, from the account's own address, for their account to be deleted
+- **THEN** the operator deletes it with a command, with the same result as deletion from inside the app
 
 ### Requirement: Deploying and going back
 
 Surface: web. A new version SHALL reach the running service only through a
-deploy that the founder approves, after the checks on that version have
-passed. The previous version SHALL be restorable in one step. A deploy SHALL
-NOT sign members out or lose a sign-in email being sent.
+deploy of the head of the main branch that the founder approves, after the
+checks on that commit have passed. The version deployed immediately before
+SHALL be restorable in one step, unless a migration since is marked as not
+reversible. A deploy SHALL NOT sign members out.
 
 #### Scenario: Unapproved deploy
 
 - **WHEN** a change is merged without the founder approving a deploy
 - **THEN** the running service does not change
 
+#### Scenario: An agent tries to release
+
+- **WHEN** an automated agent's credential tries to approve a deploy, change the approval rule, or deploy from another branch
+- **THEN** it is refused
+
 #### Scenario: Bad version
 
-- **WHEN** a deployed version fails its check after starting
-- **THEN** the deploy is reported as failed and the operator can return to the previous version with one action
+- **WHEN** a deployed version does not report ready
+- **THEN** the previous version is running again without action by the operator, and the deploy is reported as failed
 
 #### Scenario: Deploy during use
 
 - **WHEN** a member is signed in while a new version is deployed
-- **THEN** they are still signed in afterwards, and a code requested just before the deploy still arrives
+- **THEN** they are still signed in afterwards; a request made during the restart either waits and succeeds or shows the cannot-connect screen, and retry succeeds
 
-### Requirement: Secrets stay out of the repository and out of conversation
+#### Scenario: Email in flight
 
-Surface: web. Production secrets SHALL exist only in the deploy system's
-protected store and on the server. The API SHALL refuse to start in
-production with a placeholder secret.
+- **WHEN** a code was requested just before a deploy
+- **THEN** its email is still handed to the delivery service
 
-#### Scenario: Placeholder key
+#### Scenario: A migration that cannot be undone
 
-- **WHEN** the service is started with the real email sender and the example signing key
-- **THEN** it refuses to start with a message naming the setting
+- **WHEN** a change alters or removes existing database structure, or edits a migration that was already applied
+- **THEN** the checks fail unless the migration is marked, and the runbook says that going back past a marked migration means restoring a backup
+
+### Requirement: Secrets live on the server only
+
+Surface: web. Production secrets SHALL exist only on the server, readable by
+its administrator alone. The deploy system SHALL hold only the credential
+that asks the server to deploy. No secret SHALL be in the repository, an
+image, a start-up script or a command line.
+
+#### Scenario: Setting a secret
+
+- **WHEN** the operator sets or replaces a secret
+- **THEN** it is typed at a hidden prompt on the server, or generated there without being shown
+
+#### Scenario: Asking for help
+
+- **WHEN** the operator collects information to diagnose a fault
+- **THEN** what is collected contains no secret and no member data
 
 #### Scenario: Secret scan
 
-- **WHEN** any commit contains something that looks like a credential
-- **THEN** the existing secret scan fails the checks
+- **WHEN** a commit contains something in the form of the vendors' credentials
+- **THEN** the secret scan fails the checks
 
-### Requirement: The operator knows when the service is down
+### Requirement: The operator knows when the service is unwell
 
-Surface: web. An automatic check SHALL ask the running service whether it is
-ready at least every 15 minutes and SHALL notify the founder when it is not.
+Surface: web. An automatic check from outside SHALL, about every 15 minutes,
+confirm that the service reports ready, that the purge is not overdue, that
+the certificate is not near expiry, that only the web ports answer and that
+the security headers are present. When any fails it SHALL notify the
+founder, normally within an hour.
 
 #### Scenario: Service down
 
 - **WHEN** the service stops answering or reports that it cannot reach its database
-- **THEN** the founder is notified within 30 minutes
+- **THEN** the founder is notified, normally within an hour
 
 #### Scenario: Service back
 
-- **WHEN** the service answers as ready again
+- **WHEN** the service is well again
 - **THEN** the check passes again without action
+
+#### Scenario: Another port answers
+
+- **WHEN** a port other than the web ports and the operator's login answers from outside
+- **THEN** the check fails
 
 ### Requirement: The pilot stays out of search engines
 
-Surface: web. While the product runs under a holding name, every response
-from every address SHALL tell search engines not to index it.
+Surface: web. While the product runs under a holding name, every page and
+file served from every address SHALL tell search engines not to index it,
+and nothing SHALL stop a crawler from seeing that instruction.
 
 #### Scenario: Crawler visit
 
