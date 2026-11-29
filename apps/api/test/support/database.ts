@@ -178,3 +178,22 @@ export async function migrateTestSchema(options: TestMigrationOptions = {}): Pro
 export function createTestDatabase(): Database {
   return createDatabase({ url: testDatabaseUrl() });
 }
+
+let fileDatabase: Database | undefined;
+
+/**
+ * The one database access a test file shares, working in the file's schema.
+ * It is opened on first use and closed by `isolated-schema.ts` when the file
+ * has finished, so a test never closes it.
+ */
+export function fileTestDatabase(): Database {
+  fileDatabase ??= createTestDatabase();
+  return fileDatabase;
+}
+
+/** Closes what `fileTestDatabase` opened, if anything. */
+export async function closeFileTestDatabase(): Promise<void> {
+  const database = fileDatabase;
+  fileDatabase = undefined;
+  await database?.close();
+}

@@ -1,3 +1,10 @@
+import { lte, sql } from 'drizzle-orm';
+
+import type { Clock } from '../clock/index.ts';
+import type { Executor } from '../database/index.ts';
+import { dailyLimitKey, limitHash } from '../secrets/index.ts';
+import { rateLimit } from './schema.ts';
+
 /**
  * How much each limit allows within one hour. The service runs with
  * `defaultLimitSizes`; a test passes smaller numbers so that it reaches a
@@ -21,6 +28,12 @@ export const defaultLimitSizes: LimitSizes = {
   wrongAttemptsPerCode: 5,
 };
 
+/** How long a count runs before it starts again. */
+export const LIMIT_WINDOW_MS = 60 * 60 * 1000;
+
+/** How long a count may be kept. Older rows are deleted. */
+export const LIMIT_RETENTION_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Finds the network origin of a request: the client address as the host
  * reports it, or `null` when it cannot be determined. Requests with no known
@@ -33,3 +46,125 @@ export type NetworkOriginResolver = (request: Request) => string | null;
 
 /** Knows no origin, so every request falls into the shared bucket. */
 export const unknownNetworkOrigin: NetworkOriginResolver = () => null;
+
+/** The longest value of the trusted header that is taken as an address. */
+const ADDRESS_MAX_LENGTH = 100;
+
+/**
+ * Reads the network origin from the one request header the host is known to
+ * set (`TRUSTED_PROXY_HEADER`), and from nothing else: a header such as
+ * `X-Forwarded-For` that a client can send itself is ignored unless it is the
+ * configured one.
+ *
+ * Where the header holds a list, the last entry is used. That is the one
+ * written by the proxy nearest to the service; earlier entries are whatever
+ * the client claimed. A request without the header has no known origin.
+ */
+export function trustedHeaderOrigin(header: string): NetworkOriginResolver {
+  return (request) => {
+    const value = request.headers.get(header);
+    if (value === null) return null;
+    const address = value.split(',').at(-1)?.trim().toLowerCase() ?? '';
+    return address === '' || address.length > ADDRESS_MAX_LENGTH ? null : address;
+  };
+}
+
+/** The routes whose requests are counted per network origin, each on its own. */
+export type RequestLimit =
+  'request_code' | 'verify_code' | 'check_invitation' | 'request_deletion_code';
+
+/**
+ * What codes are counted for, per email address. Signing in and signing up
+ * are one count; deleting an account is another, so that reaching the first
+ * never stops a member from deleting their account.
+ */
+export type CodeLimit = 'sign_in' | 'delete_account';
+
+export type LimitDecision =
+  | { readonly allowed: true }
+  | {
+      readonly allowed: false;
+      /** Whole seconds until the count starts again. At least 1. */
+      readonly retryAfterSeconds: number;
+    };
+
+export interface RateLimiter {
+  /** Counts one request to a limited route against the network origin it came from. */
+  countRequest(limit: RequestLimit, request: Request): Promise<LimitDecision>;
+  /** Counts one code requested for an email address. The address must be the normalised one. */
+  countCode(limit: CodeLimit, email: string): Promise<LimitDecision>;
+}
+
+export interface RateLimiterOptions {
+  readonly db: Executor;
+  readonly clock: Clock;
+  readonly sizes: LimitSizes;
+  readonly networkOrigin: NetworkOriginResolver;
+  /** The server secret. The key the counts are stored under is derived from it and the date. */
+  readonly key: string;
+}
+
+/**
+ * Counts in Postgres, so the limits hold across restarts and across
+ * instances.
+ *
+ * A count is one row. Its key is a keyed hash of the limit's name and of the
+ * email address or network address it counts for, so neither address is ever
+ * stored. The hash key changes every day (UTC), which also starts every
+ * count again at midnight.
+ */
+export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
+  const { db, clock, sizes } = options;
+
+  /**
+   * Adds one to a count and says whether the limit still allows it. One
+   * statement, so requests that arrive together are each counted.
+   */
+  async function count(name: string, subject: string, size: number): Promise<LimitDecision> {
+    const now = clock();
+    const key = limitHash(dailyLimitKey(options.key, now), name, subject);
+    const windowOver = new Date(now.getTime() - LIMIT_WINDOW_MS).toISOString();
+    const [row] = await db
+      .insert(rateLimit)
+      .values({ key, windowStart: now, count: 1 })
+      .onConflictDoUpdate({
+        target: rateLimit.key,
+        // Both expressions see the row as it was. A count whose hour is over
+        // starts again at one, from now.
+        set: {
+          count: sql`case when ${rateLimit.windowStart} <= ${windowOver}::timestamptz then 1 else ${rateLimit.count} + 1 end`,
+          windowStart: sql`case when ${rateLimit.windowStart} <= ${windowOver}::timestamptz then ${now.toISOString()}::timestamptz else ${rateLimit.windowStart} end`,
+        },
+      })
+      .returning({ count: rateLimit.count, windowStart: rateLimit.windowStart });
+    if (!row) throw new Error('The limit count returned no row.');
+    if (row.count <= size) return { allowed: true };
+
+    const remainingMs = row.windowStart.getTime() + LIMIT_WINDOW_MS - now.getTime();
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)) };
+  }
+
+  return {
+    countRequest(limit, request) {
+      const origin = options.networkOrigin(request);
+      // An origin that is not known has a name of its own, which no address
+      // can collide with: all such requests share one count.
+      return origin === null
+        ? count(`origin-unknown:${limit}`, '', sizes.requestsPerNetworkOrigin)
+        : count(`origin:${limit}`, origin, sizes.requestsPerNetworkOrigin);
+    },
+    countCode(limit, email) {
+      return count(`address:${limit}`, email, sizes.codesPerAddress);
+    },
+  };
+}
+
+/** Deletes counts that began 24 hours ago or earlier. Returns how many. */
+export async function purgeRateLimits(db: Executor, now: Date): Promise<number> {
+  const cutoff = new Date(now.getTime() - LIMIT_RETENTION_MS);
+  const deleted = await db
+    .delete(rateLimit)
+    .where(lte(rateLimit.windowStart, cutoff))
+    .returning({ key: rateLimit.key });
+  return deleted.length;
+}

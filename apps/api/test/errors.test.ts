@@ -3,7 +3,12 @@ import { apiPaths, errorResponseSchema, REQUEST_ID_HEADER } from '@app/contract'
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { InvalidRequestError, parseInput } from '../src/modules/errors/index.ts';
+import {
+  InvalidRequestError,
+  parseInput,
+  readJsonBody,
+  REQUEST_BODY_LIMIT_BYTES,
+} from '../src/modules/errors/index.ts';
 import type { TestApp } from './support/app.ts';
 import { createTestApp, webClient } from './support/app.ts';
 
@@ -140,6 +145,97 @@ describe('invalid input', () => {
         { field: '(request)', message: expect.any(String) as unknown },
       ]);
     }
+  });
+});
+
+describe('the body of a request', () => {
+  function withBodyRoute(): TestApp {
+    return createTestApp({
+      extraRoutes: (app) =>
+        app.post('/v1/test/body', async (c) => {
+          const body = await readJsonBody(c);
+          return c.json({ read: body !== undefined, input: parseInput(signUpSchema, body) });
+        }),
+    });
+  }
+  const valid = { displayName: 'Asha', age: 52, contact: { channel: 'sms' } };
+  const headers = { ...webClient, 'Content-Type': 'application/json' };
+
+  it('is read as JSON when it is no larger than 16 KB', async () => {
+    const response = await withBodyRoute().app.request('/v1/test/body', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...valid, displayName: 'a'.repeat(REQUEST_BODY_LIMIT_BYTES - 200) }),
+    });
+    expect(response.status).toBe(200);
+  });
+
+  it.each([
+    ['is not JSON', '{"displayName": '],
+    ['is empty', ''],
+    ['is JSON that is not an object', '"text"'],
+  ])('is refused as invalid_request when it %s', async (_name, body) => {
+    const response = await withBodyRoute().app.request('/v1/test/body', {
+      method: 'POST',
+      headers,
+      body,
+    });
+    expect(response.status).toBe(400);
+    expect((await errorBody(response)).code).toBe('invalid_request');
+  });
+
+  it('is refused as invalid_request, unread, when it says it is larger than the limit', async () => {
+    let pulled = 0;
+    const neverRead = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new TextEncoder().encode('x'.repeat(1024)));
+      },
+    });
+    const response = await withBodyRoute().app.request('/v1/test/body', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Length': String(REQUEST_BODY_LIMIT_BYTES + 1) },
+      body: neverRead,
+      duplex: 'half',
+    } as RequestInit);
+
+    expect(response.status).toBe(400);
+    expect((await errorBody(response)).code).toBe('invalid_request');
+    // The stream fills its own small buffer when it is created; nothing more was taken from it.
+    expect(pulled).toBeLessThanOrEqual(1);
+  });
+
+  it('is abandoned once it has grown past the limit, when it does not say how large it is', async () => {
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1024;
+        controller.enqueue(new TextEncoder().encode('x'.repeat(1024)));
+      },
+    });
+    const response = await withBodyRoute().app.request('/v1/test/body', {
+      method: 'POST',
+      headers,
+      body: endless,
+      duplex: 'half',
+    } as RequestInit);
+
+    expect(response.status).toBe(400);
+    expect((await errorBody(response)).code).toBe('invalid_request');
+    // It never ends, and still the request was answered, having read little more than the limit.
+    expect(sent).toBeLessThanOrEqual(REQUEST_BODY_LIMIT_BYTES + 4096);
+  });
+
+  it('is refused the same way on a real route, without being stored or logged', async () => {
+    const testApp = createTestApp();
+    const response = await testApp.app.request(apiPaths.requestSignInCode, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ email: 'asha@example.com', padding: 'p'.repeat(64 * 1024) }),
+    });
+    expect(response.status).toBe(400);
+    expect((await errorBody(response)).code).toBe('invalid_request');
+    expect(testApp.logLines.join('\n')).not.toContain('asha');
   });
 });
 

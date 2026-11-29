@@ -1,6 +1,20 @@
 import type { ErrorCode, RouteName } from '@app/contract';
 
+import { revokeInvitation } from '../../src/modules/invitations/index.ts';
+import { defaultLimitSizes } from '../../src/modules/rate-limits/index.ts';
 import type { TestApp, TestAppOptions } from './app.ts';
+import { CURRENT_AGREEMENTS } from './app.ts';
+import {
+  androidApp,
+  call,
+  deletionCode,
+  invite,
+  latestCode,
+  newEmail,
+  requestCode,
+  signUp,
+  signUpRequest,
+} from './flows.ts';
 
 /** What `prepare` adds to a call once the API it will be made against exists. */
 export interface PreparedCall {
@@ -34,18 +48,17 @@ export interface RouteCall {
  */
 export interface RouteFixture {
   /**
-   * `placeholder` while the route is in the contract but answers "not
-   * implemented". The contract test then checks only what already holds: the
-   * route is served, it follows the identification and version rules, and
-   * `success` carries a body the contract accepts. Change it to `implemented`
-   * together with the handler; the test then asks for the rest.
+   * `implemented` for every route today, which the contract test insists
+   * on. `placeholder` is for a route that is added to the contract before
+   * the API serves it; no route is in that state now.
    */
   readonly handler: 'implemented' | 'placeholder';
   /**
-   * A call the route answers with its success status. For a route that needs
-   * a session, `prepare` creates one and returns the header that carries it;
-   * the test also makes this call without what `prepare` returns and expects
-   * `sign_in_required`.
+   * A call the route answers with its success status. `body` is one the
+   * contract accepts; where it must name something that exists, `prepare`
+   * replaces it. For a route that needs a session, `prepare` creates one and
+   * returns the header that carries it; the test also makes this call
+   * without what `prepare` returns and expects `sign_in_required`.
    */
   readonly success: RouteCall;
   /**
@@ -59,13 +72,30 @@ export interface RouteFixture {
 
 // Values for the calls below. None belongs to a real person or was ever issued.
 const EMAIL = 'asha@example.com';
-const AGREEMENTS = { age18OrOver: '2026-12-01', emailUse: '2026-12-01', terms: '2026-12-01' };
+const UNKNOWN_INVITATION = 'example-invitation-code';
+const UNKNOWN_CODE = '012345';
+
+/** Nothing is allowed from any network origin, so the first request is one too many. */
+const NO_REQUESTS_ALLOWED: TestAppOptions = { limits: { requestsPerNetworkOrigin: 0 } };
+
+/**
+ * A member who has just signed up, as the header that carries their session.
+ * The fixtures sign in the way an app does, with a bearer token, because the
+ * contract test sends no `Origin`.
+ */
+async function asMember(testApp: TestApp): Promise<PreparedCall> {
+  const person = await signUp(testApp, { client: androidApp });
+  return { headers: { Authorization: person.client.Authorization ?? '' } };
+}
 
 /**
  * One fixture per route in the contract. TypeScript refuses to compile until
  * a new route has one, and `contract-routes.test.ts` fails until the fixture
  * fits the route: a body where the contract asks for one, and a failing call
  * for each of its error codes.
+ *
+ * Where a call needs something to exist first (an invitation, a code that
+ * was sent, a session), `prepare` makes it through the API itself.
  */
 export const routeFixtures: Readonly<Record<RouteName, RouteFixture>> = {
   health: { handler: 'implemented', success: {}, failures: {} },
@@ -77,27 +107,92 @@ export const routeFixtures: Readonly<Record<RouteName, RouteFixture>> = {
   config: { handler: 'implemented', success: {}, failures: {} },
 
   checkInvitation: {
-    handler: 'placeholder',
-    success: { body: { invitationCode: 'example-invitation-code' } },
-    failures: {},
+    handler: 'implemented',
+    success: {
+      body: { invitationCode: UNKNOWN_INVITATION },
+      prepare: async (testApp) => ({ body: { invitationCode: await invite(testApp) } }),
+    },
+    failures: {
+      invalid_request: { body: {} },
+      invitation_not_valid: { body: { invitationCode: UNKNOWN_INVITATION } },
+      too_many_requests: { app: NO_REQUESTS_ALLOWED, body: { invitationCode: UNKNOWN_INVITATION } },
+    },
   },
   requestSignInCode: {
-    handler: 'placeholder',
+    handler: 'implemented',
     success: {
       body: {
         email: EMAIL,
-        signUp: { invitationCode: 'example-invitation-code', agreements: AGREEMENTS },
+        signUp: { invitationCode: UNKNOWN_INVITATION, agreements: CURRENT_AGREEMENTS },
       },
+      // An address of its own each time, so the limit per address is never reached.
+      prepare: () => ({ body: signUpRequest(newEmail(), UNKNOWN_INVITATION) }),
     },
-    failures: {},
+    failures: {
+      invalid_request: { body: { email: 'not an address' } },
+      too_many_requests: { app: NO_REQUESTS_ALLOWED, body: { email: EMAIL } },
+    },
   },
   verifySignInCode: {
-    handler: 'placeholder',
-    success: { body: { email: EMAIL, code: '012345' } },
-    failures: {},
+    handler: 'implemented',
+    success: {
+      body: { email: EMAIL, code: UNKNOWN_CODE },
+      prepare: async (testApp) => {
+        const email = newEmail();
+        await requestCode(testApp, signUpRequest(email, await invite(testApp)));
+        return { body: { email, code: latestCode(testApp, email) } };
+      },
+    },
+    failures: {
+      invalid_request: { body: { email: EMAIL } },
+      code_not_accepted: { body: { email: EMAIL, code: UNKNOWN_CODE } },
+      invitation_not_valid: {
+        // The invitation is revoked after the code was sent.
+        prepare: async (testApp) => {
+          const email = newEmail();
+          const invitationCode = await invite(testApp);
+          await requestCode(testApp, signUpRequest(email, invitationCode));
+          await revokeInvitation(testApp.db, invitationCode, testApp.clock.now());
+          return { body: { email, code: latestCode(testApp, email) } };
+        },
+      },
+      too_many_requests: { app: NO_REQUESTS_ALLOWED, body: { email: EMAIL, code: UNKNOWN_CODE } },
+    },
   },
-  signOut: { handler: 'placeholder', success: {}, failures: {} },
-  account: { handler: 'placeholder', success: {}, failures: {} },
-  requestAccountDeletionCode: { handler: 'placeholder', success: {}, failures: {} },
-  deleteAccount: { handler: 'placeholder', success: { body: { code: '012345' } }, failures: {} },
+  signOut: { handler: 'implemented', success: { prepare: asMember }, failures: {} },
+  account: { handler: 'implemented', success: { prepare: asMember }, failures: {} },
+  requestAccountDeletionCode: {
+    handler: 'implemented',
+    success: { prepare: asMember },
+    failures: {
+      too_many_requests: {
+        // The member has already asked for every deletion code an hour allows.
+        prepare: async (testApp) => {
+          const person = await signUp(testApp, { client: androidApp });
+          for (let asked = 0; asked < defaultLimitSizes.codesPerAddress; asked += 1) {
+            await call(testApp, 'requestAccountDeletionCode', { client: person.client });
+          }
+          await testApp.settle();
+          return { headers: { Authorization: person.client.Authorization ?? '' } };
+        },
+      },
+    },
+  },
+  deleteAccount: {
+    handler: 'implemented',
+    success: {
+      body: { code: UNKNOWN_CODE },
+      prepare: async (testApp) => {
+        const person = await signUp(testApp, { client: androidApp });
+        return {
+          headers: { Authorization: person.client.Authorization ?? '' },
+          body: { code: await deletionCode(testApp, person) },
+        };
+      },
+    },
+    failures: {
+      invalid_request: { prepare: asMember, body: {} },
+      code_not_accepted: { prepare: asMember, body: { code: UNKNOWN_CODE } },
+    },
+  },
 };

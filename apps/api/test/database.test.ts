@@ -29,6 +29,33 @@ async function query<Row extends Record<string, unknown>>(text: string): Promise
   }
 }
 
+/** The tables of design decision 3. */
+const DATA_MODEL_TABLES = [
+  'account_event',
+  'agreement',
+  'closed_account',
+  'invitation',
+  'member',
+  'rate_limit',
+  'session',
+  'sign_in_code',
+];
+
+async function tablesIn(schema: string): Promise<string[]> {
+  const rows = await query<{ name: string }>(
+    `select table_name as name from information_schema.tables where table_schema = '${schema}' order by table_name`,
+  );
+  return rows.map((row) => row.name);
+}
+
+async function columnsIn(schema: string): Promise<string[]> {
+  const rows = await query<{ name: string }>(
+    `select table_name || '.' || column_name || ' ' || data_type as name
+       from information_schema.columns where table_schema = '${schema}' order by 1`,
+  );
+  return rows.map((row) => row.name);
+}
+
 async function appliedMigrations(schema = 'drizzle'): Promise<number> {
   const rows = await query<{ count: string }>(
     `select count(*) as count from "${schema}"."__drizzle_migrations"`,
@@ -71,11 +98,48 @@ describe('migrations in the repository', () => {
     }
   });
 
-  it('applies with no tables defined, and again with nothing to do', async () => {
+  it('has one migration, which creates the tables of the data model and nothing else', () => {
+    const journal = JSON.parse(
+      readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: Array<{ tag: string }> };
+    expect(journal.entries.map((entry) => entry.tag)).toEqual(['0000_sign_in_and_accounts']);
+
+    const migration = readFileSync(
+      join(MIGRATIONS_FOLDER, '0000_sign_in_and_accounts.sql'),
+      'utf8',
+    );
+    const created = [...migration.matchAll(/CREATE TABLE "([a-z_]+)"/g)].map((match) => match[1]);
+    expect(created.sort()).toEqual(DATA_MODEL_TABLES);
+    expect(migration).not.toMatch(
+      /\bDROP\b|\bINSERT INTO\b|^UPDATE\b|\bDELETE FROM\b|\bTRUNCATE\b/m,
+    );
+  });
+
+  it('applies, as committed, to a database that does not have the tables, and creates them', async () => {
     await runMigrations(url);
-    const afterFirst = await appliedMigrations();
+    expect(await tablesIn('public')).toEqual(DATA_MODEL_TABLES);
+    expect(await appliedMigrations()).toBe(1);
+  });
+
+  it('is safe to run twice: the second run changes nothing and keeps what is stored', async () => {
     await runMigrations(url);
-    expect(await appliedMigrations()).toBe(afterFirst);
+    const marker = `migration-marker-${randomBytes(8).toString('hex')}`;
+    await query(
+      `insert into "public"."rate_limit" (key, window_start, count) values ('${marker}', now(), 1)`,
+    );
+    try {
+      const before = await columnsIn('public');
+      await runMigrations(url);
+      await runMigrations(url);
+
+      expect(await appliedMigrations()).toBe(1);
+      expect(await columnsIn('public')).toEqual(before);
+      expect(
+        await query(`select count from "public"."rate_limit" where key = '${marker}'`),
+      ).toEqual([{ count: 1 }]);
+    } finally {
+      await query(`delete from "public"."rate_limit" where key = '${marker}'`);
+    }
   });
 
   it('can be started by several instances at once', async () => {
@@ -112,8 +176,8 @@ describe('the migrate command', () => {
   });
 });
 
-// With no tables there is nothing for a second run to get wrong, so this
-// applies one real migration from a temporary folder. Everything it creates
+// How a migration is recorded and followed by the next one, shown with two
+// small migrations from a temporary folder. Everything it creates
 // lives in two throwaway schemas, so the record of real migrations in the
 // test database is never touched.
 describe('a migration', () => {

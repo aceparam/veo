@@ -6,19 +6,27 @@ import {
   errorStatus,
   isErrorCode,
   routeErrorCodes,
-  REQUEST_ID_HEADER,
   routeKey,
   routes,
 } from '@app/contract';
 import type { JsonObject } from '@app/contract/openapi';
 import { buildOpenApiDocument } from '@app/contract/openapi';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-import { NOT_IMPLEMENTED_MESSAGE } from '../src/modules/placeholder/index.ts';
 import type { TestApp } from './support/app.ts';
-import { createTestApp, identifiedAs, testConfiguration, webClient } from './support/app.ts';
+import {
+  createTestApp,
+  identifiedAs,
+  TEST_NETWORK_ORIGIN_HEADER,
+  testConfiguration,
+  webClient,
+} from './support/app.ts';
+import { migrateTestSchema } from './support/database.ts';
 import type { RouteCall } from './support/route-fixtures.ts';
 import { routeFixtures } from './support/route-fixtures.ts';
+
+// The sign-in and account routes store what they are given.
+beforeAll(() => migrateTestSchema());
 
 const contractRoutes = Object.entries(routes) as Array<[RouteName, RouteDefinition]>;
 const key = (method: string, path: string) => `${method.toUpperCase()} ${path}`;
@@ -42,8 +50,9 @@ function publishedOperation(route: RouteDefinition): JsonObject {
 const outdatedAndroid = identifiedAs('android', '0.0.1');
 const unidentified: Record<string, string> = {};
 
-// A route is checked in full once its handler exists. Until then it answers
-// "not implemented", and only what already holds is checked.
+// A route is checked in full once its handler exists, which every route's
+// does. A route added to the contract ahead of its handler would be marked
+// `placeholder` in its fixture; a test below fails while any is.
 const implementedRoutes = contractRoutes.filter(
   ([name]) => routeFixtures[name].handler === 'implemented',
 );
@@ -51,11 +60,17 @@ const placeholderRoutes = contractRoutes.filter(
   ([name]) => routeFixtures[name].handler === 'placeholder',
 );
 
+let callNumber = 0;
+
 /**
  * Makes one call from a route's fixture, as the given client. The method and
  * the path come from the contract; the body and anything else the route
- * needs come from the fixture. `withoutSession` leaves out what the fixture
- * prepares, which for a route that needs a session is the session.
+ * needs come from the fixture. `withoutSession` leaves out the session a
+ * fixture prepares for a route that needs one; what a fixture prepares for
+ * any other route (an invitation, a code that was sent) is always there.
+ *
+ * Every call comes from a network address of its own, so the limit per
+ * network origin is reached only where a fixture sets it to nothing.
  */
 async function call(
   route: RouteDefinition,
@@ -64,18 +79,24 @@ async function call(
   { withoutSession = false } = {},
 ): Promise<Response> {
   const testApp = createTestApp(routeCall.app);
-  const prepared = withoutSession ? {} : ((await routeCall.prepare?.(testApp)) ?? {});
+  const leaveOut = withoutSession && route.session === 'required';
+  const prepared = leaveOut ? {} : ((await routeCall.prepare?.(testApp)) ?? {});
   const body = prepared.body ?? routeCall.body;
-  return testApp.app.request(route.path, {
+  callNumber += 1;
+  const response = await testApp.app.request(route.path, {
     method: route.method,
     headers: {
       ...client,
+      [TEST_NETWORK_ORIGIN_HEADER]: `contract-test-${callNumber}`,
       ...routeCall.headers,
       ...prepared.headers,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  // Whatever the route started after answering is finished before the next call.
+  await testApp.settle();
+  return response;
 }
 
 describe('the routes the API serves', () => {
@@ -167,10 +188,8 @@ describe('the routes the API serves', () => {
 });
 
 describe('a route whose handler exists', () => {
-  it('is every route that reads only what the foundation already serves', () => {
-    expect(implementedRoutes.map(([name]) => name)).toEqual(
-      expect.arrayContaining(['health', 'readiness', 'config']),
-    );
+  it('is every route in the contract', () => {
+    expect(implementedRoutes.map(([name]) => name).sort()).toEqual(Object.keys(routes).sort());
   });
 
   it.each(implementedRoutes)(
@@ -265,76 +284,10 @@ describe('a route whose handler exists', () => {
   );
 });
 
-// Routes that are in the contract so the client and the app can be written
-// against them, and that the API does not serve yet. When the last handler
-// exists this list is empty and these tests check nothing.
 describe('a route that is in the contract but not built yet', () => {
-  it('is one of the sign-in and account routes, and no other', () => {
-    const signInAndAccount = [
-      'checkInvitation',
-      'requestSignInCode',
-      'verifySignInCode',
-      'signOut',
-      'account',
-      'requestAccountDeletionCode',
-      'deleteAccount',
-    ];
-    for (const [name] of placeholderRoutes) expect(signInAndAccount).toContain(name);
-  });
-
-  it.each(placeholderRoutes)(
-    '%s answers "not implemented" in the standard error shape, with a code the contract publishes',
-    async (name, route) => {
-      const testApp = createTestApp();
-      const body = routeFixtures[name].success.body;
-      const response = await testApp.app.request(route.path, {
-        method: route.method,
-        headers: {
-          ...webClient,
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-
-      expect(response.status).toBe(errorStatus.internal_error);
-      const json: unknown = await response.json();
-      const error = errorResponseSchema.parse(json);
-      expect(json).toEqual(error);
-      expect(error).toEqual({
-        code: 'internal_error',
-        message: NOT_IMPLEMENTED_MESSAGE,
-        requestId: response.headers.get(REQUEST_ID_HEADER),
-      });
-      expect(routeErrorCodes(route)).toContain(error.code);
-      expect(Object.keys(publishedOperation(route).responses as JsonObject)).toContain('500');
-
-      // Nothing that was sent is written to the log.
-      const logged = testApp.logLines.join('\n');
-      for (const value of Object.values((body ?? {}) as Record<string, unknown>)) {
-        if (typeof value === 'string') expect(logged).not.toContain(value);
-      }
-      expect(testApp.requestLogs()).toEqual([
-        expect.objectContaining({ method: route.method, route: route.path, status: 500 }),
-      ]);
-    },
-  );
-
-  it.each(placeholderRoutes)('%s answers the same whatever is sent to it', async (_name, route) => {
-    // A request that reads cannot carry a body at all.
-    const malformed =
-      route.method === 'GET'
-        ? {}
-        : {
-            headers: { 'Content-Type': 'application/json' },
-            body: '{"not":"what the contract asks for"',
-          };
-    const response = await createTestApp().app.request(route.path, {
-      method: route.method,
-      ...malformed,
-      headers: { ...webClient, ...malformed.headers },
-    });
-    expect(response.status).toBe(errorStatus.internal_error);
-    expect(errorResponseSchema.parse(await response.json()).message).toBe(NOT_IMPLEMENTED_MESSAGE);
+  it('does not exist: every route has its handler', () => {
+    expect(placeholderRoutes.map(([name]) => name)).toEqual([]);
+    expect(implementedRoutes).toHaveLength(contractRoutes.length);
   });
 });
 
@@ -364,6 +317,7 @@ describe('what the API publishes', () => {
     const response = await createTestApp().app.request(apiPaths.config, { headers: webClient });
     expect(await response.json()).toMatchObject({
       minimumVersions: testConfiguration.minimumVersions,
+      documents: testConfiguration.documents,
     });
   });
 });

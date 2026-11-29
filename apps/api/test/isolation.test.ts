@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -19,6 +19,7 @@ import {
   testDatabaseUrl,
   testSchemaName,
 } from './support/database.ts';
+import { serviceEnvironment } from './support/environment.ts';
 import { startService } from './support/process.ts';
 
 // Test files run at the same moment against one database. Each has a schema
@@ -118,12 +119,7 @@ describe("a test file's database schema", () => {
   });
 
   it('is accepted by the real service as its database', async () => {
-    const service = await startService({
-      DATABASE_URL: url,
-      CORS_ALLOWED_ORIGINS: 'https://member.example.test',
-      MINIMUM_VERSION_ANDROID: '1.0.0',
-      MINIMUM_VERSION_IOS: '1.0.0',
-    });
+    const service = await startService({ ...serviceEnvironment, DATABASE_URL: url });
     try {
       const ready = await fetch(`${service.baseUrl}${apiPaths.readiness}`);
       expect(ready.status).toBe(200);
@@ -141,12 +137,74 @@ describe('creating the tables in a test file', () => {
   const child = `child_${suffix}`;
   const folder = mkdtempSync(join(tmpdir(), 'api-isolation-migrations-'));
 
+  /** 1 January 2100, as the migration tool writes a time. */
+  const PROBE_WHEN = 4_102_444_800_000;
+
+  function repositoryMigrations(): number {
+    const journal = JSON.parse(
+      readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: unknown[] };
+    return journal.entries.length;
+  }
+
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
   it('applies the migrations in the repository, and again with nothing to do', async () => {
     await migrateTestSchema();
     await migrateTestSchema();
     expect(MIGRATIONS_FOLDER).toMatch(/drizzle$/);
+  });
+
+  it('puts the real tables in the file’s schema, with every foreign key pointing inside it', async () => {
+    await migrateTestSchema();
+
+    const tables = await query<{ name: string }>(
+      sharedTestDatabaseUrl(),
+      'select table_name as name from information_schema.tables where table_schema = $1 order by 1',
+      [schema],
+    );
+    expect(tables.map((row) => row.name)).toEqual(
+      expect.arrayContaining(['agreement', 'invitation', 'member', 'session', 'sign_in_code']),
+    );
+
+    const keys = await query<{ name: string; from_schema: string; to_schema: string }>(
+      sharedTestDatabaseUrl(),
+      `select key.conname as name,
+              source.relnamespace::regnamespace::text as from_schema,
+              target.relnamespace::regnamespace::text as to_schema
+         from pg_constraint key
+         join pg_class source on source.oid = key.conrelid
+         join pg_class target on target.oid = key.confrelid
+        where key.contype = 'f' and source.relnamespace::regnamespace::text = $1
+        order by 1`,
+      [schema],
+    );
+    expect(keys.map((key) => key.name)).toEqual([
+      'agreement_member_id_member_id_fk',
+      'invitation_used_by_member_id_member_id_fk',
+      'session_member_id_member_id_fk',
+      'sign_in_code_invitation_id_invitation_id_fk',
+    ]);
+    for (const key of keys) expect(key.to_schema).toBe(schema);
+
+    // A row here is not a row anywhere else: the shared schema has the same
+    // table and does not see it.
+    const email = `isolation-${randomBytes(4).toString('hex')}@example.com`;
+    await query(url, `insert into "member" (email, created_at) values ($1, now())`, [email]);
+    expect(await query(url, 'select email from "member" where email = $1', [email])).toEqual([
+      { email },
+    ]);
+    const elsewhere = await query<{ count: string }>(
+      sharedTestDatabaseUrl(),
+      `select count(*) as count from information_schema.tables where table_schema = 'public' and table_name = 'member'`,
+    );
+    if (Number(elsewhere[0]?.count) === 1) {
+      expect(
+        await query(sharedTestDatabaseUrl(), 'select 1 from "public"."member" where email = $1', [
+          email,
+        ]),
+      ).toEqual([]);
+    }
   });
 
   // The statements are written the way drizzle-kit writes them: names without
@@ -159,7 +217,9 @@ describe('creating the tables in a test file', () => {
         version: '7',
         dialect: 'postgresql',
         entries: [
-          { idx: 0, version: '7', when: 1_700_000_000_000, tag: '0000_probe', breakpoints: true },
+          // Later than any real migration: the tool applies only what is
+          // newer than the last one it recorded.
+          { idx: 0, version: '7', when: PROBE_WHEN, tag: '0000_probe', breakpoints: true },
         ],
       }),
     );
@@ -206,7 +266,8 @@ describe('creating the tables in a test file', () => {
       url,
       'select count(*) as count from "__drizzle_migrations"',
     );
-    expect(Number(applied[0]?.count)).toBe(1);
+    // The repository's own migrations, applied above, and this one.
+    expect(Number(applied[0]?.count)).toBe(repositoryMigrations() + 1);
   });
 });
 

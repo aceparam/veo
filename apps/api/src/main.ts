@@ -7,12 +7,19 @@
 import { serve } from '@hono/node-server';
 
 import { createApp } from './app.ts';
+import { createBackgroundTasks } from './modules/background/index.ts';
 import { systemClock } from './modules/clock/index.ts';
 import type { Configuration } from './modules/configuration/index.ts';
 import { ConfigurationError, loadConfiguration } from './modules/configuration/index.ts';
 import { createDatabase } from './modules/database/index.ts';
 import { createLogger } from './modules/logging/index.ts';
-import { defaultLimitSizes, unknownNetworkOrigin } from './modules/rate-limits/index.ts';
+import {
+  defaultLimitSizes,
+  trustedHeaderOrigin,
+  unknownNetworkOrigin,
+} from './modules/rate-limits/index.ts';
+import { createDevelopmentEmailSender } from './modules/sign-in/index.ts';
+import { createShutdown } from './modules/shutdown/index.ts';
 
 function readConfiguration(): Configuration {
   try {
@@ -30,13 +37,27 @@ const database = createDatabase({
   url: configuration.databaseUrl,
   onConnectionProblem: (reason) => logger.warn('database_unreachable', { reason }),
 });
+const background = createBackgroundTasks({ logger });
+// The only sender there is yet. The configuration has already refused it
+// unless the service listens on this machine alone. The sender that delivers
+// is added with deployment.
+const emailSenders = { development: createDevelopmentEmailSender } as const;
+
 const app = createApp({
   configuration,
   logger,
   database,
+  db: database.db,
+  emailSender: emailSenders[configuration.emailSender](),
+  background,
   clock: systemClock,
   limits: defaultLimitSizes,
-  networkOrigin: unknownNetworkOrigin,
+  // The address of the client as the host reports it. With no header
+  // configured, which is only allowed on this machine alone, every caller is
+  // counted together.
+  networkOrigin: configuration.trustedProxyHeader
+    ? trustedHeaderOrigin(configuration.trustedProxyHeader)
+    : unknownNetworkOrigin,
 });
 
 const server = serve(
@@ -51,14 +72,14 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-let stopping = false;
-function stop(signal: string) {
-  if (stopping) return;
-  stopping = true;
-  logger.info('stopping', { signal });
-  server.close(() => {
-    void database.close().finally(() => process.exit(0));
-  });
-}
+// Stops taking requests, lets work that was started after a response finish
+// (an email being sent), then closes the database.
+const shutDown = createShutdown({
+  logger,
+  stopListening: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  background,
+  closeDatabase: () => database.close(),
+});
+const stop = (signal: string) => void shutDown(signal).finally(() => process.exit(0));
 process.on('SIGINT', () => stop('SIGINT'));
 process.on('SIGTERM', () => stop('SIGTERM'));

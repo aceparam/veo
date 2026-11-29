@@ -2,12 +2,16 @@ import { createApiClient } from '@app/api-client';
 import { apiPaths, REQUEST_ID_HEADER } from '@app/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { REQUEST_BODY_LIMIT_BYTES } from '../src/modules/errors/index.ts';
+
 import {
   identifiedAs,
   MEMBER_ORIGIN,
   testDatabaseUrl,
   UNREACHABLE_DATABASE_URL,
 } from './support/app.ts';
+import { migrateTestSchema } from './support/database.ts';
+import { documentEnvironment, serviceEnvironment } from './support/environment.ts';
 import type { RunningService } from './support/process.ts';
 import { startService } from './support/process.ts';
 
@@ -15,9 +19,7 @@ import { startService } from './support/process.ts';
 // by the client the member app and the public site use.
 
 const environment = {
-  CORS_ALLOWED_ORIGINS: `${MEMBER_ORIGIN},https://site.example.test`,
-  MINIMUM_VERSION_ANDROID: '1.4.0',
-  MINIMUM_VERSION_IOS: '1.2.0',
+  ...serviceEnvironment,
   FEATURE_FLAGS: '{"newHome":true,"groupChat":false}',
 };
 
@@ -132,5 +134,97 @@ describe('the running service with its database unreachable', () => {
   it('still serves configuration, which does not need the database', async () => {
     const client = createApiClient({ baseUrl: service.baseUrl, platform: 'ios', version: '2.0.0' });
     expect((await client.getConfig()).ok).toBe(true);
+  });
+});
+
+describe('the running service and its limits', () => {
+  const PROXY_HEADER = 'X-Real-Client-Address';
+  const client = {
+    'X-Client-Platform': 'web',
+    'X-Client-Version': '1.0.0',
+    'Content-Type': 'application/json',
+  };
+
+  function check(service: RunningService, headers: Record<string, string>) {
+    return fetch(`${service.baseUrl}${apiPaths.checkInvitation}`, {
+      method: 'POST',
+      headers: { ...client, ...headers },
+      body: JSON.stringify({ invitationCode: 'not-an-invitation' }),
+    });
+  }
+
+  beforeAll(() => migrateTestSchema());
+
+  it('counts by the address in the configured header, and by no header a client can choose', async () => {
+    const service = await startService({
+      ...serviceEnvironment,
+      TRUSTED_PROXY_HEADER: PROXY_HEADER,
+      DATABASE_URL: testDatabaseUrl(),
+    });
+    try {
+      // Twenty from one address, each claiming a different X-Forwarded-For.
+      for (let made = 0; made < 20; made += 1) {
+        const response = await check(service, {
+          [PROXY_HEADER]: '203.0.113.7',
+          'X-Forwarded-For': `198.51.100.${made}`,
+        });
+        expect(response.status).toBe(400);
+      }
+      const limited = await check(service, {
+        [PROXY_HEADER]: '203.0.113.7',
+        'X-Forwarded-For': '198.51.100.99',
+      });
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get('Retry-After')).toMatch(/^\d+$/);
+      expect(await limited.json()).toMatchObject({ code: 'too_many_requests' });
+
+      // Another address is not held up, whatever it claims to be.
+      const other = await check(service, {
+        [PROXY_HEADER]: '203.0.113.8',
+        'X-Forwarded-For': '203.0.113.7',
+      });
+      expect(other.status).toBe(400);
+    } finally {
+      expect((await service.stop()).exitCode).toBe(0);
+    }
+  });
+
+  it('serves the documents shown at sign-up when they are configured', async () => {
+    const service = await startService({
+      ...serviceEnvironment,
+      ...documentEnvironment,
+      DATABASE_URL: testDatabaseUrl(),
+    });
+    try {
+      const response = await fetch(`${service.baseUrl}${apiPaths.config}`, { headers: client });
+      expect(await response.json()).toMatchObject({
+        documents: {
+          terms: { version: documentEnvironment.DOCUMENT_TERMS_VERSION },
+          privacyNotice: { url: documentEnvironment.DOCUMENT_PRIVACY_NOTICE_URL },
+          ageDeclaration: { version: documentEnvironment.DOCUMENT_AGE_DECLARATION_VERSION },
+        },
+      });
+    } finally {
+      await service.stop();
+    }
+  });
+
+  it('refuses a body larger than it is prepared to read, and keeps serving', async () => {
+    const service = await startService({ ...serviceEnvironment, DATABASE_URL: testDatabaseUrl() });
+    try {
+      const response = await fetch(`${service.baseUrl}${apiPaths.requestSignInCode}`, {
+        method: 'POST',
+        headers: client,
+        body: JSON.stringify({
+          email: 'asha@example.com',
+          padding: 'p'.repeat(REQUEST_BODY_LIMIT_BYTES * 64),
+        }),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'invalid_request' });
+      expect((await fetch(`${service.baseUrl}${apiPaths.health}`)).status).toBe(200);
+    } finally {
+      await service.stop();
+    }
   });
 });
