@@ -22,8 +22,8 @@ export interface DeleteAccountScreenProps {
 
 /**
  * The first step of deleting an account. Before any code is asked for it
- * says what is removed at once, what is kept, for how long and why, what
- * outlasts deletion in backup copies and at the email service, and that
+ * says what is removed at once, what is kept, for how long and why, then
+ * what outlasts deletion in backup copies and at the email service, and that
  * deletion cannot be undone. Nothing happens until the person asks for the
  * code, and nothing is deleted until they enter it on the next screen.
  */
@@ -58,10 +58,12 @@ export function DeleteAccountScreen({
       <AppText variant="title">{title}</AppText>
       <AppText>{t('member.deleteAccount.removed')}</AppText>
       <AppText>{t('member.deleteAccount.kept', { days: CLOSED_ACCOUNT_RETENTION_DAYS })}</AppText>
+      {/* The reasons follow what they are about. The copies come after them,
+          so that "We keep it" cannot be read as being about backups. */}
+      <AppText>{t('member.deleteAccount.why')}</AppText>
       <AppText>
         {t('member.deleteAccount.copies', { emailDays: EMAIL_SERVICE_RETENTION_DAYS })}
       </AppText>
-      <AppText>{t('member.deleteAccount.why')}</AppText>
       <AppText>{t('member.deleteAccount.cannotUndo')}</AppText>
       <AppText>{t('member.deleteAccount.confirmation', { email })}</AppText>
       <FormMessage

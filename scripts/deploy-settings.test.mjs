@@ -16,6 +16,7 @@ import {
 } from '../deploy/tools/check-export.mjs';
 import {
   apiVariables,
+  DEFAULT_MINIMUM_VERSION,
   imageBuildArguments,
   memberBuildVariables,
   readSettings,
@@ -66,6 +67,89 @@ describe('the deployment settings', () => {
 
   it('let the member app alone call the API from a browser, not the public site', () => {
     assert.equal(apiVariables(readSettings(valid)).CORS_ALLOWED_ORIGINS, 'https://app.example.com');
+  });
+
+  it('tell the API everything it needs that is not a secret, and no secret', () => {
+    const api = apiVariables(readSettings(valid));
+    // The real sender, so that every start-up guard applies (design decision 6).
+    assert.equal(api.EMAIL_SENDER, 'resend');
+    // Sent from the product's own domain, and not from "no-reply" (design decision 11).
+    assert.equal(api.EMAIL_FROM, 'signin@example.com');
+    assert.equal(api.TRUSTED_PROXY_HEADER, 'X-Caller-Address');
+    assert.equal(api.MINIMUM_VERSION_ANDROID, DEFAULT_MINIMUM_VERSION);
+    assert.equal(api.MINIMUM_VERSION_IOS, DEFAULT_MINIMUM_VERSION);
+    for (const secret of ['DATABASE_URL', 'SIGN_IN_CODE_KEY', 'RESEND_API_KEY']) {
+      assert.ok(!(secret in api), `${secret} is a secret and must not be a setting`);
+    }
+    // Nothing that would change how the service listens or what it trusts.
+    for (const name of ['HOST', 'PORT', 'NODE_TLS_REJECT_UNAUTHORIZED', 'PGSSLMODE']) {
+      assert.ok(!(name in api), name);
+    }
+  });
+
+  it('leave sign-up unavailable until all three document versions are given', () => {
+    const without = apiVariables(readSettings(valid));
+    assert.deepEqual(
+      Object.keys(without).filter((name) => name.startsWith('DOCUMENT_')),
+      [],
+    );
+
+    const settings = readSettings({
+      ...valid,
+      DOCUMENT_TERMS_VERSION: 'draft-1',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: '2026-12-01',
+      DOCUMENT_AGE_DECLARATION_VERSION: 'draft-2',
+    });
+    const api = apiVariables(settings);
+    assert.equal(api.DOCUMENT_TERMS_VERSION, 'draft-1');
+    assert.equal(api.DOCUMENT_PRIVACY_NOTICE_VERSION, '2026-12-01');
+    assert.equal(api.DOCUMENT_AGE_DECLARATION_VERSION, 'draft-2');
+    // The documents are read on the public site, at the same domain.
+    assert.equal(api.DOCUMENT_TERMS_URL, 'https://example.com/terms');
+    assert.equal(api.DOCUMENT_PRIVACY_NOTICE_URL, 'https://example.com/privacy');
+
+    const message = problemsOf({ ...valid, DOCUMENT_TERMS_VERSION: 'draft-1' });
+    assert.match(message, /- DOCUMENT_PRIVACY_NOTICE_VERSION is not set/);
+    assert.match(message, /- DOCUMENT_AGE_DECLARATION_VERSION is not set/);
+    assert.doesNotMatch(message, /- DOCUMENT_TERMS_VERSION/);
+  });
+
+  it('refuse a version the API would refuse, or that could not be written on one line', () => {
+    for (const version of ['1', '1.2', 'v1.2.3', '1.2.3-beta', '01.2.3', '1.2.3.4', '1 .2.3']) {
+      const message = problemsOf({ ...valid, MINIMUM_VERSION_IOS: version });
+      assert.match(message, /- MINIMUM_VERSION_IOS must be/, version);
+    }
+    assert.equal(
+      apiVariables(readSettings({ ...valid, MINIMUM_VERSION_ANDROID: '1.4.0' }))
+        .MINIMUM_VERSION_ANDROID,
+      '1.4.0',
+    );
+    const documents = {
+      DOCUMENT_TERMS_VERSION: 'draft-1',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-1',
+      DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
+    };
+    for (const version of ['draft 1', 'draft#1', '$HOME', "draft'1", '"draft"', 'a'.repeat(65)]) {
+      const message = problemsOf({ ...valid, ...documents, DOCUMENT_TERMS_VERSION: version });
+      assert.match(message, /- DOCUMENT_TERMS_VERSION must be/, version);
+    }
+  });
+
+  it('give the API only values that can be written as NAME=value and read back unchanged', () => {
+    const api = apiVariables(
+      readSettings({
+        ...valid,
+        CONTACT_EMAIL: 'pilot.help+one%two@example.com',
+        DOCUMENT_TERMS_VERSION: 'draft-1',
+        DOCUMENT_PRIVACY_NOTICE_VERSION: '2026-12-01',
+        DOCUMENT_AGE_DECLARATION_VERSION: 'v1.0_final',
+      }),
+    );
+    for (const [name, value] of Object.entries(api)) {
+      assert.match(name, /^[A-Z][A-Z0-9_]*$/);
+      assert.doesNotMatch(value, /[\s'"$#\\`]/, name);
+      assert.notEqual(value, '', name);
+    }
   });
 
   it('build the member app with the variables it has always read, and no new one', () => {
@@ -165,7 +249,7 @@ describe('the settings command', () => {
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   };
 
-  it('prints the settings file as build arguments for both images', () => {
+  it('prints the settings file as build arguments for the web image', () => {
     const { status, stdout } = run(['build-args', exampleFile]);
     assert.equal(status, 0);
     assert.deepEqual(stdout.trim().split('\n'), [
@@ -173,8 +257,27 @@ describe('the settings command', () => {
       '--build-arg=CONTACT_EMAIL=help@example.com',
       '--build-arg=CONTACT_REPLY_DAYS=3',
       '--build-arg=HSTS_MAX_AGE=86400',
+      '--build-arg=MINIMUM_VERSION_ANDROID=0.1.0',
+      '--build-arg=MINIMUM_VERSION_IOS=0.1.0',
+      '--build-arg=DOCUMENT_TERMS_VERSION=draft-1',
+      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-1',
+      '--build-arg=DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
-    assert.deepEqual(Object.keys(imageBuildArguments(readSettings(valid))), SETTING_NAMES);
+    // With every setting given, every setting is a build argument.
+    const everything = readSettings({
+      ...valid,
+      DOCUMENT_TERMS_VERSION: 'draft-1',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-1',
+      DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
+    });
+    assert.deepEqual(Object.keys(imageBuildArguments(everything)), SETTING_NAMES);
+  });
+
+  it('names, in the web image definition, every build argument it prints', () => {
+    const definition = readFileSync(path.join(root, 'deploy', 'web.Dockerfile'), 'utf8');
+    for (const name of SETTING_NAMES) {
+      assert.match(definition, new RegExp(`^ARG ${name}(=|$)`, 'm'), name);
+    }
   });
 
   it('prints what the API must be told, from the same file', () => {
@@ -187,6 +290,15 @@ describe('the settings command', () => {
       'CONTACT_EMAIL=help@example.com',
       'CONTACT_REPLY_DAYS=3',
       'TRUSTED_PROXY_HEADER=X-Caller-Address',
+      'EMAIL_SENDER=resend',
+      'EMAIL_FROM=signin@example.com',
+      'MINIMUM_VERSION_ANDROID=0.1.0',
+      'MINIMUM_VERSION_IOS=0.1.0',
+      'DOCUMENT_TERMS_VERSION=draft-1',
+      'DOCUMENT_TERMS_URL=https://example.com/terms',
+      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-1',
+      'DOCUMENT_PRIVACY_NOTICE_URL=https://example.com/privacy',
+      'DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
   });
 

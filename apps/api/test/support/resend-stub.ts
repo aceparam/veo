@@ -15,6 +15,13 @@ export const TEST_SENDING_CREDENTIAL = 'test-only-sending-credential-opens-nothi
 /** The address the tests send from. */
 export const TEST_FROM_ADDRESS = 'signin@example.com';
 
+/**
+ * The name the tests send under when they build the sender themselves. The
+ * running service takes the product's name from the message catalogue
+ * instead.
+ */
+export const TEST_FROM_NAME = 'Example Name';
+
 /** Text the stub puts in its refusals. Finding it anywhere else is a leak of the vendor's answer. */
 export const VENDOR_ANSWER_MARKER = 'vendor-answer-marker';
 

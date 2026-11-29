@@ -177,15 +177,17 @@ export const en = {
     'If you delete your account, we remove it straight away. You are signed out on every phone and computer, and your email address can no longer be used to sign in.',
   'member.deleteAccount.kept':
     'We keep one record for {days} days and then delete it too. It holds your email address, the date you joined, the date you deleted your account, and what you agreed to when you joined.',
-  // What deleting an account cannot remove at once: copies outside our own
-  // database. The email service's number comes from the contract, where it is
-  // changed together with the service.
-  'member.deleteAccount.copies':
-    'Backup copies of our database are overwritten within about a week, and the company that delivers our emails keeps its record of emails sent to you for up to {emailDays} days.',
   // Both reasons, and that the first is not settled: whether the rule applies
-  // to us is a question for a lawyer. Reword when it is answered.
+  // to us is a question for a lawyer. Reword when it is answered. "It" is the
+  // record of `kept`, so this is shown straight after that entry.
   'member.deleteAccount.why':
     'We keep it for two reasons. Indian rules for online services can require registration details to be kept for this long after an account is closed. We are not yet sure that rule applies to us, so we keep the record to be safe. It also lets us show what you agreed to if a question comes up later. It cannot be seen in {productName} and cannot be used to sign in.',
+  // What deleting an account cannot remove at once: copies outside our own
+  // database. Shown after the reasons, which are about the record above and
+  // not about these. The email service's number comes from the contract,
+  // where it is changed together with the service.
+  'member.deleteAccount.copies':
+    'Backup copies of our database are overwritten within about a week, and the company that delivers our emails keeps its record of emails sent to you for up to {emailDays} days.',
   'member.deleteAccount.cannotUndo':
     'This cannot be undone. To come back you would need a new invitation, and you would start again with a new account.',
   'member.deleteAccount.confirmation': 'To confirm, we will send a code to {email}.',
@@ -205,28 +207,32 @@ export const en = {
   // Emails. Subjects are neutral: they never contain the code, the product
   // name or what the product is for, because a subject can be read on a locked
   // phone. Each body is plain text, one entry per paragraph, with no tracking
-  // image and no link other than to the product. A body opens with a line
-  // that is neutral in the same way, before the line with the code: a locked
-  // phone and the email service's own list of sent emails both show how a
-  // message starts.
+  // image and no link other than to the product.
+  //
+  // A locked phone and the email service's own list of sent emails also show
+  // how a message starts: about 50 to 140 characters of it. So a body is
+  // sent in this order: `opening`, `validity`, `neverShare`, and only then
+  // `code`. The three entries before the code are neutral in the same way as
+  // a subject, take no `{productName}`, and together are longer than 150
+  // characters. Tests hold them to that; keep it in mind when rewording one.
 
   // The email carrying a code to sign in or to finish creating an account.
   'email.signIn.subject': 'Your sign-in code',
   'email.signIn.opening': 'Here is the code you asked for.',
-  'email.signIn.code': 'Your code for signing in to {productName} is {code}',
   'email.signIn.validity': 'It works for {minutes} minutes and can be used once.',
   'email.signIn.neverShare':
-    'Nobody from {productName} will ever ask you for this code. Do not give it to anyone.',
+    'Do not give this code to anyone, not even to someone who says they are from us. We will never ask you for it.',
+  'email.signIn.code': 'Your code for signing in to {productName} is {code}',
   'email.signIn.notRequested':
     'If you did not ask for this code, you can ignore this email. Nobody can sign in without the code.',
 
   // The email carrying a code to confirm deleting an account.
   'email.deleteAccount.subject': 'Your confirmation code',
   'email.deleteAccount.opening': 'Here is the code you asked for.',
-  'email.deleteAccount.code': 'Your code for deleting your {productName} account is {code}',
   'email.deleteAccount.validity': 'It works for {minutes} minutes and can be used once.',
   'email.deleteAccount.neverShare':
-    'Nobody from {productName} will ever ask you for this code. Do not give it to anyone.',
+    'Do not give this code to anyone, not even to someone who says they are from us. We will never ask you for it.',
+  'email.deleteAccount.code': 'Your code for deleting your {productName} account is {code}',
   'email.deleteAccount.notRequested':
     'If you did not ask to delete your account, do not use this code, and write to us at the address below. Your account stays as it is.',
 

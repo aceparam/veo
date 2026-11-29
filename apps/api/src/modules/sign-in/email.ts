@@ -67,36 +67,53 @@ export function createDevelopmentEmailSender(
 // person's language before they have an account.
 const { t } = createTranslator('en');
 
-/** The catalogue entries of one email, a paragraph each. */
+/**
+ * The name email is sent under: the product's display name, from the same
+ * catalogue and the same lookup as the wording of the emails. It is written
+ * nowhere else.
+ */
+export function senderName(): string {
+  return t('product.name');
+}
+
+/**
+ * The catalogue entries of one email, a paragraph each, in the order they
+ * are sent.
+ *
+ * A locked phone and the delivery service's own list of sent emails both
+ * show how a message starts, about 50 to 140 characters of it. So the three
+ * paragraphs before the code say nothing: no code, no product name, nothing
+ * about what the product is or what the code is for. Together they are
+ * longer than 150 characters, and the tests hold the catalogue to that.
+ */
 interface CodeEmailWording {
   readonly subject: MessageKey;
-  /**
-   * The first line of the body. It says nothing: no code and no product
-   * name. A locked phone and the delivery service's own list of sent emails
-   * both show how a message starts.
-   */
+  /** The first line of the body. */
   readonly opening: MessageKey;
-  readonly code: MessageKey;
+  /** How long the code works. */
   readonly validity: MessageKey;
+  /** That the code is to be given to nobody, us included. */
   readonly neverShare: MessageKey;
+  /** The line with the code, and the first to name the product. */
+  readonly code: MessageKey;
   readonly notRequested: MessageKey;
 }
 
 const signInWording: CodeEmailWording = {
   subject: 'email.signIn.subject',
   opening: 'email.signIn.opening',
-  code: 'email.signIn.code',
   validity: 'email.signIn.validity',
   neverShare: 'email.signIn.neverShare',
+  code: 'email.signIn.code',
   notRequested: 'email.signIn.notRequested',
 };
 
 const deleteAccountWording: CodeEmailWording = {
   subject: 'email.deleteAccount.subject',
   opening: 'email.deleteAccount.opening',
-  code: 'email.deleteAccount.code',
   validity: 'email.deleteAccount.validity',
   neverShare: 'email.deleteAccount.neverShare',
+  code: 'email.deleteAccount.code',
   notRequested: 'email.deleteAccount.notRequested',
 };
 
@@ -111,11 +128,14 @@ function codeEmail(
     // The subject takes no values: it cannot contain the code.
     subject: t(wording.subject),
     text: [
-      // Takes no values either: the code cannot be in the first line.
+      // Before the code: what a lock screen shows. None of the three is
+      // given the code, so it cannot be in them.
       t(wording.opening),
-      t(wording.code, { code }),
       t(wording.validity, { minutes: SIGN_IN_CODE_LIFETIME_MINUTES }),
       t(wording.neverShare),
+      // The code, on a line that ends with it.
+      t(wording.code, { code }),
+      // After the code, as before.
       t(wording.notRequested),
       t('email.contact.address', { contactAddress: contact.email }),
       contact.replyDays === 1

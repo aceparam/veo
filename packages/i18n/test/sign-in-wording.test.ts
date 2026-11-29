@@ -100,8 +100,8 @@ const screens = {
     'member.deleteAccount.title',
     'member.deleteAccount.removed',
     'member.deleteAccount.kept',
-    'member.deleteAccount.copies',
     'member.deleteAccount.why',
+    'member.deleteAccount.copies',
     'member.deleteAccount.cannotUndo',
     'member.deleteAccount.confirmation',
     'member.deleteAccount.sendCode',
@@ -120,17 +120,17 @@ const emails = {
   'sign-in': [
     'email.signIn.subject',
     'email.signIn.opening',
-    'email.signIn.code',
     'email.signIn.validity',
     'email.signIn.neverShare',
+    'email.signIn.code',
     'email.signIn.notRequested',
   ],
   'delete account': [
     'email.deleteAccount.subject',
     'email.deleteAccount.opening',
-    'email.deleteAccount.code',
     'email.deleteAccount.validity',
     'email.deleteAccount.neverShare',
+    'email.deleteAccount.code',
     'email.deleteAccount.notRequested',
   ],
   'the end of every email': [
@@ -208,15 +208,21 @@ describe('the emails', () => {
     },
   );
 
-  it('do not say in a subject, or in the first line of the body, what the product is for', () => {
+  // What comes before the line with the code, in the order it is sent. A
+  // locked phone shows about 50 to 140 characters of a message, and the email
+  // service's list of sent emails shows its start too.
+  const beforeTheCode = (email: 'signIn' | 'deleteAccount') =>
+    [`email.${email}.opening`, `email.${email}.validity`, `email.${email}.neverShare`] as const;
+
+  it('do not say in a subject, or anywhere before the code, what the product is for', () => {
     const purpose =
       `${en['site.landing.description']} ${en['site.landing.audience']}`.toLowerCase();
     const telling = ['community', 'exit', 'retire', 'employ', 'member', 'verified'];
     for (const word of ['community', 'exit']) expect(purpose).toContain(word);
     for (const key of [
       ...subjects,
-      'email.signIn.opening',
-      'email.deleteAccount.opening',
+      ...beforeTheCode('signIn'),
+      ...beforeTheCode('deleteAccount'),
     ] as const) {
       for (const word of telling) expect(en[key].toLowerCase(), key).not.toContain(word);
       // Nor what the code is for: signing in, or deleting an account.
@@ -225,11 +231,46 @@ describe('the emails', () => {
   });
 
   it.each(['signIn', 'deleteAccount'] as const)(
-    'state the code, how long it is valid, never to share it and what to do if it was not requested (%s)',
+    'put neither the code nor the product name in anything before the code (%s)',
     (email) => {
-      expect(t(`email.${email}.code`, { code: '012345' })).toContain('012345');
+      for (const key of beforeTheCode(email)) {
+        // Not as a value the email passes in, and not as the name the lookup fills in.
+        expect(placeholdersIn(en[key]), key).not.toContain('code');
+        expect(en[key], key).not.toContain('productName');
+        expect(messagePlaceholders[key] ?? [], key).not.toContain('code');
+        const said = t(key, { ...sampleValues, code: '012345' });
+        expect(said, key).not.toContain('012345');
+        expect(said.toLowerCase(), key).not.toContain(en['product.name'].toLowerCase());
+        // No run of digits that could be taken for a code.
+        expect(said, key).not.toMatch(/\d{3,}/);
+      }
+    },
+  );
+
+  it.each(['signIn', 'deleteAccount'] as const)(
+    'say more than 150 characters before the code, so that a lock screen cannot reach it (%s)',
+    (email) => {
+      // The shortest it can be: a one-digit number of minutes, and the
+      // paragraphs run together with one space, as a preview shows them.
+      const before = beforeTheCode(email)
+        .map((key) => t(key, { ...sampleValues, minutes: 9 }))
+        .join(' ');
+      expect(`${before} `.length).toBeGreaterThanOrEqual(150);
+    },
+  );
+
+  it.each(['signIn', 'deleteAccount'] as const)(
+    'state how long the code is valid, never to share it, the code, and what to do if it was not requested (%s)',
+    (email) => {
       expect(t(`email.${email}.validity`, { minutes: 10 })).toContain('10 minutes');
-      expect(say(`email.${email}.neverShare`)).toMatch(/Nobody from .+ will ever ask you/);
+      // To nobody, and not to us either: said without naming the product,
+      // because it comes before the code.
+      expect(en[`email.${email}.neverShare`]).toBe(
+        'Do not give this code to anyone, not even to someone who says they are from us. We will never ask you for it.',
+      );
+      expect(t(`email.${email}.code`, { code: '012345' })).toContain('012345');
+      // The line with the code ends with it: nothing follows that could be copied along.
+      expect(t(`email.${email}.code`, { code: '012345' })).toMatch(/ 012345$/);
       expect(say(`email.${email}.notRequested`)).toMatch(/^If you did not ask/);
     },
   );

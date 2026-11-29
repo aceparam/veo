@@ -65,10 +65,59 @@ export class EmailRecipientError extends Error {
   }
 }
 
+/**
+ * The sender could not be built: the name or the address email is to be
+ * sent from cannot be written into a "from" line as it is. `part` says
+ * which. Neither value is in the error.
+ */
+export class EmailSenderLineError extends Error {
+  readonly part: 'name' | 'address';
+
+  constructor(part: 'name' | 'address') {
+    super(
+      part === 'name'
+        ? 'The name email is sent under may hold only unaccented letters, digits and single spaces between words. It is the product name in the message catalogue.'
+        : 'The address email is sent from is not one plain email address.',
+    );
+    this.name = 'EmailSenderLineError';
+    this.part = part;
+  }
+}
+
+/** Words of unaccented letters and digits, with one space between them. */
+const PLAIN_SENDER_NAME = /^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/;
+
+/**
+ * The "from" line the delivery service is given: the name people see in
+ * their inbox, then the sending address in angle brackets.
+ *
+ * This is the one value the service writes in the form of an email header,
+ * and the delivery service takes it apart again into a name and an address.
+ * A name with a comma could become two senders there; one with an angle
+ * bracket or a quotation mark, a different address; one with a line break, a
+ * header of its own. So a name is not quoted or escaped here: anything but
+ * unaccented letters, digits and single spaces is refused, and the sender is
+ * not built. Such a name needs no quoting, whoever reads the line. Quoting
+ * would rest on how the delivery service reads a quoted name, which is not
+ * something this service can check. The address must pass the contract's
+ * grammar for an address, unchanged, which allows none of those characters
+ * either.
+ *
+ * Throws `EmailSenderLineError`, which repeats neither value.
+ */
+export function senderLine(name: string, address: string): string {
+  if (!PLAIN_SENDER_NAME.test(name)) throw new EmailSenderLineError('name');
+  const parsed = emailAddressSchema.safeParse(address);
+  if (!parsed.success || parsed.data !== address) throw new EmailSenderLineError('address');
+  return `${name} <${parsed.data}>`;
+}
+
 export interface ResendSenderSettings {
   /** The credential the delivery service issued. */
   readonly apiKey: string;
-  /** The address email is sent from. */
+  /** The name email is sent under: the product's display name. */
+  readonly fromName: string;
+  /** The address email is sent from, bare: `EMAIL_FROM`. */
   readonly from: string;
   /** The address a reply goes to: the contact address. */
   readonly replyTo: string;
@@ -81,6 +130,10 @@ export interface ResendSenderSettings {
  *   one the code was requested for, after it has passed the contract's
  *   grammar once more. It is never built into a header by hand, so nothing
  *   typed as an address can add a recipient.
+ * - The sender is the product's name and the sending address, put together
+ *   by `senderLine` once, here, before anything is sent. A name or an
+ *   address that cannot be written there safely means no sender at all: this
+ *   function throws, and the service does not start.
  * - Plain text only, with replies directed to the contact address.
  * - A redirect is refused, so the credential goes to the one address above
  *   and nowhere else.
@@ -96,6 +149,7 @@ export function createResendEmailSender(
   settings: ResendSenderSettings,
   transport: typeof fetch = fetch,
 ): EmailSender {
+  const from = senderLine(settings.fromName, settings.from);
   const headers = {
     Authorization: `Bearer ${settings.apiKey}`,
     'Content-Type': 'application/json',
@@ -116,7 +170,7 @@ export function createResendEmailSender(
           signal: limit,
           headers,
           body: JSON.stringify({
-            from: settings.from,
+            from,
             to: [recipient.data],
             subject: message.subject,
             text: message.text,

@@ -20,16 +20,18 @@ export function waitMessage(minutes: number | undefined): string {
 
 /**
  * The email carrying a sign-in code: a neutral subject, and one entry per
- * paragraph of the body, which opens with a neutral line before the code.
+ * paragraph of the body. Three neutral paragraphs come before the code, so
+ * that a locked phone, which shows how a message starts, shows neither the
+ * code nor the product name.
  */
 export function signInEmail(code: string, contactAddress: string, replyDays: number) {
   return {
     subject: t('email.signIn.subject'),
     text: [
       t('email.signIn.opening'),
-      t('email.signIn.code', { code }),
       t('email.signIn.validity', { minutes: 10 }),
       t('email.signIn.neverShare'),
+      t('email.signIn.code', { code }),
       t('email.signIn.notRequested'),
       t('email.contact.address', { contactAddress }),
       replyDays === 1

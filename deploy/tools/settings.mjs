@@ -1,9 +1,10 @@
 // The deployment's settings that are not secret: the domain, how people reach
-// the operator, and how long browsers are told to use HTTPS only. They are
-// written once, in one file (deploy/settings.example.env shows its form), and
-// everything that needs one of them takes it from here, so that the member
-// app, the API and the web server cannot be given different answers (design
-// decision 2).
+// the operator, how long browsers are told to use HTTPS only, the oldest app
+// versions still served and the versions of the documents a person agrees to.
+// They are written once, in one file (deploy/settings.example.env shows its
+// form), and everything that needs one of them takes it from here, so that
+// the member app, the API and the web server cannot be given different
+// answers (design decision 2).
 //
 //   node deploy/tools/settings.mjs build-args [file]   as `--build-arg` options for `docker build`
 //   node deploy/tools/settings.mjs api-env [file]      as the API's environment, one NAME=value per line
@@ -11,6 +12,11 @@
 // With a file, the settings are read from it. Without one they are read from
 // the environment, which is how a workflow passes them from its own secrets.
 // The real domain and addresses are never written in this repository.
+//
+// `api-env` is everything the API is told that is not a secret. The web image
+// build writes it into the image (deploy/web.Dockerfile), and the server
+// gives that file to the API's container (deploy/compose.yaml), so the API
+// that runs beside a web image always agrees with the member app inside it.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
@@ -26,8 +32,36 @@ export const DEFAULT_HSTS_MAX_AGE = 86400;
  */
 export const CALLER_ADDRESS_HEADER = 'X-Caller-Address';
 
+/**
+ * The oldest Android and iOS app versions the API serves, when the settings
+ * do not say. No mobile build has been released, so this is the version every
+ * build so far carries.
+ */
+export const DEFAULT_MINIMUM_VERSION = '0.1.0';
+
+/** The local part of the address sign-in email is sent from (design decision 11). */
+export const SENDING_ADDRESS_NAME = 'signin';
+
+/** Where the public site serves the two documents a person agrees to. */
+export const DOCUMENT_PATHS = { terms: '/terms', privacyNotice: '/privacy' };
+
+/** The three document versions. All of them are set, or none: without them nobody can sign up. */
+export const DOCUMENT_VERSION_NAMES = [
+  'DOCUMENT_TERMS_VERSION',
+  'DOCUMENT_PRIVACY_NOTICE_VERSION',
+  'DOCUMENT_AGE_DECLARATION_VERSION',
+];
+
 /** The names in the settings file. Nothing else is read from it. */
-export const SETTING_NAMES = ['DOMAIN', 'CONTACT_EMAIL', 'CONTACT_REPLY_DAYS', 'HSTS_MAX_AGE'];
+export const SETTING_NAMES = [
+  'DOMAIN',
+  'CONTACT_EMAIL',
+  'CONTACT_REPLY_DAYS',
+  'HSTS_MAX_AGE',
+  'MINIMUM_VERSION_ANDROID',
+  'MINIMUM_VERSION_IOS',
+  ...DOCUMENT_VERSION_NAMES,
+];
 
 /** A setting is missing or cannot be used. The message names it and never repeats its value. */
 export class SettingsError extends Error {
@@ -49,6 +83,12 @@ const DOMAIN =
   /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 // The narrow form of an email address that the API accepts everywhere.
 const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+// A semantic version without anything after the three numbers.
+const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/;
+// A document's version: a short label such as 2026-12-01 or draft-1. Narrower
+// than the API's own rule on purpose, so that a value can be written into a
+// file of NAME=value lines as it is.
+const DOCUMENT_VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
  * Reads and checks the settings, from an object of names to values such as
@@ -91,18 +131,67 @@ export function readSettings(environment) {
     problems.push('HSTS_MAX_AGE must be a whole number of seconds from 0 to 63072000 (two years)');
   }
 
+  const minimumVersions = {};
+  for (const [platform, name] of [
+    ['android', 'MINIMUM_VERSION_ANDROID'],
+    ['ios', 'MINIMUM_VERSION_IOS'],
+  ]) {
+    minimumVersions[platform] = value(name) ?? DEFAULT_MINIMUM_VERSION;
+    if (!VERSION.test(minimumVersions[platform])) {
+      problems.push(`${name} must be a version of three numbers, such as 1.4.0`);
+    }
+  }
+
+  const [termsVersion, privacyNoticeVersion, ageDeclarationVersion] =
+    DOCUMENT_VERSION_NAMES.map(value);
+  const documentVersionsSet = DOCUMENT_VERSION_NAMES.filter((name) => value(name) !== undefined);
+  for (const name of documentVersionsSet) {
+    if (!DOCUMENT_VERSION.test(value(name))) {
+      problems.push(
+        `${name} must be a version of 1 to 64 letters, digits, dots and hyphens, such as 2026-12-01`,
+      );
+    }
+  }
+  if (documentVersionsSet.length > 0 && documentVersionsSet.length < DOCUMENT_VERSION_NAMES.length) {
+    for (const name of DOCUMENT_VERSION_NAMES.filter((each) => value(each) === undefined)) {
+      problems.push(
+        `${name} is not set, and another document version is: set all three, or none to leave sign-up unavailable`,
+      );
+    }
+  }
+
   if (problems.length > 0) throw new SettingsError(problems);
 
   const memberOrigin = `https://app.${domain}`;
+  const siteOrigin = `https://${domain}`;
   return {
     domain,
     /** Where the member web app and the API are served: one origin. */
     memberOrigin,
     /** Where the public site is served. */
-    siteOrigin: `https://${domain}`,
+    siteOrigin,
     contactEmail,
     contactReplyDays: Number(contactReplyDays),
     hstsMaxAge: Number(hstsMaxAge),
+    /** The address sign-in email is sent from, at the product's own domain. */
+    emailFrom: `${SENDING_ADDRESS_NAME}@${domain}`,
+    minimumVersions,
+    /**
+     * What a person agrees to at sign-up, or `null`: then the API serves no
+     * documents and nobody can sign up, which is how the service stays
+     * closed until the documents exist.
+     */
+    documents:
+      documentVersionsSet.length === 0
+        ? null
+        : {
+            terms: { version: termsVersion, url: `${siteOrigin}${DOCUMENT_PATHS.terms}` },
+            privacyNotice: {
+              version: privacyNoticeVersion,
+              url: `${siteOrigin}${DOCUMENT_PATHS.privacyNotice}`,
+            },
+            ageDeclaration: { version: ageDeclarationVersion },
+          },
   };
 }
 
@@ -135,12 +224,18 @@ export function memberBuildVariables(settings) {
 }
 
 /**
- * What the API must be told so that it agrees with the member app and the web
- * server. Its secrets (the database address, the signing key, the email
- * credential) are not settings and are not here: they exist on the server
- * only.
+ * Everything the API is told that is not a secret, so that it agrees with the
+ * member app and the web server. Its secrets (the database address, the
+ * signing key, the email credential) are not settings and are not here: they
+ * exist on the server only, and nothing here can be used to reach or read
+ * anything.
+ *
+ * Every value is one that `readSettings` has checked to hold no space, quote,
+ * `$` or `#`, so each can be written as `NAME=value` and read back unchanged
+ * by anything that reads such lines.
  */
 export function apiVariables(settings) {
+  const { documents } = settings;
   return {
     // The member app's origin alone. Leaving the public site out is what
     // stops a script on it from calling the API (design decision 2).
@@ -150,16 +245,45 @@ export function apiVariables(settings) {
     CONTACT_EMAIL: settings.contactEmail,
     CONTACT_REPLY_DAYS: String(settings.contactReplyDays),
     TRUSTED_PROXY_HEADER: CALLER_ADDRESS_HEADER,
+    // The real sender, which makes every start-up guard apply (design
+    // decision 6). The image could not start with the other one anyway.
+    EMAIL_SENDER: 'resend',
+    EMAIL_FROM: settings.emailFrom,
+    MINIMUM_VERSION_ANDROID: settings.minimumVersions.android,
+    MINIMUM_VERSION_IOS: settings.minimumVersions.ios,
+    // All five, or none: the API refuses a part of them.
+    ...(documents === null
+      ? {}
+      : {
+          DOCUMENT_TERMS_VERSION: documents.terms.version,
+          DOCUMENT_TERMS_URL: documents.terms.url,
+          DOCUMENT_PRIVACY_NOTICE_VERSION: documents.privacyNotice.version,
+          DOCUMENT_PRIVACY_NOTICE_URL: documents.privacyNotice.url,
+          DOCUMENT_AGE_DECLARATION_VERSION: documents.ageDeclaration.version,
+        }),
   };
 }
 
-/** What `docker build` is given for both images: the settings themselves, by name. */
+/**
+ * What `docker build` is given for the web image: the settings themselves, by
+ * name. A setting that was left out is left out here too.
+ */
 export function imageBuildArguments(settings) {
+  const { documents } = settings;
   return {
     DOMAIN: settings.domain,
     CONTACT_EMAIL: settings.contactEmail,
     CONTACT_REPLY_DAYS: String(settings.contactReplyDays),
     HSTS_MAX_AGE: String(settings.hstsMaxAge),
+    MINIMUM_VERSION_ANDROID: settings.minimumVersions.android,
+    MINIMUM_VERSION_IOS: settings.minimumVersions.ios,
+    ...(documents === null
+      ? {}
+      : {
+          DOCUMENT_TERMS_VERSION: documents.terms.version,
+          DOCUMENT_PRIVACY_NOTICE_VERSION: documents.privacyNotice.version,
+          DOCUMENT_AGE_DECLARATION_VERSION: documents.ageDeclaration.version,
+        }),
   };
 }
 

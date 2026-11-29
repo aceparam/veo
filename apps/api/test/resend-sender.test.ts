@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 
@@ -14,18 +15,23 @@ import {
   EmailDeliveryError,
   emailFailureKinds,
   EmailRecipientError,
+  EmailSenderLineError,
   RESEND_SEND_URL,
+  senderLine,
+  senderName,
   signInEmail,
 } from '../src/modules/sign-in/index.ts';
 import { createTestApp, TEST_CONTACT } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema } from './support/database.ts';
 import { serviceEnvironment } from './support/environment.ts';
 import { call, invite, newEmail, requestCode, signUpRequest } from './support/flows.ts';
+import { freePort, runNode, startService } from './support/process.ts';
 import type { ResendStub } from './support/resend-stub.ts';
 import {
   codeHandedOver,
   startResendStub,
   TEST_FROM_ADDRESS,
+  TEST_FROM_NAME,
   TEST_SENDING_CREDENTIAL,
   VENDOR_ANSWER_MARKER,
 } from './support/resend-stub.ts';
@@ -33,15 +39,21 @@ import {
 // The sender that hands email to the delivery service, against a stubbed
 // server: a real HTTP server on this machine. Scenarios from
 // specs/email-delivery: "Code handed over", "One recipient only", "Delivery
-// service down", "Allowance used up" and "Trying again".
+// service down", "Allowance used up" and "Trying again". And design decision
+// 11 of deploy-invite-only-pilot: the product's name is the sender's name.
 
 const TO = 'asha.sendertest@example.com';
 const CODE = '048213';
 const settings = {
   apiKey: TEST_SENDING_CREDENTIAL,
+  fromName: TEST_FROM_NAME,
   from: TEST_FROM_ADDRESS,
   replyTo: TEST_CONTACT.email,
 };
+/** The "from" line a sender built from `settings` gives. */
+const TEST_FROM_LINE = 'Example Name <signin@example.com>';
+/** The "from" line of the running service: the catalogue's product name, then `EMAIL_FROM`. */
+const SERVICE_FROM_LINE = `${en['product.name']} <${TEST_FROM_ADDRESS}>`;
 const message: EmailMessage = signInEmail(TO, CODE, TEST_CONTACT);
 
 let stub: ResendStub;
@@ -113,11 +125,11 @@ describe('the request the real sender makes', () => {
     expect(Array.isArray(body.to)).toBe(true);
   });
 
-  it('is plain text from the sending address, with replies directed to the contact address, and nothing more', async () => {
+  it('is plain text from the sender’s name and address, with replies directed to the contact address, and nothing more', async () => {
     await createResendEmailSender(settings, stub.transport).send(message);
 
     expect(stub.requests[0]?.json).toEqual({
-      from: TEST_FROM_ADDRESS,
+      from: TEST_FROM_LINE,
       to: [TO],
       subject: message.subject,
       text: message.text,
@@ -350,7 +362,7 @@ describe('where the real sender sends', () => {
     await createConfiguredEmailSender(loadConfiguration(resendEnvironment)).send(message);
 
     expect(JSON.parse(bodies[0] ?? '{}')).toMatchObject({
-      from: TEST_FROM_ADDRESS,
+      from: SERVICE_FROM_LINE,
       reply_to: serviceEnvironment.CONTACT_EMAIL,
       to: [TO],
     });
@@ -379,6 +391,279 @@ describe('where the real sender sends', () => {
     }
     expect(asked).toEqual([]);
     expect(written.join('')).toContain('"event":"development_email"');
+  });
+});
+
+describe('the name email is sent under', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const resendEnvironment = {
+    ...serviceEnvironment,
+    DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app',
+    EMAIL_SENDER: 'resend',
+    RESEND_API_KEY: TEST_SENDING_CREDENTIAL,
+    EMAIL_FROM: TEST_FROM_ADDRESS,
+    TRUSTED_PROXY_HEADER: 'X-Caller-Address',
+  };
+  const ADDRESS = TEST_FROM_ADDRESS;
+
+  /** The "from" value of the one request a sender makes. */
+  async function fromSentBy(sender: { send: (email: EmailMessage) => Promise<void> }) {
+    await sender.send(message);
+    expect(stub.requests).toHaveLength(1);
+    return (stub.requests[0]?.json as { from: unknown }).from;
+  }
+
+  it('is the product’s name from the message catalogue, followed by the sending address in angle brackets', async () => {
+    const bodies: string[] = [];
+    vi.stubGlobal('fetch', (_input: unknown, init?: RequestInit) => {
+      bodies.push(init?.body as string);
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
+    const configuration = loadConfiguration(resendEnvironment);
+    await createConfiguredEmailSender(configuration).send(message);
+
+    const { from } = JSON.parse(bodies[0] ?? '{}') as { from: string };
+    expect(from).toBe(`${en['product.name']} <signin@example.com>`);
+    expect(from).toBe(SERVICE_FROM_LINE);
+    // The name is the one the emails use in their text, by the same lookup.
+    expect(senderName()).toBe(en['product.name']);
+    expect(message.text).toContain(` ${senderName()} `);
+    // EMAIL_FROM itself is still the bare address.
+    expect(configuration.resend?.from).toBe('signin@example.com');
+  });
+
+  it('can be written there as it is: the catalogue’s current name needs no quoting', () => {
+    expect(en['product.name']).toMatch(/^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/);
+    expect(() => senderLine(en['product.name'], ADDRESS)).not.toThrow();
+  });
+
+  it('is not a setting: no variable changes it, and a name around EMAIL_FROM is still refused', async () => {
+    const bodies: string[] = [];
+    vi.stubGlobal('fetch', (_input: unknown, init?: RequestInit) => {
+      bodies.push(init?.body as string);
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
+    const decoys = Object.fromEntries(
+      ['EMAIL_FROM_NAME', 'EMAIL_SENDER_NAME', 'RESEND_FROM_NAME', 'PRODUCT_NAME', 'APP_NAME'].map(
+        (name) => [name, 'Someone Else'],
+      ),
+    );
+    await createConfiguredEmailSender(loadConfiguration({ ...resendEnvironment, ...decoys })).send(
+      message,
+    );
+    expect((JSON.parse(bodies[0] ?? '{}') as { from: string }).from).toBe(SERVICE_FROM_LINE);
+
+    expect(() =>
+      loadConfiguration({ ...resendEnvironment, EMAIL_FROM: 'Someone Else <signin@example.com>' }),
+    ).toThrow(/EMAIL_FROM/);
+  });
+
+  it.each(['Example', 'Example Name', 'EXAMPLE', 'Example 2', 'A', '7', 'One Two Three'])(
+    'is written before the address without quoting when it is letters, digits and single spaces: %j',
+    async (name) => {
+      expect(senderLine(name, ADDRESS)).toBe(`${name} <signin@example.com>`);
+      const sender = createResendEmailSender({ ...settings, fromName: name }, stub.transport);
+      expect(await fromSentBy(sender)).toBe(`${name} <signin@example.com>`);
+    },
+  );
+
+  // Anything else is refused, not quoted: the delivery service takes the
+  // line apart again, and how it reads a quoted name cannot be checked here.
+  const refusedNames: ReadonlyArray<readonly [string, string]> = [
+    ['a comma', 'Example, Name'],
+    ['a comma and a second address', 'Example, mallory@example.net'],
+    ['a quotation mark', 'Example "Name"'],
+    ['a quotation mark that closes one', 'Example" <mallory@example.net>'],
+    ['a line feed', 'Example\nName'],
+    ['a line break and a header', 'Example\r\nBcc: mallory@example.net'],
+    ['a carriage return', 'Example\rName'],
+    ['an opening angle bracket', 'Example <mallory@example.net'],
+    ['an address of its own in angle brackets', 'Example <mallory@example.net>'],
+    ['a closing angle bracket', 'Example> Name'],
+    ['a backslash', 'Example\\Name'],
+    ['a semicolon', 'Example; Name'],
+    ['a colon', 'Example: Name'],
+    ['brackets', 'Example (Name)'],
+    ['square brackets', 'Example [Name]'],
+    ['an at sign', 'Example@Name'],
+    ['a full stop', 'Example.Name'],
+    ['a hyphen', 'Example-Name'],
+    ['an apostrophe', 'Example’s'],
+    ['a plain apostrophe', "Example's"],
+    ['an ampersand', 'Example & Name'],
+    ['an underscore', 'Example_Name'],
+    ['a tab', 'Example\tName'],
+    ['a zero byte', 'Example\u0000Name'],
+    ['a line separator', 'Example\u2028Name'],
+    ['a no-break space', 'Example\u00a0Name'],
+    ['two spaces together', 'Example  Name'],
+    ['a space in front', ' Example'],
+    ['a space at the end', 'Example '],
+    ['an accented letter', 'Exämple'],
+    ['letters of another script', 'उदाहरण'],
+    ['an encoded word', '=?UTF-8?B?RXhhbXBsZQ==?='],
+    ['nothing in it', ''],
+    ['only a space', ' '],
+  ];
+
+  it.each(refusedNames)(
+    'is refused with %s, and then there is no sender and no request',
+    async (_what, name) => {
+      let thrown: unknown;
+      try {
+        senderLine(name, ADDRESS);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(EmailSenderLineError);
+      expect(thrown).toMatchObject({ name: 'EmailSenderLineError', part: 'name' });
+
+      // The sender is not built at all, so nothing can be sent under such a name.
+      let sender: unknown;
+      expect(() => {
+        sender = createResendEmailSender({ ...settings, fromName: name }, stub.transport);
+      }).toThrow(EmailSenderLineError);
+      expect(sender).toBeUndefined();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(stub.requests).toHaveLength(0);
+
+      // The error repeats neither the name nor the address.
+      const text = everythingIn(thrown);
+      if (name.trim() !== '') expect(text).not.toContain(name);
+      for (const part of ['mallory', 'Exämple', 'उदाहरण', ADDRESS, 'signin@']) {
+        expect(text, `the error holds ${part}`).not.toContain(part);
+      }
+      expect(Object.keys(thrown as object).sort()).toEqual(['name', 'part']);
+    },
+  );
+
+  it('covers the four the design names: a comma, a quotation mark, a line break and an angle bracket', () => {
+    const tried = refusedNames.map(([, name]) => name).join('|');
+    for (const character of [',', '"', '\n', '\r', '<', '>']) expect(tried).toContain(character);
+  });
+
+  it.each([
+    ['a name around it', 'Example Name <signin@example.com>'],
+    ['two addresses', 'signin@example.com,mallory@example.net'],
+    ['a closing angle bracket', 'signin@example.com>'],
+    ['angle brackets of its own', '<signin@example.com>'],
+    ['a line break and a header', 'signin@example.com\r\nBcc: mallory@example.net'],
+    ['a space in front', ' signin@example.com'],
+    ['capital letters, which is not how the configuration hands it over', 'SignIn@Example.com'],
+    ['no domain', 'signin'],
+    ['nothing in it', ''],
+  ])('is not put before an address that is not one plain address: %s', (_what, address) => {
+    let thrown: unknown;
+    try {
+      createResendEmailSender({ ...settings, from: address }, stub.transport);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(EmailSenderLineError);
+    expect(thrown).toMatchObject({ part: 'address' });
+    const text = everythingIn(thrown);
+    if (address !== '') expect(text).not.toContain(address);
+    for (const part of ['mallory', 'signin', 'SignIn', 'example.com', 'Example.com', 'Bcc']) {
+      expect(text, `the error holds ${part}`).not.toContain(part);
+    }
+  });
+
+  it('gives a line with one address in it, which is the sending address, whatever name is accepted', () => {
+    for (const name of ['Example', 'Example Name', 'A 1 B 2', en['product.name']]) {
+      const line = senderLine(name, ADDRESS);
+      expect(line.match(/[<>]/g)).toEqual(['<', '>']);
+      expect(line.match(/@/g)).toHaveLength(1);
+      expect(line).not.toMatch(/[",;:\\\r\n\t]/);
+      expect(/^([^<]*) <([^<>]*)>$/.exec(line)?.slice(1)).toEqual([name, ADDRESS]);
+    }
+  });
+
+  describe('in the running service', () => {
+    const preload = { nodeOptions: ['--import', './test/support/product-name-preload.ts'] };
+    const withName = (name: string, port: number) => ({
+      ...resendEnvironment,
+      // Nothing listens there: the sender is built before the database is used.
+      DATABASE_URL: 'postgres://app:unused@127.0.0.1:9/unused',
+      TEST_PRODUCT_NAME: name,
+      HOST: '127.0.0.1',
+      PORT: String(port),
+    });
+
+    it.each([
+      ['a comma', 'Example, Name'],
+      ['a quotation mark', 'Example "Name"'],
+      ['a line break and a header', 'Example\r\nBcc: mallory@example.net'],
+      ['an angle bracket', 'Example <mallory@example.net>'],
+    ])(
+      'that would need quoting, with %s, stops the service before it listens, without repeating the name or the address',
+      async (_what, name) => {
+        const port = await freePort();
+        const finished = await runNode('src/main.ts', withName(name, port), [], {
+          ...preload,
+          killAfterMs: 20_000,
+        });
+
+        expect(finished.exitCode).toBe(1);
+        expect(finished.stdout).not.toContain('listening');
+        expect(finished.stderr).toContain('EmailSenderLineError');
+        expect(finished.stderr).toContain(
+          'may hold only unaccented letters, digits and single spaces',
+        );
+        const printed = finished.stdout + finished.stderr;
+        for (const part of [
+          name,
+          'mallory',
+          'Example',
+          TEST_FROM_ADDRESS,
+          TEST_SENDING_CREDENTIAL,
+        ]) {
+          expect(printed, `the output holds ${part}`).not.toContain(part);
+        }
+        await expect(fetch(`http://127.0.0.1:${port}/v1/health`)).rejects.toThrow();
+      },
+    );
+
+    it('with a plain name starts, so it is the name and nothing else that stops it', async () => {
+      const { PORT: _port, HOST: _host, ...environment } = withName('Example Name', 0);
+      const service = await startService(environment, preload);
+      let finished;
+      try {
+        expect((await fetch(`${service.baseUrl}/v1/health`)).status).toBe(200);
+      } finally {
+        finished = await service.stop();
+      }
+      expect(finished.exitCode).toBe(0);
+      expect(finished.stdout + finished.stderr).not.toContain(TEST_FROM_ADDRESS);
+    });
+  });
+
+  it('is written out nowhere in the service, its tests or its settings: only the catalogue holds it', () => {
+    const apiRoot = new URL('../', import.meta.url);
+    const files = ['src', 'test', 'scripts']
+      .flatMap((folder) =>
+        readdirSync(new URL(`${folder}/`, apiRoot), { recursive: true, encoding: 'utf8' }).map(
+          (file) => `${folder}/${file}`,
+        ),
+      )
+      .filter((file) => /\.(ts|mts|js|mjs|json)$/.test(file));
+    files.push('README.md', '.env.example', 'package.json');
+    expect(files.length).toBeGreaterThan(50);
+    expect(files).toContain('src/modules/sign-in/sender.ts');
+
+    // Looked for as code would hold it, so that a name which is also an
+    // everyday word does not trip over a sentence: as a piece of text of its
+    // own in quotation marks, and as the start of a "from" line.
+    const name = en['product.name'];
+    const asText = new RegExp(`(['"\`])${name}\\1`);
+    const asSender = new RegExp(`${name} ?<[^<>\\s]*@`);
+    expect(asText.test(`const name = '${name}';`)).toBe(true);
+    expect(asSender.test(`${name} <signin@example.com>`)).toBe(true);
+    for (const file of files) {
+      const text = readFileSync(new URL(file, apiRoot), 'utf8');
+      expect(asText.test(text), file).toBe(false);
+      expect(asSender.test(text), file).toBe(false);
+    }
   });
 });
 
@@ -412,7 +697,7 @@ describe('the service sending through the real sender', () => {
     expect(response.status).toBe(202);
     expect(stub.requests).toHaveLength(1);
     expect(stub.requests[0]?.json).toMatchObject({
-      from: TEST_FROM_ADDRESS,
+      from: TEST_FROM_LINE,
       to: [email],
       reply_to: TEST_CONTACT.email,
     });

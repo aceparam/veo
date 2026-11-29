@@ -22,6 +22,7 @@ export {
   createDevelopmentEmailSender,
   deleteAccountEmail,
   DEVELOPMENT_EMAIL_EVENT,
+  senderName,
   signInEmail,
 } from './email.ts';
 export type { EmailFailureKind, ResendSenderSettings } from './resend.ts';
@@ -30,7 +31,9 @@ export {
   EmailDeliveryError,
   emailFailureKinds,
   EmailRecipientError,
+  EmailSenderLineError,
   RESEND_SEND_URL,
+  senderLine,
 } from './resend.ts';
 export type { EmailSenderChoice } from './sender.ts';
 export { createConfiguredEmailSender } from './sender.ts';

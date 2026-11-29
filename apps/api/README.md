@@ -105,7 +105,7 @@ missing or unusable, the service prints which one and exits without listening.
 | `SIGN_IN_CODE_KEY`                 | yes                                                      | The secret that sign-in codes and limit counts are hashed with: at least 32 characters. The placeholder from `.env.example` is accepted only with the `development` sender while `HOST` is this machine alone. See below.                                                                                                                                             |
 | `EMAIL_SENDER`                     | yes, no default                                          | How email is sent. `development` prints each message to standard output and is refused unless `HOST` is this machine alone. `resend` hands each message to the email delivery service, and makes the service refuse to start with anything unsafe; see below.                                                                                                         |
 | `RESEND_API_KEY`                   | with `resend`                                            | The credential the email delivery service issued, limited to sending from the one domain. 8 to 200 characters with no spaces. A secret: it is never logged and never in an error.                                                                                                                                                                                     |
-| `EMAIL_FROM`                       | with `resend`                                            | The address email is sent from, at the product's own domain, such as `signin@example.com`. One plain address, with no name around it.                                                                                                                                                                                                                                 |
+| `EMAIL_FROM`                       | with `resend`                                            | The address email is sent from, at the product's own domain, such as `signin@example.com`. One plain address, with no name around it: the service puts the product's name before it itself. See [Sending email](#sending-email).                                                                                                                                      |
 | `MEMBER_APP_ORIGIN`                | yes                                                      | The one browser origin that may make signed-in requests: the member web app. Must also be in `CORS_ALLOWED_ORIGINS`. Never the public site.                                                                                                                                                                                                                           |
 | `MEMBER_APP_URL`                   | yes                                                      | Where the member web app is served, on `MEMBER_APP_ORIGIN`. Invitation links are this address, `/invitation#` and the code.                                                                                                                                                                                                                                           |
 | `CONTACT_EMAIL`                    | yes                                                      | The address people can write to. Every email ends with it. Set the member app's `EXPO_PUBLIC_CONTACT_EMAIL` to the same.                                                                                                                                                                                                                                              |
@@ -254,8 +254,10 @@ bytes each and are stored as plain SHA-256 hashes.
 `lastPurgeAt` is the time, as ISO 8601 in UTC, at which the purge the service
 runs on its own schedule last succeeded (see [What is stored, and for how
 long](#what-is-stored-and-for-how-long)). It is absent until that has happened
-once since the process started, about five seconds after start. It is there
-for monitoring from outside. Readiness never answers `not_ready` because a
+once since the process started: about five seconds after start, or, when the
+first run fails, once one of the retries that follow every five minutes has
+succeeded. It is there for monitoring from outside, which should ask a second
+time after a pause before it takes a missing time for a fault. Readiness never answers `not_ready` because a
 purge is late or has failed: a deploy waits on this route, and members can be
 served all the same.
 
@@ -484,18 +486,25 @@ on three occasions:
   nothing outside the process to set up. Each run writes one log line:
   `purge_finished` with how many records of each kind were removed (six
   numbers), or `purge_failed` with the name and code of the error and
-  nothing else. A failed run is not tried again early; the next run is six
-  hours after it. The schedule ends first when the service is told to stop,
-  and a run under way is allowed to finish before the database is closed.
+  nothing else. A failed run is tried again five minutes after it failed,
+  the first run after start included, and again every five minutes until one
+  succeeds; the next run is then six hours after that one, as after any
+  success. So a database that was away for a moment costs minutes, not six
+  hours, and a `purge_failed` line every five minutes means it is still
+  failing. The schedule ends first when the service is told to stop, and a
+  run under way is allowed to finish before the database is closed; if that
+  run fails, nothing more is scheduled.
 - **On every request for a code**, as before, after the limits have passed.
   This is kept: it costs one statement per table, and it means the periods
   hold even if the schedule should stop.
 - **By hand**, with `data:purge`.
 
 `GET /v1/health/ready` reports when the scheduled purge last succeeded, as
-`lastPurgeAt`. Only scheduled runs count for it, so that it shows whether the
-schedule itself is alive. It starts again from nothing when the process
-restarts, and is back about five seconds later.
+`lastPurgeAt`. Only scheduled runs that succeeded count for it, retries
+among them, so that it shows whether the schedule itself is alive. It starts
+again from nothing when the process restarts, and is back about five seconds
+later, or five minutes after that if the first run failed and the retry did
+not.
 
 `closed_account` is written when an account is deleted and deleted 180 days
 later, by the `accounts` module. No route and no other module reads it.
@@ -516,11 +525,29 @@ holds the service to this, through every flow and with both senders.
 ### Sending email
 
 The `sign-in` module sends through one interface, `EmailSender`, and
-`EMAIL_SENDER` chooses what is behind it. Every email is plain text. Its
-wording comes from `@app/i18n`: a neutral subject, then a neutral first line
-(`Here is the code you asked for.`) before the line with the code, because a
-locked phone and the delivery service's own list of sent emails both show how
-a message starts.
+`EMAIL_SENDER` chooses what is behind it. Every email is plain text, and its
+wording comes from `@app/i18n`.
+
+**What a locked phone shows.** A phone's lock screen and the delivery
+service's own list of sent emails show the subject and how the message
+starts, about 50 to 140 characters of it. So each of the two emails is put
+together, in `src/modules/sign-in/email.ts`, in this order:
+
+1. a neutral subject (`Your sign-in code`, `Your confirmation code`);
+2. a neutral first line: `Here is the code you asked for.`;
+3. how long the code works;
+4. that it must be given to nobody, not even to someone who says they are
+   from us;
+5. only then the line with the code, which is the first to name the product
+   and ends with the code;
+6. what to do if the code was not asked for, the contact address and how
+   soon a reply can be expected.
+
+Everything before the code is longer than 150 characters, also when a
+preview runs the paragraphs together, and holds neither the code nor the
+product's name nor a word for what the product is. The email holds exactly
+one six-digit number, the code. `test/email.test.ts` renders both emails with
+a code and holds them to all of this.
 
 | Sender        | What it does                                                                                                       |
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -539,10 +566,35 @@ What the `resend` sender does, in `src/modules/sign-in/resend.ts`:
   address once more. It is never built into a header by hand. A recipient
   that does not pass is not sent to (`EmailRecipientError`, without the
   address).
-- **The body** is `from` (`EMAIL_FROM`), `to`, `subject`, `text` and
-  `reply_to` (`CONTACT_EMAIL`), and nothing else: no HTML, no tags, no
-  tracking option, nothing scheduled. The credential travels as
-  `Authorization: Bearer`.
+- **The body** is `from`, `to`, `subject`, `text` and `reply_to`
+  (`CONTACT_EMAIL`), and nothing else: no HTML, no tags, no tracking option,
+  nothing scheduled. The credential travels as `Authorization: Bearer`.
+- **The sender has a name.** `from` is the product's display name, a space,
+  and the address from `EMAIL_FROM` in angle brackets: with the name
+  `Example Name` and `EMAIL_FROM=signin@example.com` it is
+  `Example Name <signin@example.com>`. The name is not a setting. It is the
+  `product.name` entry of the message catalogue, through the same lookup the
+  text of the emails uses, so the sender's name and the name in the text
+  cannot differ, and it is written nowhere in this service. `EMAIL_FROM`
+  stays one bare address.
+- **A name that would need quoting is refused, not quoted.** The delivery
+  service takes that line apart again into a name and an address, so a comma
+  in the name could become a second sender, an angle bracket or a quotation
+  mark a different address, and a line break a header of its own. The name
+  may hold unaccented letters, digits and single spaces between words, and
+  nothing else: no punctuation, no accented or non-Latin letter. With any
+  other name `senderLine` throws `EmailSenderLineError`, no sender is built,
+  and the service stops before it listens, with an error that repeats neither
+  the name nor the address. The address is checked against the contract's
+  grammar once more in the same place. A name with punctuation is a decision
+  to take first: quoting it would rest on how the delivery service reads a
+  quoted name, which has to be tried against the real service.
+  `test/resend-sender.test.ts` fails as soon as the catalogue's name is one
+  the sender would refuse, so this is found on the change that renames the
+  product and not at start-up. The same file starts the real service under
+  such names, which no setting can do: it replaces the catalogue's name in
+  that one process from outside, with an option of the node command
+  (`--import ./test/support/product-name-preload.ts`).
 - **Redirects are refused** (`redirect: 'error'`), so the credential and the
   message go to that one address or nowhere.
 - **Twenty seconds**, then the request is aborted and the send has failed.
@@ -741,16 +793,16 @@ run removes those that are more than an hour old.
 `createTestApp(options)` in `test/support/app.ts` builds the API with what a
 test needs to control:
 
-| Option               | Default in tests                                                                                                                                                 | In the running service                                                |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `clock`              | A clock that stands still at `TEST_START_TIME` until the test calls `testApp.clock.advance(ms)` or `.set(date)`.                                                 | The system time.                                                      |
-| `limits`             | `defaultLimitSizes`: 5 codes per address, 20 requests per network origin, 5 wrong attempts per code. Pass smaller numbers to reach a limit quickly.              | `defaultLimitSizes`.                                                  |
-| `networkOrigin`      | Reads the `X-Test-Network-Origin` header of the request, so one test can act as several callers; unknown without it.                                             | The header named by `TRUSTED_PROXY_HEADER`; unknown when none is set. |
-| `db`                 | The test file's own schema (`fileTestDatabase()`), opened on first use and closed when the file ends.                                                            | The database in `DATABASE_URL`.                                       |
-| `emails`             | A stand-in that keeps what it is asked to send (`testApp.emails.sent`), can refuse (`failWith`) and can be slow (`hold`).                                        | The sender chosen by `EMAIL_SENDER`.                                  |
-| `emailSender`        | Not set: the stand-in above. A test of the real sender passes `createResendEmailSender(settings, stub.transport)`, which leads to a stub server on this machine. | The sender chosen by `EMAIL_SENDER`.                                  |
-| `lastPurgeAt`        | Never yet (`null`). A test of readiness passes the function of a purge schedule it drives itself.                                                                | The schedule the service started.                                     |
-| `emailSendTimeoutMs` | 20 seconds, as in the service.                                                                                                                                   | 20 seconds.                                                           |
+| Option               | Default in tests                                                                                                                                                                                                  | In the running service                                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `clock`              | A clock that stands still at `TEST_START_TIME` until the test calls `testApp.clock.advance(ms)` or `.set(date)`.                                                                                                  | The system time.                                                      |
+| `limits`             | `defaultLimitSizes`: 5 codes per address, 20 requests per network origin, 5 wrong attempts per code. Pass smaller numbers to reach a limit quickly.                                                               | `defaultLimitSizes`.                                                  |
+| `networkOrigin`      | Reads the `X-Test-Network-Origin` header of the request, so one test can act as several callers; unknown without it.                                                                                              | The header named by `TRUSTED_PROXY_HEADER`; unknown when none is set. |
+| `db`                 | The test file's own schema (`fileTestDatabase()`), opened on first use and closed when the file ends.                                                                                                             | The database in `DATABASE_URL`.                                       |
+| `emails`             | A stand-in that keeps what it is asked to send (`testApp.emails.sent`), can refuse (`failWith`) and can be slow (`hold`).                                                                                         | The sender chosen by `EMAIL_SENDER`.                                  |
+| `emailSender`        | Not set: the stand-in above. A test of the real sender passes `createResendEmailSender(settings, stub.transport)`, which leads to a stub server on this machine; `settings` names the sender itself (`fromName`). | The sender chosen by `EMAIL_SENDER`.                                  |
+| `lastPurgeAt`        | Never yet (`null`). A test of readiness passes the function of a purge schedule it drives itself.                                                                                                                 | The schedule the service started.                                     |
+| `emailSendTimeoutMs` | 20 seconds, as in the service.                                                                                                                                                                                    | 20 seconds.                                                           |
 
 They reach a handler through `AppDependencies` in `src/app.ts`, never through
 the system time, a socket or a real mailbox.
@@ -856,13 +908,13 @@ another only through those exports, never through its tables.
 | `rate-limits`          | The `rate_limit` table: counting per address and per network origin (an IPv6 origin by its /64), and how the origin is found: from the trusted header, and only when it holds an address.                                                              |
 | `accounts`             | The `member`, `agreement` and `closed_account` tables, and `GET /v1/account`.                                                                                                                                                                          |
 | `invitations`          | The `invitation` table: creating, checking, claiming and revoking, and `POST /v1/invitations/check`.                                                                                                                                                   |
-| `sign-in`              | The `sign_in_code` table, the email senders (the development one and the one that sends through Resend), the two emails, and the routes that ask for a code and exchange one for a session.                                                            |
+| `sign-in`              | The `sign_in_code` table, the email senders (the development one and the one that sends through Resend), the two emails, the name and address email is sent from, and the routes that ask for a code and exchange one for a session.                   |
 | `sessions`             | The `session` table, the cookie, and reading a session from a request.                                                                                                                                                                                 |
 | `signed-in`            | The check that a request is made by an active member with an acceptable session, and `DELETE /v1/sign-in/sessions/current`.                                                                                                                            |
 | `account-deletion`     | `POST /v1/account/deletion-codes` and `DELETE /v1/account`, and the one function that deletes an account, which the operator's `account:delete` uses too.                                                                                              |
 | `account-events`       | The `account_event` table.                                                                                                                                                                                                                             |
 | `background`           | Running work after a response: failures caught and logged, and a way to wait for it all.                                                                                                                                                               |
-| `retention`            | Purging what is past its time, by calling each module in turn, and the schedule that does it inside the service every six hours.                                                                                                                       |
+| `retention`            | Purging what is past its time, by calling each module in turn, and the schedule that does it inside the service every six hours, and again five minutes after a run that failed.                                                                       |
 | `shutdown`             | Stopping in order: the purge schedule ended, no new requests, background work finished, database closed.                                                                                                                                               |
 | `operator`             | The operator commands, and reading the one line a command is given on standard input.                                                                                                                                                                  |
 

@@ -5,5 +5,6 @@ export {
   createPurgeSchedule,
   PURGE_FIRST_RUN_DELAY_MS,
   PURGE_INTERVAL_MS,
+  PURGE_RETRY_DELAY_MS,
   systemTimers,
 } from './schedule.ts';

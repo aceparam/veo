@@ -61,6 +61,18 @@ RUN node deploy/tools/export-site.mjs /exports/site
 # inline script. Stops the build if a page holds any other inline script.
 RUN node deploy/tools/content-security-policy.mjs /exports/member /exports/member-content-security-policy.caddy
 
+# Everything the API is told that is not a secret, made from the same
+# settings as the member app above, so that the API which runs beside this
+# image cannot be told anything else (design decision 2). The server gives
+# this file to the API's container; see deploy/compose.yaml. It holds no
+# secret. The settings below are optional: see deploy/settings.example.env.
+ARG MINIMUM_VERSION_ANDROID
+ARG MINIMUM_VERSION_IOS
+ARG DOCUMENT_TERMS_VERSION
+ARG DOCUMENT_PRIVACY_NOTICE_VERSION
+ARG DOCUMENT_AGE_DECLARATION_VERSION
+RUN node deploy/tools/settings.mjs api-env > /exports/api-settings.env
+
 # --- Stage 2: the image that runs -----------------------------------------------
 # The official Caddy image as it is published: no plugin is built in.
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -69,6 +81,8 @@ COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=exports /exports/member-content-security-policy.caddy /etc/caddy/member-content-security-policy.caddy
 COPY --from=exports /exports/member /srv/member
 COPY --from=exports /exports/site /srv/site
+# Not served: nothing under /etc is. Read by the server when it deploys.
+COPY --from=exports /exports/api-settings.env /etc/deployment/api-settings.env
 
 # The names this image answers on are the ones its member app was built to
 # call, so they are fixed here and need no setting where the image runs.

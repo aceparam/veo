@@ -53,11 +53,6 @@ describe(`deleting the account on ${testPlatform}`, () => {
       expect(said).toContain(
         'your email address, the date you joined, the date you deleted your account, and what you agreed to',
       );
-      // What deletion cannot remove at once, straight after what is kept.
-      expect(EMAIL_SERVICE_RETENTION_DAYS).toBe(30);
-      expect(said).toContain(
-        'Backup copies of our database are overwritten within about a week, and the company that delivers our emails keeps its record of emails sent to you for up to 30 days.',
-      );
       // Why: both reasons, and that the first is not yet settled.
       expect(said).toContain('We keep it for two reasons.');
       expect(said).toContain(
@@ -66,6 +61,11 @@ describe(`deleting the account on ${testPlatform}`, () => {
       expect(said).toContain('We are not yet sure that rule applies to us');
       expect(said).toContain(
         'It also lets us show what you agreed to if a question comes up later.',
+      );
+      // What deletion cannot remove at once, after the reasons.
+      expect(EMAIL_SERVICE_RETENTION_DAYS).toBe(30);
+      expect(said).toContain(
+        'Backup copies of our database are overwritten within about a week, and the company that delivers our emails keeps its record of emails sent to you for up to 30 days.',
       );
       // Cannot be undone, and what coming back would mean.
       expect(said).toContain('This cannot be undone.');
@@ -78,7 +78,7 @@ describe(`deleting the account on ${testPlatform}`, () => {
       expect(api.requestsTo(DELETE)).toHaveLength(0);
     });
 
-    it('says, after what is kept and before why, that backup copies and the email service’s records outlast deletion for a time', async () => {
+    it('says what is kept, then why, and only then that backup copies and the email service’s records outlast deletion for a time', async () => {
       await openDeleteAccount(stubApi());
 
       const copies = t('member.deleteAccount.copies', {
@@ -92,9 +92,13 @@ describe(`deleting the account on ${testPlatform}`, () => {
       const said = everythingSaidIn(screen.getByTestId('delete-account-screen'));
       const position = (text: string) => said.indexOf(text);
       const kept = t('member.deleteAccount.kept', { days: CLOSED_ACCOUNT_RETENTION_DAYS });
+      const why = t('member.deleteAccount.why');
       expect(position(kept)).toBeGreaterThan(-1);
-      expect(position(copies)).toBe(position(kept) + 1);
-      expect(position(t('member.deleteAccount.why'))).toBe(position(copies) + 1);
+      // "We keep it for two reasons" comes straight after the record it is
+      // about, so it cannot be read as being about the backups.
+      expect(position(why)).toBe(position(kept) + 1);
+      expect(position(copies)).toBe(position(why) + 1);
+      expect(position(t('member.deleteAccount.cannotUndo'))).toBe(position(copies) + 1);
       // Said before anything can be sent.
       expect(position(copies)).toBeLessThan(position(t('member.deleteAccount.sendCode')));
     });

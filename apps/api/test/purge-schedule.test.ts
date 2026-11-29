@@ -10,6 +10,7 @@ import {
   createPurgeSchedule,
   PURGE_FIRST_RUN_DELAY_MS,
   PURGE_INTERVAL_MS,
+  PURGE_RETRY_DELAY_MS,
   purgeStaleData,
   systemTimers,
 } from '../src/modules/retention/index.ts';
@@ -28,10 +29,13 @@ import { startService } from './support/process.ts';
 // Task 2.4 of deploy-invite-only-pilot. Scenarios from specs/service-hosting,
 // "Retention periods are enforced every day": "A quiet week", "The purge
 // stops working" (what the service reports; the check itself is outside it)
-// and "A late purge does not stop the service".
+// and "A late purge does not stop the service". And the decision recorded in
+// that change's design under "Raised by the developer who built task group
+// 2": a failed run is tried again after five minutes.
 
 const SECOND = 1000;
-const HOUR = 60 * 60 * SECOND;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const NOTHING: PurgeResult = {
   signInCodes: 0,
@@ -267,22 +271,23 @@ describe('the purge schedule', () => {
       expect(line).not.toContain('duplicate key');
     }
 
-    // The next run is six hours after the failed one, as if it had succeeded.
+    // The failed run is tried again five minutes later, and so is the next failure.
     expect(test.waiting()).toBe(1);
-    await test.advance(6 * HOUR);
+    expect(test.nextIn()).toBe(5 * MINUTE);
+    await test.advance(5 * MINUTE);
     expect(test.runs).toHaveLength(2);
     expect(test.schedule.lastSuccessAt()).toBeNull();
 
     failing = false;
-    await test.advance(6 * HOUR);
+    await test.advance(5 * MINUTE);
     expect(test.runs).toHaveLength(3);
-    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 12 * HOUR));
+    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 10 * MINUTE));
 
     // A later failure leaves the time of the last success as it was.
     failing = true;
     await test.advance(6 * HOUR);
     expect(test.runs).toHaveLength(4);
-    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 12 * HOUR));
+    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 10 * MINUTE));
     expect(test.logEntries().map((entry) => entry.event)).toEqual([
       'purge_failed',
       'purge_failed',
@@ -310,8 +315,10 @@ describe('the purge schedule', () => {
     expect(test.logEntries().map((entry) => entry.event)).toEqual(['purge_failed']);
     expect(test.logLines.join('\n')).not.toContain('@');
 
+    // Tried again five minutes later, and then back to every six hours.
     await test.advance(6 * HOUR);
-    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 6 * HOUR));
+    expect(test.runs).toHaveLength(2);
+    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 5 * MINUTE));
   });
 
   it('logs a successful run with how much it removed, which is six numbers', async () => {
@@ -376,6 +383,219 @@ describe('the purge schedule', () => {
     await testTimers.advance(6 * HOUR, tick);
     expect(runs).toHaveLength(2);
     expect(schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 12 * HOUR));
+  });
+});
+
+describe('a purge that fails', () => {
+  const failure = () => Promise.reject(Object.assign(new Error('no database'), { code: '08006' }));
+  /** A purge that fails for as long as the test says. */
+  function unreliable() {
+    const state = { failing: true };
+    const test = scheduleWith(() => (state.failing ? failure() : Promise.resolve(NOTHING)));
+    return { ...test, state };
+  }
+  const events = (test: { logEntries: () => Array<Record<string, unknown>> }) =>
+    test.logEntries().map((entry) => entry.event);
+
+  it('is tried again five minutes later, not sooner, and then succeeds', async () => {
+    expect(PURGE_RETRY_DELAY_MS).toBe(5 * MINUTE);
+    const test = unreliable();
+    test.schedule.start();
+    await test.advance(5 * SECOND + 3 * HOUR);
+    // Any state will do to begin with; here the schedule has been failing for hours.
+    const failedRuns = test.runs.length;
+    const lastFailure = test.runs.at(-1)?.getTime() ?? 0;
+    test.state.failing = false;
+
+    // Exactly one wait, which ends five minutes after the last failed run.
+    expect(test.waiting()).toBe(1);
+    expect(lastFailure + 5 * MINUTE - test.clock.now().getTime()).toBe(test.nextIn());
+    await test.advance(test.nextIn() - 1);
+    expect(test.runs).toHaveLength(failedRuns);
+    await test.advance(1);
+
+    expect(test.runs).toHaveLength(failedRuns + 1);
+    expect(test.runs.at(-1)).toEqual(new Date(lastFailure + 5 * MINUTE));
+    expect(test.schedule.lastSuccessAt()).toEqual(new Date(lastFailure + 5 * MINUTE));
+    expect(events(test).at(-1)).toBe('purge_finished');
+  });
+
+  it('on the first run after start is tried again five minutes later, and the time of the last purge is there from then', async () => {
+    const test = unreliable();
+    test.schedule.start();
+
+    await test.advance(5 * SECOND);
+    expect(test.runs).toEqual([after(5 * SECOND)]);
+    expect(test.schedule.lastSuccessAt()).toBeNull();
+    expect(test.waiting()).toBe(1);
+    expect(test.nextIn()).toBe(5 * MINUTE);
+
+    test.state.failing = false;
+    await test.advance(5 * MINUTE - 1);
+    expect(test.runs).toHaveLength(1);
+    await test.advance(1);
+    expect(test.runs).toEqual([after(5 * SECOND), after(5 * SECOND + 5 * MINUTE)]);
+    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 5 * MINUTE));
+    expect(events(test)).toEqual(['purge_failed', 'purge_finished']);
+  });
+
+  it('is followed, once one has succeeded, by the next run six hours after that success', async () => {
+    const test = unreliable();
+    test.schedule.start();
+    await test.advance(5 * SECOND);
+    test.state.failing = false;
+    await test.advance(5 * MINUTE);
+    const succeededAt = 5 * SECOND + 5 * MINUTE;
+    expect(test.schedule.lastSuccessAt()).toEqual(after(succeededAt));
+
+    // One wait, six hours long: nothing is left of the five-minute one, or
+    // of the six-hour one the failed run had set.
+    expect(test.waiting()).toBe(1);
+    expect(test.nextIn()).toBe(6 * HOUR);
+    await test.advance(6 * HOUR - 1);
+    expect(test.runs).toHaveLength(2);
+    await test.advance(1);
+    expect(test.runs).toHaveLength(3);
+    expect(test.runs.at(-1)).toEqual(after(succeededAt + 6 * HOUR));
+
+    await test.advance(2 * DAY);
+    expect(test.runs).toHaveLength(3 + 8);
+    expect(events(test).filter((event) => event === 'purge_failed')).toHaveLength(1);
+  });
+
+  it('again and again is tried every five minutes until one succeeds', async () => {
+    const test = unreliable();
+    test.schedule.start();
+    await test.advance(5 * SECOND);
+
+    // An hour without a database: the first run and twelve more.
+    await test.advance(HOUR);
+    expect(test.runs).toHaveLength(13);
+    for (let index = 1; index < test.runs.length; index += 1) {
+      const gap = (test.runs[index]?.getTime() ?? 0) - (test.runs[index - 1]?.getTime() ?? 0);
+      expect(gap).toBe(5 * MINUTE);
+    }
+    expect(test.schedule.lastSuccessAt()).toBeNull();
+    expect(events(test)).toEqual(Array.from({ length: 13 }, () => 'purge_failed'));
+    // Never more than one wait, however many failures there were.
+    expect(test.waiting()).toBe(1);
+    expect(test.nextIn()).toBe(5 * MINUTE);
+
+    test.state.failing = false;
+    await test.advance(5 * MINUTE);
+    expect(test.runs).toHaveLength(14);
+    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + HOUR + 5 * MINUTE));
+    // And from the success on, every six hours again.
+    expect(test.nextIn()).toBe(6 * HOUR);
+    await test.advance(HOUR);
+    expect(test.runs).toHaveLength(14);
+  });
+
+  it('after hours of successes brings only the next run forward', async () => {
+    const test = unreliable();
+    test.state.failing = false;
+    test.schedule.start();
+    await test.advance(5 * SECOND + 6 * HOUR);
+    expect(test.runs).toHaveLength(2);
+
+    test.state.failing = true;
+    await test.advance(6 * HOUR);
+    expect(test.runs).toHaveLength(3);
+    expect(test.nextIn()).toBe(5 * MINUTE);
+    test.state.failing = false;
+    await test.advance(5 * MINUTE);
+    expect(test.runs).toHaveLength(4);
+
+    // The time of the last success is the retry's, and the rhythm starts from it.
+    expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 12 * HOUR + 5 * MINUTE));
+    expect(test.nextIn()).toBe(6 * HOUR);
+  });
+
+  it('while the service is stopping schedules nothing more', async () => {
+    let fail: () => void = () => undefined;
+    const test = scheduleWith(
+      () =>
+        new Promise<PurgeResult>((_resolve, reject) => {
+          fail = () => reject(Object.assign(new Error('connection ended'), { code: '57P01' }));
+        }),
+    );
+    test.schedule.start();
+    // The purge begins and does not finish.
+    const firstTurn = test.advance(5 * SECOND);
+    await expect.poll(() => test.runs.length).toBe(1);
+
+    let stopped = false;
+    const stopping = test.schedule.stop().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Stopping waits for the run under way, with nothing scheduled meanwhile.
+    expect(stopped).toBe(false);
+    expect(test.waiting()).toBe(0);
+
+    fail();
+    await stopping;
+    await firstTurn;
+
+    // The failure is logged, and no retry was set: nothing is waiting, and
+    // nothing runs however much time passes.
+    expect(test.logEntries().map((entry) => entry.event)).toEqual(['purge_failed']);
+    expect(test.waiting()).toBe(0);
+    await test.advance(30 * DAY);
+    expect(test.runs).toHaveLength(1);
+    expect(test.schedule.lastSuccessAt()).toBeNull();
+  });
+
+  it('and is stopped while it waits to be tried again is not tried again', async () => {
+    const test = unreliable();
+    test.schedule.start();
+    await test.advance(5 * SECOND + MINUTE);
+    expect(test.waiting()).toBe(1);
+    expect(test.nextIn()).toBe(4 * MINUTE);
+
+    await test.schedule.stop();
+
+    expect(test.waiting()).toBe(0);
+    await test.advance(DAY);
+    expect(test.runs).toHaveLength(1);
+  });
+
+  it('after running past its own turn is tried again five minutes after it failed', async () => {
+    // A purge that takes longer than six hours and then fails: the turn it
+    // ran past set the next six-hour wait, which the failure replaces.
+    let fail: () => void = () => undefined;
+    let held = true;
+    const clock = createTestClock();
+    const testTimers = createTestTimers(clock);
+    const runs: Date[] = [];
+    const schedule = createPurgeSchedule({
+      purge: (now) => {
+        runs.push(now);
+        if (!held) return Promise.resolve(NOTHING);
+        return new Promise<PurgeResult>((_resolve, reject) => {
+          fail = () => reject(new Error('gave up'));
+        });
+      },
+      clock: clock.now,
+      logger: createLogger(() => undefined),
+      timers: testTimers.timers,
+    });
+    const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+    schedule.start();
+    await testTimers.advance(5 * SECOND, tick);
+    await testTimers.advance(6 * HOUR + HOUR, tick);
+    expect(runs).toHaveLength(1);
+    expect(testTimers.waiting()).toBe(1);
+    expect(testTimers.nextIn()).toBe(5 * HOUR);
+
+    held = false;
+    fail();
+    await tick();
+
+    expect(testTimers.waiting()).toBe(1);
+    expect(testTimers.nextIn()).toBe(5 * MINUTE);
+    await testTimers.advance(5 * MINUTE, tick);
+    expect(runs).toHaveLength(2);
+    expect(schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 7 * HOUR + 5 * MINUTE));
+    await schedule.stop();
   });
 });
 

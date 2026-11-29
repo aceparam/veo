@@ -1,5 +1,6 @@
 import type { RouteName } from '@app/contract';
 import { apiPaths } from '@app/contract';
+import { en } from '@app/i18n';
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -560,7 +561,10 @@ describe('the running service with the real email sender', () => {
         (await request(apiPaths.requestSignInCode, 'POST', signUpRequest(ASHA, invitation))).status,
       ).toBe(202);
       await expect.poll(() => stub.requests.length).toBe(3);
-      expect(stub.requests[2]?.json).toMatchObject({ from: TEST_FROM_ADDRESS, to: [ASHA] });
+      expect(stub.requests[2]?.json).toMatchObject({
+        from: `${en['product.name']} <${TEST_FROM_ADDRESS}>`,
+        to: [ASHA],
+      });
       expect(stub.requests[2]?.headers.authorization).toBe(`Bearer ${TEST_SENDING_CREDENTIAL}`);
       const code = codeHandedOver(stub, ASHA);
       secrets.add(code);
