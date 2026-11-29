@@ -1,6 +1,6 @@
 import { deleteAccountRequestSchema, routes } from '@app/contract';
 
-import { recordAccountEvent } from '../account-events/index.ts';
+import { deleteAccountEventsOf, recordAccountEvent } from '../account-events/index.ts';
 import { closeAccount } from '../accounts/index.ts';
 import type { BackgroundTasks } from '../background/index.ts';
 import type { Clock } from '../clock/index.ts';
@@ -90,9 +90,11 @@ export interface DeleteAccountOptions {
  * accepted only if it was issued to this member's address for deleting an
  * account. Then, in one transaction: the code is used up, the closed-account
  * record is written, the member is deleted and with it every session and
- * agreement, any other code waiting for the address is removed, and the
- * deletion is recorded. The invitation the member used stays used and is no
- * longer linked to anyone.
+ * agreement, any other code waiting for the address is removed, the events
+ * recorded for the account so far are deleted, and the deletion is recorded.
+ * That record is then the only event left for the account's identifier, and
+ * the closed-account record does not hold the identifier. The invitation
+ * the member used stays used and is no longer linked to anyone.
  *
  * With a code that is not accepted, nothing is deleted.
  */
@@ -127,6 +129,8 @@ export function createDeleteAccountHandler(options: DeleteAccountOptions): Signe
       if (!(await consumeCode(tx, matched))) return false;
       if (!(await closeAccount(tx, memberId, now))) return false;
       await discardCodesFor(tx, email);
+      // The account's history goes with it. Only the deletion stays on record.
+      await deleteAccountEventsOf(tx, memberId);
       await recordAccountEvent(tx, { memberId, kind: 'account_deleted', at: now });
       return true;
     });

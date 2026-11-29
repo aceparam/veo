@@ -140,7 +140,8 @@ export async function setMemberStatus(
 /**
  * Deletes a member, leaving the closed-account record: the address, the
  * dates of joining and deletion, and the agreements, to be deleted in its
- * turn 180 days later. Returns `false` when there is no such member.
+ * turn 180 days later. The record does not carry the member's identifier.
+ * Returns `false` when there is no such member.
  *
  * Deleting the member row takes with it, through the database's own rules,
  * the member's sessions and agreements, and unlinks the invitation the
@@ -152,7 +153,6 @@ export async function closeAccount(db: Executor, memberId: string, now: Date): P
 
   const { agreements } = stored;
   await db.insert(closedAccount).values({
-    formerMemberId: stored.member.id,
     email: stored.member.email,
     joinedAt: stored.member.createdAt,
     deletedAt: now,

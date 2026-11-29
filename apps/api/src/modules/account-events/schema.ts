@@ -17,7 +17,8 @@ export type AccountEventKind = (typeof accountEventKinds)[number];
  *
  * `member_id` is the account's identifier and deliberately not a foreign
  * key, so the record of a deletion outlives the member. Rows are deleted
- * after 90 days.
+ * after 90 days, or when the account is deleted: then only the record of
+ * the deletion itself stays, for its 90 days.
  */
 export const accountEvent = pgTable(
   'account_event',
@@ -29,6 +30,7 @@ export const accountEvent = pgTable(
   },
   (table) => [
     index('account_event_at').on(table.at),
+    index('account_event_member').on(table.memberId),
     check(
       'account_event_kind_known',
       sql`${table.kind} in ('account_created', 'signed_in', 'suspended', 'restored', 'sessions_ended', 'account_deleted')`,

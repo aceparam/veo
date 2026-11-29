@@ -54,8 +54,8 @@ export const agreement = pgTable(
 /**
  * What is kept after an account is deleted, for 180 days: the address, the
  * dates of joining and deletion, and the agreements. It is not linked to
- * anything: `former_member_id` is the identifier the deleted member had and
- * points at no row.
+ * anything and does not hold the identifier the deleted member had, so
+ * nothing ties it to another record but the address itself.
  *
  * No route reads this table, and no module but this one touches it.
  */
@@ -63,7 +63,6 @@ export const closedAccount = pgTable(
   'closed_account',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    formerMemberId: uuid('former_member_id').notNull(),
     email: text('email').notNull(),
     joinedAt: time('joined_at').notNull(),
     deletedAt: time('deleted_at').notNull(),

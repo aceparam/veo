@@ -1,4 +1,4 @@
-import { lte } from 'drizzle-orm';
+import { eq, lte } from 'drizzle-orm';
 
 import type { Executor } from '../database/index.ts';
 import type { AccountEventKind } from './schema.ts';
@@ -29,6 +29,21 @@ export async function recordAccountEvent(db: Executor, event: AccountEvent): Pro
   await db
     .insert(accountEvent)
     .values({ memberId: event.memberId, kind: event.kind, at: event.at });
+}
+
+/**
+ * Deletes every event recorded for an account. Returns how many.
+ *
+ * It is called when the account is deleted, inside that transaction and
+ * before the deletion itself is recorded: the times a person signed in go
+ * with their account, and the record of the deletion is the only one left.
+ */
+export async function deleteAccountEventsOf(db: Executor, memberId: string): Promise<number> {
+  const deleted = await db
+    .delete(accountEvent)
+    .where(eq(accountEvent.memberId, memberId))
+    .returning({ id: accountEvent.id });
+  return deleted.length;
 }
 
 /** Deletes events that happened 90 days ago or earlier. Returns how many. */
