@@ -12,8 +12,15 @@ from the archived OpenSpec change `establish-product-foundation`. On top of it,
 the change `add-invite-only-sign-in` adds invitations, sign-up and sign-in by
 a code sent by email, sessions, the account screen and account deletion. That
 change stays open until a person has checked it on real phones, which needs
-the product deployed. There are no other member features. Nothing is deployed
-except a non-indexable preview of the public site on GitHub Pages.
+the product deployed. A third change, `deploy-invite-only-pilot`, is being
+applied: everything that needs no account is built and tested with real
+containers, and the rest waits for the founder's accounts (its `tasks.md`
+marks those tasks "Founder"). A fourth, `add-terms-and-privacy-notice`, is
+planned and reviewed but not approved; do not build it until the user
+approves it. There are no other member features. Nothing is deployed except
+a non-indexable preview of the public site on GitHub Pages: no server, no
+database and no domain exist yet, and neither the deploy workflow nor the
+monitoring workflow has ever run.
 
 | Path | What it is |
 |---|---|
@@ -23,6 +30,7 @@ except a non-indexable preview of the public site on GitHub Pages.
 | `packages/contract` | zod schemas, error codes and the published OpenAPI baseline, shared by server and clients. |
 | `packages/api-client` | The typed API client both surfaces use. |
 | `packages/i18n` | Message catalogues, English first. All wording shown to people comes from here. |
+| `deploy` | The deployment: two container images (the API; Caddy with both static exports), the container arrangement, the scripts that live on the server, the monitoring checks, the founder's provisioning checklist (`PROVISIONING.md`) and the runbook (`RUNBOOK.md`). |
 
 Each of these has a README with its rules and layout; read it before changing
 that code. `openspec/specs/` holds the current behaviour, and the archived
@@ -38,9 +46,24 @@ decisions and, under `## Review`, what was left open.
   and the change's `design.md` before touching it: answers must not reveal
   whether an address is a member, secrets are stored only as hashes, and
   codes, session secrets and email addresses never reach a log line.
-- The API can only send email through a development sender that prints to
-  its own output and refuses to start on an address other machines can
-  reach. A real email service comes with the deployment change.
+- On a developer's machine the API sends email through a development
+  sender that prints to its own output and refuses to start on an address
+  other machines can reach. The container image can only use the real
+  sender (Resend), which refuses to start without a real signing key, the
+  trusted caller's-address header and full verification of the database's
+  certificate. No email has yet been sent through the real service.
+- Deployment rules, from `deploy/README.md` and the change's `design.md`:
+  the real domain, the server's address and the contact address are never
+  written in the repository, an issue, a pull request or a commit message;
+  no secret of the running service is in GitHub at all, and none is ever
+  pasted into a conversation (the founder types them on the server); a
+  deploy happens only when the founder approves it; and a change under
+  `.github/`, `deploy/server/`, `deploy/compose.yaml`, `deploy/*.Dockerfile`
+  or `deploy/Caddyfile` gets a `security-engineer` review before it is
+  deployed, because those files run with the deploy key or as root on the
+  server.
+- Agents cannot see the server. What is known about it comes from the
+  founder running `pilot-diagnose` there and pasting its output.
 - The founder works alone, with Claude, and has no registered company yet.
   The running-cost budget is about USD 50 a month. The first release is an
   invite-only pilot on the web for a handful of people the founder knows,
@@ -191,6 +214,10 @@ Run and check:
 | `pnpm --filter @app/api contract:check` | Fails on a breaking change to the API contract. CI adds `--baseline-ref origin/main`. |
 | `pnpm check:licences` | Fails on a dependency licence the policy in `scripts/licence-policy.mjs` does not allow. |
 | `pnpm check:secrets` | Scans the history and the current files for credentials. |
+| `pnpm check:migrations` | Fails when an existing migration file changed, or a new one removes or alters structure without being marked. CI compares with `main`. |
+| `pnpm test:images` | Tests the two container images. Needs a container daemon and the images built first, named by `API_IMAGE` and `WEB_IMAGE`; `deploy/README.md` gives the build commands. |
+| `pnpm test:arrangement` | Runs the production arrangement in containers and tests it: the server's scripts, deploying and going back, the monitoring checks. Needs root, a container daemon, the two images and `psql`; two tests are skipped where there is no system journal. |
+| `pnpm --filter @app/member test:one-origin` | The sign-up, sign-in and delete-account journey in a browser against the production arrangement, over HTTPS on one origin, at phone size. Same needs as `test:arrangement`. CI also runs it in WebKit at iPhone size. |
 | `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
 | `openspec validate --all --strict` | Validates the specs and changes. |
 | `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions` and `data:purge` are run the same way; `apps/api/README.md` describes each. |
@@ -199,8 +226,10 @@ To work on one workspace, filter: `pnpm --filter @app/api test`,
 `pnpm --filter @app/site dev`. After changing the contract, run
 `pnpm --filter @app/contract openapi:generate` and commit the result.
 `.github/workflows/ci.yml` runs all of the above except `dev` and
-`measure:web`, plus an Android debug build. Nothing is deployed except a
-preview of the public site: `.github/workflows/pages.yml` publishes it to
+`measure:web`, plus an Android debug build. `deploy.yml` (started by hand,
+on `main` only, approved by the founder) and `monitor.yml` (every 15
+minutes once switched on) exist and have never run. Nothing is deployed
+except a preview of the public site: `.github/workflows/pages.yml` publishes it to
 GitHub Pages when `main` changes (`pnpm --filter @app/site test:preview`
 builds and tests the same thing locally). It is a preview, kept out of search
 engines, and not production hosting.

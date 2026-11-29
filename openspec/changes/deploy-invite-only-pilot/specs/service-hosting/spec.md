@@ -274,6 +274,11 @@ reversible. A deploy SHALL NOT sign members out.
 - **WHEN** an automated agent's credential tries to approve a deploy, change the approval rule, or deploy from another branch
 - **THEN** it is refused
 
+#### Scenario: A deploy for an earlier commit
+
+- **WHEN** a deploy is started again, or approved, after the main branch has moved on from the commit it was started for
+- **THEN** it is refused before the server is contacted, and the founder starts a new one
+
 #### Scenario: Bad version
 
 - **WHEN** a deployed version does not report ready
