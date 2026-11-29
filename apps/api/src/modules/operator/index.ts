@@ -37,6 +37,8 @@ export const USAGE = [
   'Commands:',
   `  invite:create --count N [--label x]   Create N invitations (1 to ${INVITATIONS_PER_COMMAND}) and print their links and codes.`,
   '                                        A label is 1 to 24 lower-case letters, digits or hyphens.',
+  '                                        It is a note for you, such as "pilot-1": not a person\'s name.',
+  '                                        The codes are printed once. Do not keep the output.',
   '  invite:revoke <code>                  Revoke an invitation that has not been used.',
   '  account:suspend <email>               Suspend an account and end its sessions.',
   '  account:restore <email>               Lift the suspension of an account.',
@@ -102,7 +104,7 @@ async function createInvitationsCommand(
   }
   if (label !== undefined && !isInvitationLabel(label)) {
     throw new UsageError(
-      'A label must be 1 to 24 lower-case letters, digits or hyphens. It is a note for you, such as "pilot-1", and must not describe a person.',
+      'A label must be 1 to 24 lower-case letters, digits or hyphens. It is a note for you, such as "pilot-1": not a person\'s name, and nothing else that describes a person.',
     );
   }
 

@@ -82,7 +82,12 @@ const BEARER = /^Bearer ([A-Za-z0-9_-]+)$/;
  *   page calls when it is served from the same host as the API. Browsers
  *   leave `Origin` out of such a `GET`, and put it in every request that
  *   changes something. So the cookie is accepted here for `GET` and `HEAD`
- *   only; anything else without an `Origin` is refused.
+ *   only; anything else without an `Origin` is refused. Browsers also say
+ *   where a request started, in `Sec-Fetch-Site`, a header no page script
+ *   can set. When it is there it must say `same-origin`: a request another
+ *   site, a sibling subdomain or the address bar started (`cross-site`,
+ *   `same-site`, `none`) is refused. A request without the header is judged
+ *   by the method alone, since older browsers do not send it.
  *
  * Either way the session must have been issued for the channel it arrives
  * on: a secret from a cookie is refused as a bearer token and the reverse.
@@ -109,5 +114,7 @@ export async function authenticate(
 
   if (!cookie) return null;
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return null;
+  const startedFrom = c.req.header('Sec-Fetch-Site');
+  if (startedFrom !== undefined && startedFrom !== 'same-origin') return null;
   return findLiveSession(options.db, { secret: cookie, channel: 'cookie', now });
 }

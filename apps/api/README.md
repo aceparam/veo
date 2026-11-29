@@ -131,6 +131,19 @@ refuses to start with any of the three. That is decided from `HOST` alone;
 far, the service cannot yet run on an address other machines can reach: that
 needs the sender the deployment change adds.
 
+**Loopback behind a proxy or a tunnel is not local.** "Local" here means
+that nothing but this machine can reach the service. If a reverse proxy or a
+tunnel on the same machine passes requests from the internet to
+`127.0.0.1:3001`, `HOST` still says `127.0.0.1`, the service still believes
+it is alone, and all three conveniences stay switched on although the whole
+internet can reach it: every caller shares one limit count, so anyone can
+lock everyone out, the key is the public placeholder, and every code is
+printed instead of sent. Nothing in the service can notice this. **Do not
+put this service behind a reverse proxy or a tunnel on the same machine**,
+not even to show it to someone for an hour. That stays forbidden until the
+deployment change adds a real email sender and makes these guards depend on
+the sender instead of on `HOST`.
+
 Raising a minimum version or switching a flag is a change of environment and a
 restart; no app release is needed.
 
@@ -229,10 +242,23 @@ Every error is JSON in the standard shape, `{ code, message, requestId }`,
 with `fields` added for `invalid_request` and `retryAfterSeconds` (also sent
 as the `Retry-After` header) for `too_many_requests`. An unexpected failure is
 answered with 500 `internal_error` and nothing more; its cause is written to
-the log under the same request identifier. A request body larger than 16 KB is not read and is refused as
-`invalid_request`. For a failed database statement
+the log under the same request identifier. For a failed database statement
 the log gets the error code and where it happened, and not the statement or
 its values, which can hold an email address.
+
+**Request bodies.** A route that takes a body reads it only from a request
+that says `Content-Type: application/json`, in any capitals, with or without
+a parameter such as `charset=utf-8`. Anything else (`text/plain`, a form, no
+header at all) is refused as `invalid_request` before the body is read. A
+page on another site can make a browser send plain text or a form anywhere
+without asking; it cannot send JSON without the browser asking this service
+first. This is a second lock behind the identification headers of step 4. A
+body larger than 16 KB is not read either, and is refused the same way. A
+route that takes no body, such as signing out, needs no `Content-Type`.
+
+An email address is accepted only in the narrow form the contract defines:
+unaccented letters, digits and `. _ % + -` before the `@`, and a plain domain
+after it. See "What counts as an email address" in the contract's README.
 
 ## Sign-in
 
@@ -269,6 +295,19 @@ the invitation (a conditional update, so two people cannot share one),
 storing the three agreements and starting the session are one transaction.
 Whatever is wrong with a code, the answer is the one `code_not_accepted`.
 
+**One thing at a time for one member.** Signing in, `account:suspend`,
+`account:restore`, `account:end-sessions` and deleting the account each begin
+their transaction by locking the member's row (`select … for update`), and
+only then touch the member's codes and sessions. So for one member they run
+one after another. A sign-in that is under way when the operator suspends
+the account either finishes first, and its session is ended with the others,
+or waits, finds the account suspended and is refused: it can never leave a
+session behind that the command did not see. The member's row is always
+locked first, and that same order everywhere is what keeps two of them from
+waiting on each other for ever. `lockMemberByEmail` and `lockMemberById` in
+the `accounts` module take the lock; anything new that ends sessions or
+changes a member's status must start with one of them.
+
 A code works only for what it was sent for. The stored form covers the
 purpose and the address, and each route looks only at codes of its own
 purpose: a sign-in code does not delete an account, and a deletion code does
@@ -295,10 +334,17 @@ A request that carries the cookie is accepted only from `MEMBER_APP_ORIGIN`.
 From any other origin, the public site included, it is answered
 `sign_in_required`, on top of the browser being told nothing about
 credentials for that origin. A request with the cookie and no `Origin` header
-is accepted for `GET` only: that is how a page reads from an API served on
-its own host, where browsers leave `Origin` out of a `GET` and put it in
-every request that changes something. A request with an `Origin` header is
-never signed in by an `Authorization` header.
+is accepted for `GET` and `HEAD` only: that is how a page reads from an API
+served on its own host, where browsers leave `Origin` out of a `GET` and put
+it in every request that changes something. If such a request carries
+`Sec-Fetch-Site`, in which a browser says where the request started and
+which no page script can set, it must say `same-origin`; `same-site`,
+`cross-site` and `none` are answered `sign_in_required`. A request without
+that header is judged by its method alone, because older browsers do not
+send it. A request that has an `Origin` header is judged by the `Origin`,
+whatever `Sec-Fetch-Site` says, so the member web app may be served from a
+sibling host. A request with an `Origin` header is never signed in by an
+`Authorization` header.
 
 ### Limits
 
@@ -314,9 +360,14 @@ Counted in Postgres, per hour:
 Beyond a limit the answer is 429 `too_many_requests` with the seconds to wait,
 the same for every address. The network origin is the value of
 `TRUSTED_PROXY_HEADER`, the last entry if it holds a list; with no header
-configured, or none on a request, callers share one count. What is stored is
-a keyed hash of the address under a key that changes daily, never the email
-address or the network address.
+configured, or none on a request, callers share one count. An IPv4 address
+is counted as itself. An IPv6 address is counted by its network, the first
+64 bits (its /64), because one subscriber is normally given a whole such
+network and can use any address in it. An IPv4 address written as IPv6
+(`::ffff:203.0.113.7`) is counted as that IPv4 address. What is stored is a
+keyed hash of the address or network under a key that changes daily, never
+the email address or the network address. The table has an index on the
+start of each count's hour, which is what the purge deletes by.
 
 ### What is stored, and for how long
 
@@ -356,15 +407,15 @@ Run from the repository root, with the service's own configuration
 (`apps/api/.env`, or the environment). They are the only way to create or
 revoke an invitation and to suspend an account: no route does either.
 
-| Command                                                          | What it does                                                                                                          |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days.                     |
-| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; it must not describe a person. |
-| `pnpm --filter @app/api invite:revoke CODE`                      | Revokes an unused invitation, given its code or its whole link. It is refused from then on.                           |
-| `pnpm --filter @app/api account:suspend asha@example.com`        | Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.                |
-| `pnpm --filter @app/api account:restore asha@example.com`        | Lifts the suspension.                                                                                                 |
-| `pnpm --filter @app/api account:end-sessions asha@example.com`   | Signs the person out everywhere. They can sign in again.                                                              |
-| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much.                                                          |
+| Command                                                          | What it does                                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days.             |
+| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name. |
+| `pnpm --filter @app/api invite:revoke CODE`                      | Revokes an unused invitation, given its code or its whole link. It is refused from then on.                   |
+| `pnpm --filter @app/api account:suspend asha@example.com`        | Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.        |
+| `pnpm --filter @app/api account:restore asha@example.com`        | Lifts the suspension.                                                                                         |
+| `pnpm --filter @app/api account:end-sessions asha@example.com`   | Signs the person out everywhere. They can sign in again.                                                      |
+| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much.                                                  |
 
 A link is `MEMBER_APP_URL/invitation#CODE`. The code is in the fragment, which
 a browser does not send to a server or put in a referrer header. Codes are
@@ -372,6 +423,21 @@ shown once: only their hashes are stored. The three account commands record
 an account event, and none of them prints the address it was given. A command
 exits 0 when it did what was asked and 1 when it was asked wrongly or found
 nothing to act on, in which case nothing was changed.
+
+Three things to know before running them anywhere but on your own machine:
+
+- **The email address is a command-line argument.** The three account
+  commands take it after their name, so it is written to the shell's history
+  and can be read in the machine's process list while the command runs. Run
+  them where neither is kept or watched, and clear the history afterwards if
+  it is kept.
+- **`invite:create` prints invitation codes.** Whoever reads its output can
+  create an account. Copy each link to the person it is for and keep the
+  output nowhere: not in a file, a log, a chat or a terminal recording.
+- **A label must not be a person's name**, or anything else that describes
+  one, such as initials or a place of work. An invitation record is meant to
+  hold nothing about the invited person, and the command cannot tell a name
+  from a note: `asha-rao` passes its check. Use `pilot-1`, `batch-2`.
 
 ## Database migrations
 
@@ -538,7 +604,7 @@ another only through those exports, never through its tables.
 | `client-config`        | `GET /v1/config`.                                                                                                                  |
 | `clock`                | The time now, as something a test can replace.                                                                                     |
 | `secrets`              | Generating secrets and codes, their stored forms, the daily key for the limits, constant-time comparison. No database, no logging. |
-| `rate-limits`          | The `rate_limit` table: counting per address and per network origin, and how a request's network origin is found.                  |
+| `rate-limits`          | The `rate_limit` table: counting per address and per network origin (an IPv6 origin by its /64), and how the origin is found.      |
 | `accounts`             | The `member`, `agreement` and `closed_account` tables, and `GET /v1/account`.                                                      |
 | `invitations`          | The `invitation` table: creating, checking, claiming and revoking, and `POST /v1/invitations/check`.                               |
 | `sign-in`              | The `sign_in_code` table, the email sender and the two emails, and the routes that ask for a code and exchange one for a session.  |
@@ -557,6 +623,8 @@ handler in a module, add it to `openRoutes` or `memberRoutes` in `src/app.ts`
 and give it a fixture in `test/support/route-fixtures.ts`. TypeScript refuses to
 compile until every route in the contract has a handler and a fixture.
 Read the body with `readJsonBody` and validate it with `parseInput`, both from
-the `errors` module, and the route's strict request schema from the contract. Answer every success with a JSON
-body, `{}` when there is nothing to return, and the status the contract gives
-the route.
+the `errors` module, and the route's strict request schema from the contract.
+`readJsonBody` is also what refuses a body that is not sent as
+`application/json`, so never read a body any other way. Answer every success
+with a JSON body, `{}` when there is nothing to return, and the status the
+contract gives the route.

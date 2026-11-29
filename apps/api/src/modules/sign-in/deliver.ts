@@ -10,10 +10,12 @@ import type { EmailMessage, EmailSender } from './email.ts';
 export const EMAIL_SEND_TIMEOUT_MS = 20_000;
 
 /**
- * Refuses an address that holds a control character. The contract checks the
- * shape of an address; no real address has such a character, and the
- * database cannot store one of them at all. Refusing it here is a decision
- * about the request's shape alone, like the rest of the validation.
+ * Refuses an address that holds a control character. The contract's grammar
+ * for an address already leaves these out, with everything else that is not
+ * plain ASCII; this stays as a second check where the address is about to be
+ * stored and sent to, because the database cannot store one of them at all.
+ * Refusing it here is a decision about the request's shape alone, like the
+ * rest of the validation.
  */
 export function refuseUnstorableAddress(email: string): void {
   if (/\p{Cc}/u.test(email)) {

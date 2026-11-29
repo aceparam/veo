@@ -5,6 +5,7 @@ import type { LimitDecision, RateLimiter } from '../src/modules/rate-limits/inde
 import {
   createRateLimiter,
   defaultLimitSizes,
+  networkOriginSubject,
   trustedHeaderOrigin,
   unknownNetworkOrigin,
 } from '../src/modules/rate-limits/index.ts';
@@ -186,6 +187,148 @@ describe('requests from one network origin', () => {
     expect((await limiter.countRequest('verify_code', requestFrom('unknown'))).allowed).toBe(true);
     expect((await limiter.countRequest('verify_code', requestFrom(''))).allowed).toBe(true);
     expect((await limiter.countRequest('verify_code', requestFrom())).allowed).toBe(false);
+  });
+});
+
+describe('requests from IPv6 addresses', () => {
+  const one = { ...defaultLimitSizes, requestsPerNetworkOrigin: 1 };
+  const count = (limiter: RateLimiter, origin: string) =>
+    limiter.countRequest('verify_code', requestFrom(origin));
+
+  it('are counted by network, the first 64 bits: another address in the same /64 is the same caller', async () => {
+    const limiter = limiterAt(createTestClock(), {
+      ...defaultLimitSizes,
+      requestsPerNetworkOrigin: 3,
+    });
+    const sameNetwork = [
+      '2001:db8:aaaa:bbbb::1',
+      '2001:db8:aaaa:bbbb:1234:5678:9abc:def0',
+      '2001:db8:aaaa:bbbb:ffff:ffff:ffff:ffff',
+      '2001:db8:aaaa:bbbb::2',
+    ];
+    const decisions: LimitDecision[] = [];
+    for (const address of sameNetwork) decisions.push(await count(limiter, address));
+
+    expect(decisions.map((decision) => decision.allowed)).toEqual([true, true, true, false]);
+    expect(await storedRows()).toEqual([expect.objectContaining({ count: 4 })]);
+  });
+
+  it('are counted apart when the networks differ, even by one bit of the 64', async () => {
+    const limiter = limiterAt(createTestClock(), one);
+    expect((await count(limiter, '2001:db8:aaaa:bbbb::1')).allowed).toBe(true);
+    expect((await count(limiter, '2001:db8:aaaa:bbbb::1')).allowed).toBe(false);
+    expect((await count(limiter, '2001:db8:aaaa:bbba::1')).allowed).toBe(true);
+    expect((await count(limiter, '2001:db8:aaab:bbbb::1')).allowed).toBe(true);
+    expect((await count(limiter, '2001:db9:aaaa:bbbb::1')).allowed).toBe(true);
+    expect(await storedRows()).toHaveLength(4);
+  });
+
+  it('are the same network however the address is written', async () => {
+    const limiter = limiterAt(createTestClock(), one);
+    expect((await count(limiter, '2001:db8:0:1::7')).allowed).toBe(true);
+    for (const written of [
+      '2001:0DB8:0000:0001:0000:0000:0000:0007',
+      '2001:DB8:0:1:0:0:0:99',
+      '2001:db8:0:1::',
+      '[2001:db8:0:1::7]',
+      '[2001:db8:0:1::7]:44321',
+      '2001:db8:0:1::7%eth0',
+      '2001:db8:0:1::203.0.113.7',
+    ]) {
+      expect((await count(limiter, written)).allowed, written).toBe(false);
+    }
+    expect(await storedRows()).toHaveLength(1);
+  });
+
+  it('count an IPv4 address written as IPv6 as that IPv4 address', async () => {
+    const limiter = limiterAt(createTestClock(), {
+      ...defaultLimitSizes,
+      requestsPerNetworkOrigin: 2,
+    });
+    expect((await count(limiter, '203.0.113.7')).allowed).toBe(true);
+    expect((await count(limiter, '::ffff:203.0.113.7')).allowed).toBe(true);
+    for (const written of ['::FFFF:203.0.113.7', '::ffff:cb00:7107', '0:0:0:0:0:ffff:cb00:7107']) {
+      expect((await count(limiter, written)).allowed, written).toBe(false);
+    }
+    expect((await count(limiter, '203.0.113.7')).allowed).toBe(false);
+    expect(await storedRows()).toHaveLength(1);
+
+    // Another IPv4 address written that way is another caller, not "the same /64".
+    expect((await count(limiter, '::ffff:203.0.113.8')).allowed).toBe(true);
+    expect((await count(limiter, '203.0.113.8')).allowed).toBe(true);
+    expect((await count(limiter, '203.0.113.8')).allowed).toBe(false);
+  });
+
+  it('leave IPv4 addresses as they were: each address is its own caller', async () => {
+    const limiter = limiterAt(createTestClock(), one);
+    expect((await count(limiter, '203.0.113.7')).allowed).toBe(true);
+    expect((await count(limiter, '203.0.113.8')).allowed).toBe(true);
+    expect((await count(limiter, '203.0.114.7')).allowed).toBe(true);
+    expect((await count(limiter, '203.0.113.7')).allowed).toBe(false);
+  });
+
+  it.each([
+    ['203.0.113.7', '203.0.113.7'],
+    ['2001:db8::7', '2001:db8:0:0::/64'],
+    ['2001:DB8:AAAA:BBBB:CCCC:DDDD:EEEE:FFFF', '2001:db8:aaaa:bbbb::/64'],
+    ['::1', '0:0:0:0::/64'],
+    ['fe80::1%eth0', 'fe80:0:0:0::/64'],
+    ['[2001:db8::7]:443', '2001:db8:0:0::/64'],
+    ['::ffff:203.0.113.7', '203.0.113.7'],
+    ['::ffff:cb00:7107', '203.0.113.7'],
+    ['64:ff9b::203.0.113.7', '64:ff9b:0:0::/64'],
+    // Not addresses: counted as they are, as before.
+    ['test-caller', 'test-caller'],
+    ['unknown', 'unknown'],
+    ['', ''],
+    ['2001:db8::1::2', '2001:db8::1::2'],
+    ['12345::1', '12345::1'],
+    ['203.0.113.7:44321', '203.0.113.7:44321'],
+  ])('counts %j under %j', (address, subject) => {
+    expect(networkOriginSubject(address)).toBe(subject);
+  });
+
+  it('still store no address: the key of an IPv6 caller is a hash like any other', async () => {
+    const limiter = limiterAt(createTestClock());
+    await count(limiter, '2001:db8:aaaa:bbbb::1');
+    const rows = await storedRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(rows)).not.toMatch(/2001|db8|aaaa|bbbb|\/64/);
+  });
+});
+
+describe('the table of counts', () => {
+  it('has an index on the start of the hour, which the purge on every request for a code deletes by', async () => {
+    const indexes = await db.execute<{ indexname: string; indexdef: string }>(
+      sql`select indexname, indexdef from pg_indexes
+           where schemaname = current_schema() and tablename = 'rate_limit' order by indexname`,
+    );
+    expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      'rate_limit_pkey',
+      'rate_limit_window_start',
+    ]);
+    expect(indexes.rows[1]?.indexdef).toMatch(/USING btree \(window_start\)$/);
+  });
+
+  it('is purged through that index once it has grown, without reading every row', async () => {
+    // Many counts from the last hour and a few that are past their day.
+    await db.execute(
+      sql`insert into rate_limit (key, window_start, count)
+          select 'recent-' || n, now() - interval '10 minutes', 1 from generate_series(1, 20000) n`,
+    );
+    await db.execute(
+      sql`insert into rate_limit (key, window_start, count)
+          select 'old-' || n, now() - interval '2 days', 1 from generate_series(1, 20) n`,
+    );
+    await db.execute(sql`analyze rate_limit`);
+
+    const plan = await db.execute<{ 'QUERY PLAN': string }>(
+      sql`explain delete from rate_limit where window_start <= now() - interval '1 day'`,
+    );
+    const text = plan.rows.map((row) => row['QUERY PLAN']).join('\n');
+    expect(text).toContain('rate_limit_window_start');
+    expect(text).not.toMatch(/Seq Scan/);
   });
 });
 

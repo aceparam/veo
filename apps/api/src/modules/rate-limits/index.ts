@@ -1,3 +1,5 @@
+import { isIPv6 } from 'node:net';
+
 import { lte, sql } from 'drizzle-orm';
 
 import type { Clock } from '../clock/index.ts';
@@ -69,6 +71,64 @@ export function trustedHeaderOrigin(header: string): NetworkOriginResolver {
   };
 }
 
+/** The eight 16-bit groups of an IPv6 address, or `null` for anything else. */
+function ipv6Groups(address: string): number[] | null {
+  if (!isIPv6(address)) return null;
+  // The last 32 bits may be written as an IPv4 address: `::ffff:203.0.113.7`.
+  let text = address;
+  const lastColon = text.lastIndexOf(':');
+  const tail = text.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const bytes = tail.split('.').map(Number);
+    if (bytes.length !== 4 || bytes.some((byte) => !Number.isInteger(byte))) return null;
+    const [a = 0, b = 0, c = 0, d = 0] = bytes;
+    text = `${text.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head = '', rest] = text.split('::');
+  const groupsOf = (part: string) => (part === '' ? [] : part.split(':'));
+  const before = groupsOf(head);
+  const after = rest === undefined ? [] : groupsOf(rest);
+  const missing = 8 - before.length - after.length;
+  if (missing < 0 || (rest === undefined && missing !== 0)) return null;
+  const groups = [...before, ...Array.from({ length: missing }, () => '0'), ...after].map((group) =>
+    Number.parseInt(group, 16),
+  );
+  return groups.length === 8 && groups.every((group) => group >= 0 && group <= 0xffff)
+    ? groups
+    : null;
+}
+
+/**
+ * What a network address is counted under.
+ *
+ * - An IPv6 address is counted under its first 64 bits, its network. One
+ *   subscriber is normally given a whole such network and can use any of its
+ *   addresses, so counting each address on its own would count nothing.
+ *   However it is written (capitals, leading zeros, `::`, a zone, square
+ *   brackets), the same network gives the same text.
+ * - An IPv4 address written as IPv6 (`::ffff:203.0.113.7`) is counted as
+ *   that IPv4 address, so a caller is one caller whichever way the host
+ *   reports it.
+ * - Anything else, an IPv4 address included, is counted as it is.
+ */
+export function networkOriginSubject(origin: string): string {
+  let address = origin.trim().toLowerCase();
+  // `[2001:db8::7]` and `[2001:db8::7]:443`.
+  const bracketed = /^\[([^\]]*)\](?::\d+)?$/.exec(address);
+  if (bracketed?.[1] !== undefined) address = bracketed[1];
+  // A zone, as in `fe80::1%eth0`, names an interface and not a network.
+  const zone = address.indexOf('%');
+  if (zone !== -1) address = address.slice(0, zone);
+
+  const groups = ipv6Groups(address);
+  if (!groups) return origin;
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = groups;
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    return `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
+  }
+  return `${[g0, g1, g2, g3].map((group) => group.toString(16)).join(':')}::/64`;
+}
+
 /** The routes whose requests are counted per network origin, each on its own. */
 export type RequestLimit =
   'request_code' | 'verify_code' | 'check_invitation' | 'request_deletion_code';
@@ -110,7 +170,8 @@ export interface RateLimiterOptions {
  *
  * A count is one row. Its key is a keyed hash of the limit's name and of the
  * email address or network address it counts for, so neither address is ever
- * stored. The hash key changes every day (UTC), which also starts every
+ * stored. A network address is counted as `networkOriginSubject` gives it:
+ * an IPv6 address by its /64. The hash key changes every day (UTC), which also starts every
  * count again at midnight.
  */
 export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
@@ -151,7 +212,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
       // can collide with: all such requests share one count.
       return origin === null
         ? count(`origin-unknown:${limit}`, '', sizes.requestsPerNetworkOrigin)
-        : count(`origin:${limit}`, origin, sizes.requestsPerNetworkOrigin);
+        : count(`origin:${limit}`, networkOriginSubject(origin), sizes.requestsPerNetworkOrigin);
     },
     countCode(limit, email) {
       return count(`address:${limit}`, email, sizes.codesPerAddress);

@@ -125,24 +125,33 @@ describe(`the sign-in screen on ${testPlatform}`, () => {
   });
 
   describe('when what was typed is not an email address', () => {
-    it.each(['', 'asha', 'asha@', 'asha@example', 'asha example@example.com', '@example.com'])(
-      'says so beside the field and makes no request for a code: %p',
-      async (typed) => {
-        const api = signedOutApi();
-        await openSignIn(api);
+    it.each([
+      '',
+      'asha',
+      'asha@',
+      'asha@example',
+      'asha example@example.com',
+      '@example.com',
+      // Characters the service does not accept in an address.
+      'a<b>,c;d@x.test',
+      'victim@x.com,foo.bar',
+      'ashá@example.com',
+      'आशा@example.com',
+    ])('says so beside the field and makes no request for a code: %p', async (typed) => {
+      const api = signedOutApi();
+      await openSignIn(api);
 
-        if (typed !== '') await user().type(emailField(), typed);
-        await user().press(sendMeACode());
+      if (typed !== '') await user().type(emailField(), typed);
+      await user().press(sendMeACode());
 
-        expect(screen.getByTestId('email-field-error')).toHaveTextContent(
-          'Enter an email address, for example name@example.com.',
-        );
-        expect(api.requestsTo(CODES)).toHaveLength(0);
-        expect(screen.getByTestId('sign-in-screen')).toBeOnTheScreen();
-        // Nothing typed is lost.
-        expect(emailField()).toHaveDisplayValue(typed);
-      },
-    );
+      expect(screen.getByTestId('email-field-error')).toHaveTextContent(
+        'Enter an email address, for example name@example.com.',
+      );
+      expect(api.requestsTo(CODES)).toHaveLength(0);
+      expect(screen.getByTestId('sign-in-screen')).toBeOnTheScreen();
+      // Nothing typed is lost.
+      expect(emailField()).toHaveDisplayValue(typed);
+    });
 
     it('announces the message to the screen reader, and gives it to the field', async () => {
       await openSignIn(signedOutApi());

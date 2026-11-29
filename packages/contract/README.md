@@ -45,7 +45,7 @@ public site. It is consumed as source: there is no build step.
 | `configResponseSchema`, `minimumVersionsSchema`, `featureFlagsSchema`                                                                                  | `GET /v1/config`: `minimumVersions` for `android` and `ios`, `featureFlags` as named booleans, and optionally `documents`.                                                                                                                     |
 | `documentsSchema`, `documentSchema`, `Documents`, `DocumentReference`                                                                                  | `documents` in the configuration: `terms` and `privacyNotice`, each with `version` and `url`, and `ageDeclaration` with `version`. What a person is shown at sign-up.                                                                          |
 | `isUpdateRequired`, `isFeatureEnabled`                                                                                                                 | Whether an Android or iOS version is below its minimum (never true for web), and whether a flag is present and on.                                                                                                                             |
-| `emailAddressSchema`, `EMAIL_ADDRESS_MAX_LENGTH`                                                                                                       | An email address as typed. Checks the shape only; drops surrounding spaces and lowers capitals, so parsing gives the normalised address.                                                                                                       |
+| `emailAddressSchema`, `EMAIL_ADDRESS_MAX_LENGTH`                                                                                                       | An email address as typed. Checks the shape only, against a deliberately narrow grammar (below); drops surrounding spaces and lowers capitals, so parsing gives the normalised address.                                                        |
 | `signInCodeSchema`, `SIGN_IN_CODE_LENGTH`, `SIGN_IN_CODE_LIFETIME_MINUTES`                                                                             | A code sent by email: six digits, usable for 10 minutes. The app counts the 10 minutes itself.                                                                                                                                                 |
 | `invitationCodeSchema`                                                                                                                                 | An invitation code as issued. Opaque; only its length is bounded.                                                                                                                                                                              |
 | `checkInvitationRequestSchema`, `CheckInvitationRequest`                                                                                               | `POST /v1/invitations/check`: `{ invitationCode }`.                                                                                                                                                                                            |
@@ -104,6 +104,31 @@ What the sign-in routes are careful about:
 - The three agreements map to the documents in the configuration:
   `age18OrOver` is sent at `documents.ageDeclaration.version`, `emailUse` at
   `documents.privacyNotice.version`, and `terms` at `documents.terms.version`.
+
+### What counts as an email address
+
+`emailAddressSchema` accepts less than the standards for email do, on
+purpose. Once surrounding spaces are dropped, an address is:
+
+- before the `@`, one or more of: unaccented letters, digits and `.` `_` `%`
+  `+` `-`;
+- after it, labels of unaccented letters, digits and `-`, joined by dots, with
+  at least one dot and a last label of two or more letters;
+- at most 254 characters in all.
+
+So `asha.rao+pilot@example.co.in` is an address, and none of these is:
+`a<b>,c;d@x.test`, `victim@x.com,foo.bar`, an address with an accented letter
+or in another script, or anything holding a quotation mark, a bracket, a
+space or a control character. Those are the characters that mean something in
+the header of an email, or that let one mailbox be written in two ways. The
+app and the API use this one schema, so they agree; an address it refuses
+cannot be used with the service.
+
+A label after the `@` cannot be empty, so a domain never starts or ends with
+a dot or has two in a row. Nothing more is policed: not dots before the `@`,
+not hyphens at the ends of a label. The pattern is checked before capitals
+are lowered, because a few characters outside ASCII turn into ASCII letters
+when lowered.
 
 ## Examples
 

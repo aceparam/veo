@@ -10,23 +10,50 @@ export const SIGN_IN_CODE_LIFETIME_MINUTES = 10;
 export const EMAIL_ADDRESS_MAX_LENGTH = 254;
 
 /**
- * An email address as a person types it. Only its shape is checked: something
- * before an `@`, a domain with a dot after it, and no spaces. Whether it can
+ * What an email address must look like, once surrounding spaces are dropped:
+ *
+ * - before the `@`, one or more of: unaccented letters, digits and
+ *   `.` `_` `%` `+` `-`;
+ * - after it, labels of unaccented letters, digits and `-`, joined by dots,
+ *   with at least one dot, and a last label of two or more letters.
+ *
+ * This is deliberately narrower than what the standards allow. It leaves out
+ * everything that means something in the header of an email (`,` `;` `<` `>`
+ * `"` `(` `)` and spaces), every control character, and all text outside
+ * ASCII, lone surrogates included, so that one mailbox cannot be written two
+ * ways and nothing typed here can alter a message that is sent to it. An
+ * address this refuses cannot be used with the service.
+ *
+ * A label after the `@` is never empty, so a domain cannot begin or end with
+ * a dot or hold two in a row. Nothing more is checked: dots are not policed
+ * before the `@`, nor hyphens at the ends of a label. Whether an address can
  * receive mail is proved by the code sent to it.
  *
- * Surrounding spaces are dropped and capitals are lowered before the check,
- * so the same address typed differently is the same address. The parsed
- * value is that normalised form.
+ * Capitals are allowed here and lowered afterwards. The check comes before
+ * the lowering on purpose: a few characters outside ASCII become ASCII
+ * letters when lowered (the Kelvin sign becomes `k`), and would otherwise
+ * slip through.
+ */
+const EMAIL_ADDRESS_SHAPE = /^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/;
+
+/**
+ * An email address as a person types it. Only its shape is checked, against
+ * `EMAIL_ADDRESS_SHAPE` above: the app uses this same schema to answer beside
+ * the field, and the API checks again.
+ *
+ * Surrounding spaces are dropped and capitals are lowered, so the same
+ * address typed differently is the same address. The parsed value is that
+ * normalised form.
  */
 export const emailAddressSchema = z
   .string()
   .trim()
-  .toLowerCase()
   .max(EMAIL_ADDRESS_MAX_LENGTH)
-  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
+  .regex(EMAIL_ADDRESS_SHAPE)
+  .toLowerCase()
   .meta({
     description:
-      'An email address. Surrounding spaces and the difference between capital and small letters are ignored.',
+      'An email address: before the @, unaccented letters, digits and . _ % + -; after it, labels of unaccented letters, digits and -, joined by dots, the last of at least two letters. Surrounding spaces and the difference between capital and small letters are ignored.',
   });
 
 /**

@@ -123,12 +123,37 @@ async function readLimitedText(request: Request): Promise<string | undefined> {
 }
 
 /**
+ * Whether a request says its body is JSON: `Content-Type: application/json`,
+ * in any capitals, with or without parameters such as `charset=utf-8`. The
+ * media type must be exactly that one: `text/plain`, a form, `text/json` and
+ * `application/something+json` are not it, and neither is no header at all.
+ */
+function saysItsBodyIsJson(request: Request): boolean {
+  const mediaType = (request.headers.get('Content-Type') ?? '').split(';')[0] ?? '';
+  return mediaType.trim().toLowerCase() === 'application/json';
+}
+
+/**
  * The JSON body of a request, or `undefined` when there is none, it is not
  * JSON, or it is larger than `REQUEST_BODY_LIMIT_BYTES`. Give the result to
  * `parseInput`, which then refuses it as `invalid_request` like any other
  * input of the wrong shape.
+ *
+ * The request must say that its body is JSON. One that does not is refused
+ * as `invalid_request` here, before a byte of the body is read. A page on
+ * another site can make a browser send a form or plain text to any address
+ * without asking first; it cannot make it send `application/json` without
+ * the browser asking the API, which answers only the origins it was told
+ * about. So this is a second lock on the door the client identification
+ * headers already hold shut. Only a route that takes a body calls this, so a
+ * request without a body to a route without one is not affected.
  */
 export async function readJsonBody(c: AppContext): Promise<unknown> {
+  if (!saysItsBodyIsJson(c.req.raw)) {
+    throw new InvalidRequestError([
+      { field: '(request)', message: 'Send the body with Content-Type: application/json.' },
+    ]);
+  }
   try {
     const text = await readLimitedText(c.req.raw);
     return text === undefined ? undefined : (JSON.parse(text) as unknown);

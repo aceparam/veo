@@ -492,6 +492,119 @@ describe('a signed-in request from a browser', () => {
     expect((await account(testApp, member.client)).status).toBe(200);
   });
 
+  it('with no Origin header may read with HEAD as well as GET', async () => {
+    const testApp = createTestApp();
+    const member = await signUp(testApp);
+    const sameOrigin = withCookie(member, null);
+
+    const response = await testApp.app.request(routes.account.path, {
+      method: 'HEAD',
+      headers: sameOrigin,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('');
+    // Without the cookie the same request is not signed in.
+    const { Cookie: _cookie, ...signedOut } = sameOrigin;
+    expect(
+      (await testApp.app.request(routes.account.path, { method: 'HEAD', headers: signedOut }))
+        .status,
+    ).toBe(401);
+  });
+
+  describe('with no Origin header, when the browser says where the request started', () => {
+    const from = (member: Person, site: string) => ({
+      ...withCookie(member, null),
+      'Sec-Fetch-Site': site,
+    });
+
+    it('is accepted when it started on the page’s own origin', async () => {
+      const testApp = createTestApp();
+      const member = await signUp(testApp);
+      const response = await account(testApp, from(member, 'same-origin'));
+      expect(response.status).toBe(200);
+      expect(
+        (
+          await testApp.app.request(routes.account.path, {
+            method: 'HEAD',
+            headers: from(member, 'same-origin'),
+          })
+        ).status,
+      ).toBe(200);
+    });
+
+    it.each([
+      ['a sibling subdomain or another port of the same site', 'same-site'],
+      ['another site', 'cross-site'],
+      ['the address bar or a bookmark, not a page', 'none'],
+      ['a value no browser sends', 'same-origin, cross-site'],
+      ['an empty value', ''],
+      ['the right words in capitals', 'Same-Origin'],
+    ])('is refused as sign_in_required when it started from %s', async (_name, site) => {
+      const testApp = createTestApp();
+      const member = await signUp(testApp);
+
+      for (const method of ['GET', 'HEAD']) {
+        const response = await testApp.app.request(routes.account.path, {
+          method,
+          headers: from(member, site),
+        });
+        expect(response.status, method).toBe(401);
+        if (method === 'GET') {
+          const text = await response.clone().text();
+          expect(await refusal(response)).toEqual(SIGN_IN_REQUIRED);
+          expect(text).not.toContain(member.email);
+        }
+      }
+      // The session itself is untouched: the member web app still uses it.
+      expect((await account(testApp, member.client)).status).toBe(200);
+    });
+
+    it('still changes nothing, even when it says same-origin: a change needs an Origin', async () => {
+      const testApp = createTestApp();
+      const member = await signUp(testApp);
+      const client = from(member, 'same-origin');
+      const code = await deletionCode(testApp, member);
+
+      expect((await call(testApp, 'requestAccountDeletionCode', { client })).status).toBe(401);
+      expect((await call(testApp, 'deleteAccount', { client, body: { code } })).status).toBe(401);
+      expect((await call(testApp, 'signOut', { client })).status).toBe(401);
+      expect((await account(testApp, member.client)).status).toBe(200);
+    });
+  });
+
+  it('is judged by its Origin when it has one, whatever Sec-Fetch-Site says: the member web app may be on a sibling host', async () => {
+    const testApp = createTestApp();
+    const member = await signUp(testApp);
+
+    for (const site of ['same-site', 'same-origin', 'cross-site']) {
+      // From the member web app: accepted. That is what a browser sends when
+      // the app and the API are two subdomains, or two ports in development.
+      expect(
+        (await account(testApp, { ...member.client, 'Sec-Fetch-Site': site })).status,
+        site,
+      ).toBe(200);
+      // From anywhere else: refused, as before.
+      expect(
+        (
+          await account(testApp, {
+            ...withCookie(member, SITE_ORIGIN),
+            'Sec-Fetch-Site': site,
+          })
+        ).status,
+        site,
+      ).toBe(401);
+    }
+  });
+
+  it('does not ask an app for Sec-Fetch-Site: a bearer token is accepted with or without it', async () => {
+    const testApp = createTestApp();
+    const viaToken = await signUp(testApp, { client: androidApp });
+    expect((await account(testApp, viaToken.client)).status).toBe(200);
+    expect(
+      (await account(testApp, { ...viaToken.client, 'Sec-Fetch-Site': 'cross-site' })).status,
+    ).toBe(200);
+  });
+
   it('cannot use a bearer token: a page is given its session as a cookie and no other way', async () => {
     const testApp = createTestApp();
     const viaToken = await signUp(testApp, { client: androidApp });

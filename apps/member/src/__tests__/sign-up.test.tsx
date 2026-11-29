@@ -216,6 +216,22 @@ describe(`the sign-up screen on ${testPlatform}`, () => {
     for (const key of boxes) expect(box(key)).toBeChecked();
   });
 
+  it.each(['a<b>,c;d@x.test', 'victim@x.com,foo.bar', 'ashá@example.com'])(
+    'refuses an address with characters the service does not accept, beside the field: %p',
+    async (typed) => {
+      const api = signedOutApi();
+      await openSignUp(api);
+      await user().type(emailField(), typed);
+      await tickAllBoxes();
+
+      await user().press(sendMeACode());
+
+      expect(screen.getByTestId('email-field-error')).toHaveTextContent(t('member.email.invalid'));
+      expect(api.requestsTo(CODES)).toHaveLength(0);
+      expect(emailField()).toHaveDisplayValue(typed);
+    },
+  );
+
   it('sends the address, the invitation and the versions that were shown, then asks for the code', async () => {
     const api = signedOutApi();
     await openSignUp(api);

@@ -327,6 +327,11 @@ describe('the operator command line', () => {
     for (const command of operatorCommands) expect(USAGE).toContain(command);
   });
 
+  it('says, where it explains invite:create, that a label is not a person’s name and that the output is not to be kept', () => {
+    expect(USAGE).toContain("not a person's name");
+    expect(USAGE).toContain('Do not keep the output.');
+  });
+
   it.each([[[]], [['account:delete', 'asha@example.com']], [['invite:list']], [['--help']]])(
     'explains itself and exits 1 for %j, without repeating what was typed',
     async (args) => {

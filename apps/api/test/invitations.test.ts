@@ -154,6 +154,7 @@ describe('invite:create', () => {
     expect(result.exitCode).toBe(1);
     expect(result.printed).toEqual([]);
     expect(result.complaints.join(' ')).toContain('1 to 24 lower-case letters, digits or hyphens');
+    expect(result.complaints.join(' ')).toContain("not a person's name");
     expect(await storedInvitations()).toEqual([]);
   });
 

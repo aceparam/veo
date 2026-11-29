@@ -41,12 +41,27 @@ describe('an email address', () => {
     expect(emailAddressSchema.parse('asha.rao@example.com')).toBe('asha.rao@example.com');
   });
 
-  it.each(['asha@example.com', 'a.b+tag@mail.example.com', 'x@example.org'])(
-    'accepts %s',
-    (email) => {
-      expect(emailAddressSchema.safeParse(email).success).toBe(true);
-    },
-  );
+  it.each([
+    'asha@example.com',
+    'a.b+tag@mail.example.com',
+    'x@example.org',
+    'asha.rao+pilot@example.co.in',
+    'first.middle.last@example.com',
+    'asha_rao-99%work@sub-domain.example.museum',
+    '1234567890@example.com',
+    'a@b.co',
+    'asha@xn--80ak6aa92e.com',
+    'asha@123.example.com',
+    `${'a'.repeat(242)}@example.com`,
+  ])('accepts %s', (email) => {
+    expect(emailAddressSchema.safeParse(email).success).toBe(true);
+  });
+
+  it('gives back an address made of unaccented small letters, digits and . _ % + - @ only', () => {
+    const parsed = emailAddressSchema.parse(' Asha.Rao+Pilot_1%x-y@Mail.Example.CO.IN\n');
+    expect(parsed).toBe('asha.rao+pilot_1%x-y@mail.example.co.in');
+    expect(parsed).toMatch(/^[a-z0-9._%+-]+@[a-z0-9.-]+$/);
+  });
 
   it.each([
     '',
@@ -58,11 +73,79 @@ describe('an email address', () => {
     'asha@exa mple.com',
     'asha@@example.com',
     `${'a'.repeat(250)}@example.com`,
+    `${'a'.repeat(243)}@example.com`,
     42,
     null,
     undefined,
   ])('refuses %j, which is not shaped like an address', (email) => {
     expect(emailAddressSchema.safeParse(email).success).toBe(false);
+  });
+
+  // Each of these could change who an email is sent to, or what else its
+  // header says, if it were ever written into one.
+  it.each([
+    'a<b>,c;d@x.test',
+    'victim@x.com,foo.bar',
+    'victim@x.com;other@x.com',
+    'asha@example.com,ravi@example.com',
+    '"asha rao"@example.com',
+    'asha<ravi@example.com>',
+    'Asha Rao <asha@example.com>',
+    'asha(comment)@example.com',
+    'asha@example.com(comment)',
+    'asha@[203.0.113.7]',
+    'asha@example.com\r\nBcc: ravi@example.com',
+    'asha\u0000@example.com',
+    'asha\t@example.com',
+    'asha@exam\u007fple.com',
+    "asha'or'1@example.com",
+    'asha!rao@example.com',
+    'asha#rao@example.com',
+    'asha&rao@example.com',
+    'asha/rao@example.com',
+    'asha=rao@example.com',
+    'asha:rao@example.com',
+    'asha\\rao@example.com',
+    'asha@exam_ple.com',
+    'asha@example.com.',
+    'asha@.example.com',
+    'asha@example..com',
+    'asha@example.c',
+    'asha@example.c0m',
+    'asha@example.123',
+  ])('refuses %j, which holds a character it does not accept or is not a domain', (email) => {
+    expect(emailAddressSchema.safeParse(email).success).toBe(false);
+  });
+
+  it.each([
+    ['an accented letter before the @', 'ashá@example.com'],
+    ['an accented letter after the @', 'asha@exämple.com'],
+    ['an address in another script', 'आशा@उदाहरण.भारत'],
+    ['another script before the @', 'आशा@example.com'],
+    ['a full-width letter', 'ａsha@example.com'],
+    ['a full-width @', 'asha＠example.com'],
+    ['an emoji', 'asha😀@example.com'],
+    ['a lone surrogate', 'asha\ud800@example.com'],
+    ['a lone surrogate on its own', '\udc00@x.test'],
+    ['a no-break space inside', 'asha\u00a0rao@example.com'],
+    ['a zero-width space', 'asha\u200b@example.com'],
+    ['a letter that only becomes ASCII when lowered: the Kelvin sign', 'as\u212aa@example.com'],
+    ['the Kelvin sign after the @', 'asha@example.\u212aom'],
+    ['a capital dotted I, which lowers to two characters', 'ash\u0130@example.com'],
+    ['a long s', 'a\u017fha@example.com'],
+  ])('refuses %s', (_name, email) => {
+    expect(emailAddressSchema.safeParse(email).success).toBe(false);
+  });
+
+  it('is checked the same way wherever a route takes an address', () => {
+    for (const email of ['a<b>,c;d@x.test', 'victim@x.com,foo.bar', 'ashá@example.com']) {
+      expect(signInCodeRequestSchema.safeParse({ email }).success).toBe(false);
+      expect(signInCodeRequestSchema.safeParse({ email, signUp }).success).toBe(false);
+      expect(verifySignInCodeRequestSchema.safeParse({ email, code: '123456' }).success).toBe(
+        false,
+      );
+    }
+    expect(signInCodeRequestSchema.safeParse({ email: 'Asha+1@Example.com' }).success).toBe(true);
   });
 });
 

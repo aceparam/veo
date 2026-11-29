@@ -1152,8 +1152,8 @@
           "email": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
-            "description": "An email address. Surrounding spaces and the difference between capital and small letters are ignored."
+            "pattern": "^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$",
+            "description": "An email address: before the @, unaccented letters, digits and . _ % + -; after it, labels of unaccented letters, digits and -, joined by dots, the last of at least two letters. Surrounding spaces and the difference between capital and small letters are ignored."
           },
           "signUp": {
             "description": "Present when the person is creating an account: their invitation and what they agreed to.",
@@ -1213,8 +1213,8 @@
           "email": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
-            "description": "An email address. Surrounding spaces and the difference between capital and small letters are ignored."
+            "pattern": "^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$",
+            "description": "An email address: before the @, unaccented letters, digits and . _ % + -; after it, labels of unaccented letters, digits and -, joined by dots, the last of at least two letters. Surrounding spaces and the difference between capital and small letters are ignored."
           },
           "code": {
             "type": "string",
