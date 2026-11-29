@@ -842,6 +842,39 @@ and both packages private before the approval.
 | privacy-specialist | `psql`, now on the server, would keep a history file if run by hand; the web server's file matcher has one more logger that could name a path. | Next round: both switched off. |
 | privacy-specialist | The root-only deploy log keeps the database's own message when a migration fails, with no period. | Recorded in the table below; it is not printed by `pilot-diagnose`. |
 
+Raised by the developer who wrote the runbook (task 6.4), from writing each
+procedure against the scripts and running those that need no real server:
+
+- **The request identifier is shown on no screen.** The API returns it in a
+  header and in the error's body, and the member app keeps it without
+  showing it. So the `service-hosting` scenario "gives the request
+  identifier shown with the error" cannot happen as built; the runbook
+  finds a request by its time. **For the founder**, below.
+- **No command exists for five things a procedure needs**, and the runbook
+  says so in each place instead of improvising: a copy of one person's
+  data; signing everybody out at once, or listing the accounts; revoking an
+  invitation without its code; sending all members a message; redirecting
+  old invitation links after a change of domain (decision 11 mentions it,
+  nothing is built). For a handful of invited people each has a manual
+  path. A command for a copy of one person's data is owed before the
+  service opens beyond the pilot.
+- **Stopping the service had no command**, so the runbook had the founder
+  type a container's name that nobody has confirmed. Decision: a
+  `pilot-stop` command, in the round that follows.
+- **The database's authority certificate takes effect at once**, unlike the
+  two secret files, because the driver reads it for every new connection.
+  Replacing it with another cluster's cuts the running service off. The
+  restore drill is written around this.
+- **A feature flag cannot be set on the deployed service**, since it is not
+  in the server's list of the API's settings. No flag exists yet. Recorded.
+- **Re-applying deletions after a restore needs the deleted address kept
+  somewhere outside the database for at least 8 days**: the runbook's
+  request list. How much longer it may be kept is for the lawyer.
+- **Which channel an invitation link is sent by** was decided nowhere. The
+  runbook says: to the one person alone, in a private channel already used
+  with them, the same kind every time.
+- **A checklist step read a root-only file without `sudo`.** Corrected.
+
 ### Where data lives (task 6.5, for the privacy notice change)
 
 Drawn up by the privacy-specialist persona on 2026-11-29, brought up to
@@ -911,6 +944,14 @@ Unresolved, visible until settled:
   - *The pilot's name as a build setting*, so that the public repository
     never holds it beside the codename. About half a day's work here; until
     it is decided the name would go into the one catalogue entry.
+- **For the founder: the request identifier.** The spec has a member
+  quote "the request identifier shown with the error", and no screen shows
+  one. Either the error screens show a short reference (a change to the
+  member app's wording and screens, on web and mobile, about half a day),
+  or the scenario is reworded to finding a request by its time, which is
+  what the runbook does. Recommended for a pilot of people the founder
+  knows: reword now, and show a reference before opening further. Until
+  the founder answers, the spec stays as written and is not met.
 - **Recorded, from the same reviews.** The legal persona called a 15-minute
   uptime check on GitHub's runners a grey area under GitHub's terms; it
   checks only this repository's own deployment, and it goes to the lawyer's
