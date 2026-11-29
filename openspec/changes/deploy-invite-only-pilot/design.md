@@ -813,8 +813,34 @@ jobs, one test each. "Must be run as root" ran a script from the runner's
 checkout as a user who cannot enter that directory; the test now copies the
 scripts to where they live on the server. The framing test compared frame
 addresses in a way WebKit reports differently; it now looks inside the
-frame in every engine. Whether both jobs pass on the runner is recorded
-here once a run on the fixes has finished; task 4.3 stays open until then.
+frame in every engine. In run 38, on the fixes, both jobs passed: the
+arrangement tests and the Chromium journey in one, and the journey in WebKit
+at iPhone size in the other, with nothing differing between the engines,
+which closes task 4.3. The step's exit was read, not its count of skipped
+tests; the next round makes the job fail if the runner skips one.
+
+The security-engineer persona read the fixes a second time on 2026-11-29,
+again without running anything. Its verdict: every earlier finding is
+closed as written; nothing in the code blocks a first deploy with only the
+founder's account; all new findings are low. It judged `psql` with a
+root-only password file as good for the password as the one-off container
+it had suggested, and better in practice, since it runs before any image
+is on the server. Three checklist steps are conditions of the first deploy:
+the three refusals (G.11), the reset of the administrator's password (F.8),
+and both packages private before the approval.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| security-engineer | On the host's "Advanced" database edition a new user may create databases, and the helper would then refuse and stop the sitting. | One line in the checklist: choose the standard edition. Next round. |
+| security-engineer | CI proves the two rights are enough for a plain user, not that the host's administrator, who is not a superuser, may give them. | CI's administrator becomes a plain owner of the database, as on the host, if that is cheap; otherwise recorded. What the host really allows is seen at step F. |
+| security-engineer | The check of the stored database address runs only at a deploy, so operator commands are not covered, and three hand-edits pass it. Decision 6 claimed more. | Next round: the check moves to where the operator wrapper also calls it, and requires exactly one line. Decision 6's wording follows. |
+| security-engineer | `admin` can pass the scripts' test-only settings through sudo; the comments say it cannot. | Next round: sudo refuses settings from `admin`. |
+| security-engineer | The helper's decoding acts on a backslash already in a hand-edited address; `set-secret` keeps query parameters, through which the driver lets a pasted string change who signs in. No exploit found for either. | Next round: refuse a backslash; `set-secret` stores the address and the protection ending only. |
+| security-engineer | The checklist enters the deploy key before it checks that the agent's credential is refused. | Next round: the two attempts that need no waiting deployment come first. |
+| security-engineer | "In memory and not on the disk" overclaims, since memory can reach the swap file; the start-up assertions could be stricter. | Next round: wording, and the stricter assertions. |
+| security-engineer | Because the API's settings are now an allowed list on the server, a new setting needs `pilot-update-files` before its deploy, which installs root-run files with less gating than a deploy. | Accepted; in the runbook, with the rule never to remove a name while the previous version still uses it. |
+| privacy-specialist | `psql`, now on the server, would keep a history file if run by hand; the web server's file matcher has one more logger that could name a path. | Next round: both switched off. |
+| privacy-specialist | The root-only deploy log keeps the database's own message when a migration fails, with no period. | Recorded in the table below; it is not printed by `pilot-diagnose`. |
 
 ### Where data lives (task 6.5, for the privacy notice change)
 
