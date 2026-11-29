@@ -1,0 +1,187 @@
+# The containers the server runs (design decisions 2, 7 and 8). This file
+# alone is what production uses:
+#
+#   web        Caddy with the member app and the public site. The only
+#              container that publishes a port: 80 and 443.
+#   api        The API. It publishes nothing: only `web` reaches it, by its
+#              name on the containers' private network.
+#   operator   An operator command, the database migrations, and reading the
+#   migrate    API's settings out of the web image: each run once and
+#   settings   removed. Never started by `up`: the scripts in deploy/server
+#              run them with `docker compose run --rm`.
+#
+# Nobody types `docker compose` on the server. deploy/server/deploy.sh brings
+# a version up, deploy/server/operator runs a command, and both set what this
+# file needs:
+#
+#   API_DIGEST, WEB_DIGEST   the two images of one version, by digest. An
+#                            image is never named by a tag here, so what runs
+#                            is exactly what was built and checked.
+#   PILOT_ETC                where the secrets are: /etc/pilot
+#   PILOT_STATE              where the scripts keep their own notes: /var/lib/pilot
+#
+# WHERE THE API'S SETTINGS COME FROM. Three files, and nothing is written in
+# this one:
+#
+#   ${PILOT_STATE}/api-settings.env   everything that is not a secret. The web
+#                                     image is built with it inside
+#                                     (deploy/web.Dockerfile), from the same
+#                                     settings as the member app, and the
+#                                     deploy script copies it out of the web
+#                                     image it is about to start. So the API
+#                                     and the member app cannot disagree.
+#   ${PILOT_ETC}/database.env         DATABASE_URL. Root only.
+#   ${PILOT_ETC}/api.env              SIGN_IN_CODE_KEY and RESEND_API_KEY. Root only.
+#
+# The two secret files are written by deploy/server/set-secret and by nothing
+# else. A secret is never in this file, in an image or on a command line. The
+# one-off containers are given the database address and not the other two
+# secrets, which no command reads.
+#
+# compose.ci.yaml is laid over this file for the checks on every change and
+# for a run on a developer's machine: it adds a database and a stand-in for
+# the email service. compose.no-journal.yaml is laid over both on a machine
+# that has no system journal.
+name: pilot
+
+# What every container here is denied: writing to its own files, every
+# special permission, and gaining any by running a program.
+x-confined: &confined
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+# The database's certificate authority, which DATABASE_URL names in
+# `sslrootcert`, so that the connection is to the real database and nothing
+# pretending to be it (design decision 1). Not a secret. If the file is
+# missing the container does not start, where Docker would otherwise make an
+# empty directory of that name.
+x-database-authority: &database-authority
+  type: bind
+  source: ${PILOT_ETC:-/etc/pilot}/database-ca.crt
+  target: /etc/pilot/database-ca.crt
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  web:
+    image: ghcr.io/aceparam/pilot-web@${WEB_DIGEST:?The digest of the web image is not set. Use deploy/server/deploy.sh.}
+    restart: unless-stopped
+    <<: *confined
+    # IPv4 and TCP only: the domain has no IPv6 record, and HTTP/3, which
+    # would need UDP, is off (design decision 3).
+    ports:
+      - 0.0.0.0:80:80/tcp
+      - 0.0.0.0:443:443/tcp
+    # Certificates and their keys. The volume outlives the container, so a
+    # deploy does not ask for new certificates.
+    volumes:
+      - caddy-data:/data
+    # Caddy writes down only its start, its stop and what it does about
+    # certificates: never a request (see the comment in deploy/Caddyfile).
+    logging:
+      driver: journald
+      options:
+        tag: ${COMPOSE_PROJECT_NAME}-web
+
+  api:
+    image: ghcr.io/aceparam/pilot-api@${API_DIGEST:?The digest of the API image is not set. Use deploy/server/deploy.sh.}
+    restart: unless-stopped
+    <<: *confined
+    # No `ports`: the API must not answer on any port of the server. A test
+    # (scripts/compose.test.mjs) fails if one is added.
+    env_file:
+      - ${PILOT_STATE:-/var/lib/pilot}/api-settings.env
+      - ${PILOT_ETC:-/etc/pilot}/database.env
+      - ${PILOT_ETC:-/etc/pilot}/api.env
+    volumes:
+      - *database-authority
+    # Thirty seconds to stop, which is longer than the twenty an email may
+    # take, so an email that is being sent when a deploy begins is still
+    # handed over (design decision 7).
+    stop_grace_period: 30s
+    # What a deploy waits for: the API answers that it can reach its
+    # database. While the container is starting it is asked every two
+    # seconds, afterwards every thirty.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - --input-type=module
+        - --eval
+        - "const answer = await fetch('http://127.0.0.1:3001/v1/health/ready'); process.exit(answer.ok ? 0 : 1);"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    # The API's lines hold no email address, network address, code or secret.
+    # They go to the system journal, which keeps them for 30 days whatever
+    # happens to the container; with Docker's own log files they would be
+    # deleted at every deploy (design decision 8). Find them with
+    # `journalctl -t pilot-api`.
+    logging:
+      driver: journald
+      options:
+        tag: ${COMPOSE_PROJECT_NAME}-api
+
+  # An operator command (deploy/server/operator). The address or invitation
+  # code it acts on arrives on standard input. With logging off, nothing the
+  # command prints, an invitation link included, is stored anywhere: it goes
+  # to the operator's terminal and nowhere else.
+  operator:
+    image: ghcr.io/aceparam/pilot-api@${API_DIGEST:?The digest of the API image is not set. Use deploy/server/deploy.sh.}
+    profiles:
+      - one-off
+    restart: 'no'
+    <<: *confined
+    entrypoint:
+      - node
+      - src/operator.ts
+    env_file:
+      - ${PILOT_STATE:-/var/lib/pilot}/api-settings.env
+      - ${PILOT_ETC:-/etc/pilot}/database.env
+    volumes:
+      - *database-authority
+    logging:
+      driver: none
+
+  # The database migrations, run by a deploy before the new version starts.
+  # Given the database address and nothing else.
+  migrate:
+    image: ghcr.io/aceparam/pilot-api@${API_DIGEST:?The digest of the API image is not set. Use deploy/server/deploy.sh.}
+    profiles:
+      - one-off
+    restart: 'no'
+    <<: *confined
+    entrypoint:
+      - node
+      - src/migrate.ts
+    env_file:
+      - ${PILOT_ETC:-/etc/pilot}/database.env
+    volumes:
+      - *database-authority
+    logging:
+      driver: none
+
+  # Prints the API's settings out of the web image, for the deploy script to
+  # put where the API's container is given them. It has no network and
+  # nothing it prints is stored by Docker.
+  settings:
+    image: ghcr.io/aceparam/pilot-web@${WEB_DIGEST:?The digest of the web image is not set. Use deploy/server/deploy.sh.}
+    profiles:
+      - one-off
+    restart: 'no'
+    <<: *confined
+    network_mode: none
+    entrypoint:
+      - cat
+      - /etc/deployment/api-settings.env
+    logging:
+      driver: none
+
+volumes:
+  caddy-data:

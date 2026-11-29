@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Collects what somebody helping with a fault needs to see, and nothing that
+# must stay on the server (design decision 8).
+#
+#   sudo pilot-diagnose
+#
+# Copy everything it prints into the conversation with whoever is helping.
+#
+# WHAT IT PRINTS: the versions of the system and of Docker, which version of
+# the service is deployed, the state of the containers, whether the API says
+# it is ready and when it last purged, memory and disk, three counts from the
+# API's log of the last day, and the last lines of the API's and the web
+# server's logs.
+#
+# WHAT IT NEVER PRINTS: a setting or a secret. It does not print the
+# environment of a container, the files in /etc/pilot, or anything Docker
+# knows about how a container was started. The API's log lines hold no email
+# address, network address, code or secret by design. As a second guard,
+# everything printed passes through a filter that blanks out the secrets, the
+# database's host and password, the domain and the contact address, should
+# one of them ever turn up in a line.
+#
+# Never paste the files in /etc/pilot anywhere, and never hand anybody a key.
+# This output is what to share instead.
+set -euo pipefail
+
+# shellcheck source=deploy/server/lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+
+require_root
+
+# --- The filter -------------------------------------------------------------
+HIDDEN=()
+
+# The value of NAME in a file of NAME=value or NAME='value' lines.
+value_of() {
+  local file="$1" name="$2" line value=''
+  [[ -r "$file" ]] || return 0
+  while IFS= read -r line; do
+    if [[ "$line" == "$name="* ]]; then
+      value="${line#*=}"
+      value="${value#\'}"
+      value="${value%\'}"
+    fi
+  done < "$file"
+  printf '%s' "$value"
+}
+
+hide() {
+  # Something too short to be told from ordinary text is left alone.
+  if [[ "${#1}" -ge 6 ]]; then HIDDEN+=("$1"); fi
+}
+
+collect_what_to_hide() {
+  local url rest credentials origin
+  hide "$(value_of "$SECRETS_FILE" SIGN_IN_CODE_KEY)"
+  hide "$(value_of "$SECRETS_FILE" RESEND_API_KEY)"
+  url="$(value_of "$DATABASE_FILE" DATABASE_URL)"
+  hide "$url"
+  # postgres://user:password@host:port/database?...
+  rest="${url#*://}"
+  if [[ "$rest" == *@* ]]; then
+    credentials="${rest%%@*}"
+    rest="${rest#*@}"
+    if [[ "$credentials" == *:* ]]; then hide "${credentials#*:}"; fi
+    rest="${rest%%/*}"
+    hide "${rest%%:*}"
+  fi
+  hide "$(value_of "$SETTINGS_FILE" CONTACT_EMAIL)"
+  origin="$(value_of "$SETTINGS_FILE" MEMBER_APP_ORIGIN)"
+  origin="${origin#https://app.}"
+  hide "$origin"
+}
+
+blank_out() {
+  local line secret
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    for secret in "${HIDDEN[@]:+${HIDDEN[@]}}"; do
+      line="${line//"$secret"/[hidden]}"
+    done
+    printf '%s\n' "$line"
+  done
+}
+
+# --- What is collected -------------------------------------------------------
+heading() {
+  printf '\n== %s ==\n' "$1"
+}
+
+# Whether the API's container writes to the system journal.
+api_container=''
+uses_journal() {
+  [[ -n "$api_container" ]] || return 1
+  [[ "$(docker inspect --format '{{.HostConfig.LogConfig.Type}}' "$api_container" 2> /dev/null)" == journald ]]
+}
+
+# The log of one of the two long-running containers: from the journal, which
+# also holds what earlier containers wrote, or else from the container itself.
+log_of() {
+  local service="$1" since="$2"
+  if uses_journal; then
+    journalctl --identifier "$COMPOSE_PROJECT_NAME-$service" --since "$since" --output cat --no-pager 2> /dev/null || true
+  else
+    compose logs --no-log-prefix --since 24h "$service" 2> /dev/null || true
+  fi
+}
+
+report() {
+  echo "Collected $(date --utc +%Y-%m-%dT%H:%M:%SZ). Nothing below is a setting or a secret."
+
+  heading 'System'
+  if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    (. /etc/os-release && echo "${PRETTY_NAME:-unknown}")
+  fi
+  echo "kernel $(uname -r)"
+  uptime || true
+  if [[ -e /var/run/reboot-required ]]; then echo "A restart of the server is waiting (security updates)."; fi
+  docker --version 2>&1 || true
+  docker compose version 2>&1 || true
+  if [[ -r /opt/pilot/VERSION ]]; then echo "server files from commit $(head -c 64 /opt/pilot/VERSION)"; fi
+
+  heading 'Deployed version'
+  if load_pair "$CURRENT_FILE"; then
+    echo "current:  api $API_DIGEST"
+    echo "          web $WEB_DIGEST"
+    local current_api="$API_DIGEST" current_web="$WEB_DIGEST"
+    if load_pair "$PREVIOUS_FILE"; then
+      echo "previous: api $API_DIGEST"
+      echo "          web $WEB_DIGEST"
+    else
+      echo "previous: none"
+    fi
+    export API_DIGEST="$current_api" WEB_DIGEST="$current_web"
+  else
+    echo "Nothing is deployed yet."
+    return 0
+  fi
+  if [[ -r "$PILOT_STATE/deploy.log" ]]; then
+    echo "the last deploy, step by step:"
+    grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z ' "$PILOT_STATE/deploy.log" | tail -n 12 || true
+  fi
+
+  heading 'Containers'
+  compose ps --all --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.Status}}' 2>&1 || true
+  api_container="$(compose ps --all --quiet api 2> /dev/null | head -n 1 || true)"
+  if [[ -n "$api_container" ]]; then
+    echo "the API's container has been restarted by Docker $(docker inspect --format '{{.RestartCount}}' "$api_container" 2> /dev/null || echo '?') times"
+  fi
+
+  heading 'Readiness, asked inside the API container'
+  compose exec -T api node --input-type=module --eval \
+    "const answer = await fetch('http://127.0.0.1:3001/v1/health/ready'); console.log(answer.status, await answer.text());" \
+    2>&1 < /dev/null || echo "The API did not answer."
+
+  heading 'Memory and disk'
+  free -m 2>&1 || true
+  df -h / 2>&1 || true
+  docker system df 2>&1 || true
+
+  heading "The API's log, last 24 hours"
+  if ! uses_journal; then
+    echo "(This machine keeps the log with the container, so it starts at the last deploy.)"
+  fi
+  local log
+  log="$(log_of api '24 hours ago')"
+  echo "lines: $(printf '%s\n' "$log" | grep -c . || true)"
+  echo "emails that could not be handed over: $(printf '%s\n' "$log" | grep -F '"event":"background_task_failed"' | grep -c -F '"reason":"email_' || true)"
+  echo "requests refused as too many (429): $(printf '%s\n' "$log" | grep -F '"event":"request"' | grep -c -E '"status":429[,}]' || true)"
+  echo "requests with no usable caller address: $(printf '%s\n' "$log" | grep -c -F '"event":"caller_address_unusable"' || true)"
+  echo "purges that failed: $(printf '%s\n' "$log" | grep -c -F '"event":"purge_failed"' || true)"
+
+  heading "The API's last 50 log lines (readiness checks that passed are left out)"
+  printf '%s\n' "$log" | grep -v -E '"route":"/v1/health/ready".*"status":200|"status":200.*"route":"/v1/health/ready"' | tail -n 50 || true
+
+  heading "The web server's last 20 log lines"
+  log_of web '7 days ago' | tail -n 20 || true
+}
+
+collect_what_to_hide
+report 2>&1 | blank_out

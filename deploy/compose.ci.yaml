@@ -1,0 +1,115 @@
+# Laid over compose.yaml for the checks on every change and for a run on a
+# developer's machine. NEVER on the server: production uses compose.yaml
+# alone.
+#
+#   docker compose --file deploy/compose.yaml --file deploy/compose.ci.yaml ...
+#
+# deploy/test/lib/arrangement.mjs does that, and `node deploy/test/arrangement.mjs up`
+# brings the whole thing up for a look. What this file changes, and why:
+#
+#   images      come from a registry on this machine (localhost:5010), which
+#               the run starts and fills, so that they are pulled and run by
+#               digest exactly as on the server.
+#   ports       80 and 443 are published on this machine alone.
+#   postgres    the database. On the server it is a managed one beside the
+#               server. Here it is a container that, like the managed one,
+#               accepts encrypted connections only, with a certificate from
+#               an authority made for the run.
+#   email       a stand-in for the email delivery service. The API is not
+#               told about it and cannot be: it sends to api.resend.com as
+#               always (design decision 6). Inside this network, and nowhere
+#               else, that name is this container, which holds a certificate
+#               for the name from the run's authority.
+#   the API     is told to trust that authority as well as the public ones
+#               (NODE_EXTRA_CA_CERTS). Certificate checking is never switched
+#               off, which the API would refuse to start with.
+#
+# CI_DIRECTORY is where the run put the authority and the two certificates.
+services:
+  web:
+    image: localhost:5010/pilot-web@${WEB_DIGEST:?}
+    ports: !override
+      - 127.0.0.1:${WEB_HTTP_PORT:-80}:80/tcp
+      - 127.0.0.1:${WEB_HTTPS_PORT:-443}:443/tcp
+
+  api:
+    image: localhost:5010/pilot-api@${API_DIGEST:?}
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/ci/authority.crt
+      # The image under test is built for the domain "localhost", and
+      # "signin@localhost" is not an address the API accepts, so the one
+      # setting that cannot follow from that domain is given here.
+      EMAIL_FROM: signin@example.com
+    volumes:
+      - type: bind
+        source: ${CI_DIRECTORY:?}/authority.crt
+        target: /etc/ci/authority.crt
+        read_only: true
+        bind:
+          create_host_path: false
+
+  operator:
+    image: localhost:5010/pilot-api@${API_DIGEST:?}
+
+  migrate:
+    image: localhost:5010/pilot-api@${API_DIGEST:?}
+
+  settings:
+    image: localhost:5010/pilot-web@${WEB_DIGEST:?}
+
+  postgres:
+    image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
+    restart: 'no'
+    # A placeholder password, for a database that exists only during a run.
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${CI_DATABASE_PASSWORD:?}
+      POSTGRES_DB: app
+    # Postgres only reads a key that belongs to its own user, and the key in
+    # CI_DIRECTORY belongs to whoever ran the checks, so it is copied first.
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        install -o postgres -g postgres -m 0600 /ci/postgres.key /etc/postgres-server.key
+        exec docker-entrypoint.sh postgres \
+          -c ssl=on \
+          -c ssl_cert_file=/ci/postgres.crt \
+          -c ssl_key_file=/etc/postgres-server.key \
+          -c hba_file=/ci/pg_hba.conf
+    volumes:
+      - ${CI_DIRECTORY:?}/postgres.crt:/ci/postgres.crt:ro
+      - ${CI_DIRECTORY:?}/postgres.key:/ci/postgres.key:ro
+      - ./test/ci/pg_hba.conf:/ci/pg_hba.conf:ro
+    healthcheck:
+      test:
+        - CMD
+        - pg_isready
+        - --username=app
+        - --dbname=app
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: local
+
+  email:
+    image: localhost:5010/pilot-api@${API_DIGEST:?}
+    restart: 'no'
+    read_only: true
+    entrypoint:
+      - node
+      - /ci/stub-email.mjs
+    volumes:
+      - ./test/stub-email.mjs:/ci/stub-email.mjs:ro
+      - ${CI_DIRECTORY:?}/email.crt:/ci/email.crt:ro
+      - ${CI_DIRECTORY:?}/email.key:/ci/email.key:ro
+    networks:
+      default:
+        aliases:
+          - api.resend.com
+    # It keeps what it is sent in memory and writes none of it down, so that
+    # a search of everything Docker stores finds an address only where the
+    # arrangement itself put one.
+    logging:
+      driver: none

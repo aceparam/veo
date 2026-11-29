@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Runs an operator command on the running service (design decision 8).
+#
+#   pilot-operator invite:create [--count N] [--label LABEL]
+#   pilot-operator invite:revoke
+#   pilot-operator account:suspend | account:restore | account:end-sessions | account:delete
+#   pilot-operator data:purge
+#
+# What each command does is in apps/api/README.md, under "Operator commands".
+#
+# AN EMAIL ADDRESS OR AN INVITATION CODE IS NEVER TYPED AFTER THE COMMAND.
+# This script asks for it, and hands it to the command on its standard input.
+# So it is not in the shell's history, not in the list of running programs,
+# and not in anything Docker records about the container. Anything typed
+# after a command that is not one of the options above is refused, and is not
+# repeated in the refusal.
+#
+# The command runs in a container of the running version that is removed when
+# it ends and whose output Docker does not store. What it prints goes to this
+# terminal and nowhere else. `invite:create` prints invitation links, each of
+# which lets its holder create an account, so it refuses to run unless its
+# output is a terminal: a link must not land in a file or a pipe.
+#
+# `account:delete` cannot be undone, so this script asks before it runs it.
+set -euo pipefail
+
+# shellcheck source=deploy/server/lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+
+usage() {
+  cat >&2 <<'USAGE'
+Usage:
+  pilot-operator invite:create [--count N] [--label LABEL]
+  pilot-operator invite:revoke
+  pilot-operator account:suspend
+  pilot-operator account:restore
+  pilot-operator account:end-sessions
+  pilot-operator account:delete
+  pilot-operator data:purge
+
+An email address or an invitation code is never typed after the command:
+you are asked for it.
+USAGE
+  exit 2
+}
+
+# Reads one line into REPLY_LINE: from the terminal, with a question, when
+# there is one; otherwise from standard input, which is how a check gives it.
+# An invitation code is not shown while it is typed. An email address is, so
+# that a mistake in it can be seen before it is used.
+REPLY_LINE=''
+ask() {
+  local question="$1" hidden="${2:-shown}"
+  REPLY_LINE=''
+  if [[ -t 0 ]]; then
+    if [[ "$hidden" == hidden ]]; then
+      IFS= read -r -s -p "$question" REPLY_LINE || true
+      echo >&2
+    else
+      IFS= read -r -p "$question" REPLY_LINE || true
+    fi
+  else
+    IFS= read -r REPLY_LINE || true
+  fi
+}
+
+require_root
+[[ $# -ge 1 ]] || usage
+command="$1"
+shift
+
+needs=''
+options=()
+case "$command" in
+  invite:create)
+    # The only command with options, and none of them names a person.
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --count) [[ $# -ge 2 && "$2" =~ ^[0-9]{1,2}$ ]] || usage ;;
+        --label) [[ $# -ge 2 && "$2" =~ ^[a-z0-9-]{1,24}$ ]] || usage ;;
+        *) usage ;;
+      esac
+      options+=("$1" "$2")
+      shift 2
+    done
+    if [[ ! -t 1 ]]; then
+      echo "invite:create prints invitation links, so it only runs with its output on a terminal: not into a file or a pipe." >&2
+      exit 1
+    fi
+    ;;
+  data:purge) ;;
+  invite:revoke) needs=code ;;
+  account:suspend | account:restore | account:end-sessions | account:delete) needs=address ;;
+  *) usage ;;
+esac
+if [[ "$command" != invite:create && $# -gt 0 ]]; then
+  echo "Nothing is typed after \"$command\". You will be asked for what it acts on." >&2
+  exit 2
+fi
+
+if ! load_pair "$CURRENT_FILE"; then
+  echo "Nothing is deployed yet, so there is no service to run a command on." >&2
+  exit 1
+fi
+
+run() {
+  compose run --rm --no-deps -T operator "$@"
+}
+
+case "$needs" in
+  '')
+    run "$command" "${options[@]:+${options[@]}}" < /dev/null
+    ;;
+  code)
+    ask 'Invitation code or link (not shown while you type): ' hidden
+    printf '%s\n' "$REPLY_LINE" | run "$command"
+    ;;
+  address)
+    ask 'Email address of the account: '
+    address="$REPLY_LINE"
+    if [[ "$command" == account:delete ]]; then
+      echo "This deletes the account for good. It cannot be undone." >&2
+      ask 'Type DELETE in capital letters to go on, or anything else to stop: '
+      if [[ "$REPLY_LINE" != DELETE ]]; then
+        echo "Stopped. Nothing was deleted." >&2
+        exit 1
+      fi
+    fi
+    printf '%s\n' "$address" | run "$command"
+    ;;
+esac

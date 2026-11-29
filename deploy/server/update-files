@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Brings the server's own files (the container arrangement and these scripts)
+# up to a later commit of the repository.
+#
+#   sudo pilot-update-files <commit>
+#
+# <commit> is the full 40-character identifier of a commit on the main
+# branch, copied from the repository's page. A deploy does not do this: a
+# deploy changes the two images and nothing else. Do it when a change says
+# that deploy/compose.yaml or deploy/server changed, before deploying that
+# change.
+set -euo pipefail
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "This must be run as root. Put \"sudo\" in front of the command." >&2
+  exit 1
+fi
+if [[ $# -ne 1 || ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Usage: pilot-update-files <the 40-character identifier of a commit>" >&2
+  exit 2
+fi
+
+git -C /opt/pilot/src fetch --quiet origin "$1"
+git -C /opt/pilot/src checkout --quiet --detach "$1"
+exec /opt/pilot/src/deploy/server/install.sh
