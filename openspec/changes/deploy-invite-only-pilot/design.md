@@ -638,6 +638,11 @@ Raised by the developer who built task group 2, with what was decided:
   used up**, since telling its kinds apart would mean reading an answer
   that can repeat the address.
 
+CI run 31, on 2026-11-29, passed all seven jobs, including the new
+"Container images" job: the first build of both image definitions on a clean
+machine with no proxy workaround, followed by the 41 image tests. That
+closes what the development machine could not prove about tasks 3.1 to 3.4.
+
 Decided by the founder on 2026-11-29. Asked for a decision on each of nine
 points, the founder answered "go with your recommendation", which approves
 the plan and settles each point as recommended. Where the recommendation
