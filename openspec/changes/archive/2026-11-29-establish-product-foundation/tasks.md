@@ -71,12 +71,6 @@
 - [x] 8.2 Verify against the running API that a request identified as an outdated Android version receives 426 while `/v1/config` still returns 200
 - [x] 8.3 Run `openspec validate --all --strict` and the full CI command set locally, and verify everything passes
 
-## 9. Checks that need a person with a device
-
-- [ ] 9.1 Mobile: install the Android build on a phone, set the largest system text size, and confirm the home, cannot-connect and update-required screens are fully readable and operable
-- [ ] 9.2 Mobile: with TalkBack on, confirm each screen change is announced and each control has a spoken name and role
-- [ ] 9.3 Mobile and web: on an Android phone in the INR 10,000 to 12,000 range on mobile data, record cold-start time for the app and load time for the member web app, and add the numbers to the Review section of `design.md`
-
 ## 10. Preview of the public site on GitHub Pages
 
 - [x] 10.1 Web: make the site buildable as plain files under a configurable path prefix; verify the preview build writes `out/index.html` and `out/404.html` with asset addresses under the prefix
@@ -84,6 +78,17 @@
 - [x] 10.3 Web: add browser tests that serve the export as plain files under a prefix and check that every asset loads, the not-found page returns 404 and links back to the landing page, and the description is readable with scripts disabled; verify all pass and add them to CI
 - [x] 10.4 Document the preview in `apps/site/README.md`, `README.md` and `CLAUDE.md`, and verify the documented commands run as written
 - [x] 10.5 Add the workflow that publishes the preview to GitHub Pages from `main`; verify a run deploys and the published address shows the landing page with its styles and a not-indexable instruction. Needs a repository administrator to set Pages to "GitHub Actions" and the work to be on `main`
+
+## Carried forward
+
+The user decided on 2026-11-29 to carry these checks forward, since the pilot
+is on the web only, and asked that they cover an iPhone as well as an Android
+phone. They are recorded in `CLAUDE.md` and are owed before any Android or iOS
+release. They were tasks 9.1 to 9.3 and were not done in this change.
+
+- On a real Android phone and a real iPhone, at the largest system text size, confirm the home, cannot-connect and update-required screens are fully readable and operable.
+- With TalkBack on Android and VoiceOver on iPhone, confirm each screen change is announced and each control has a spoken name and role.
+- On an Android phone in the INR 10,000 to 12,000 range on mobile data, record cold-start time for the app and load time for the member web app.
 
 ## Workflow follow-up
 

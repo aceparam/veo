@@ -9,7 +9,7 @@ signed-in person and the sign-in screen to anyone else. The home screen SHALL
 show the product name, the email address the person is signed in with, and a
 way to reach their account.
 
-#### Scenario: Successful start, signed in
+#### Scenario: Successful start
 - **WHEN** a signed-in person opens the app and the API is reachable
 - **THEN** the app shows the home screen with their email address
 

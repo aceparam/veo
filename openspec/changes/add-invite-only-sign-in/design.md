@@ -438,11 +438,9 @@ questions are listed above for a lawyer.
 
 Unresolved, visible until settled:
 
-- **How long to keep a closed-account record.** The plan says 180 days,
-  following the privacy persona's reasoning that keeping it can be shortened
-  later and deleting cannot be undone. The alternative is to delete
-  everything at once and accept the risk that a retention duty applies. The
-  founder decides.
-- **Archiving the foundation change.** This change modifies a spec that only
-  exists once `establish-product-foundation` is archived, and that change has
-  three checks open that need a person with an Android phone.
+- Nothing is waiting on the founder. Decided on 2026-11-29: the plan is
+  approved; a closed-account record is kept for 180 days; and the foundation
+  change was archived with its on-device checks carried forward, now covering
+  an iPhone as well as an Android phone.
+- The questions for a lawyer under Open Questions remain open. They do not
+  block building.

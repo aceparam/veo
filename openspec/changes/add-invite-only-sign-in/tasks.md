@@ -55,6 +55,7 @@
 - [ ] 7.1 Web: add a phone-sized project (360 by 740, touch) to the member web browser tests and run every existing and new screen in it; verify there is no sideways scrolling and every control is usable
 - [ ] 7.2 Web: add browser tests for the full sign-up, sign-in, sign-out and delete-account journeys with the API stubbed, in both sizes, with axe; verify no violations and that keyboard-only use works
 - [ ] 7.3 Web: verify by browser test that the code field asks for a numeric keypad and stays visible with the continue control when focused at phone size
+- [ ] 7.5 Web: add a CI job that runs the member web browser tests in WebKit at iPhone size, since iPhone browsers all use that engine; verify the job is green on the branch. It cannot be run on the development machine, which has only Chromium
 - [ ] 7.4 Update `apps/member/README.md` for the new screens, settings and test commands, and verify the documented commands run as written
 
 ## 8. Integration checks
@@ -67,9 +68,9 @@
 
 ## 9. Checks that need a person
 
-- [ ] 9.1 Web: on a real phone, go through sign-up, sign-in and delete account in the phone's browser and confirm every screen is readable and usable, and that the person is still signed in after eight days in Safari. Needs the deployment change, since a phone cannot reach a development machine
+- [ ] 9.1 Web: on a real Android phone and a real iPhone, go through sign-up, sign-in and delete account in the phone's browser and confirm every screen is readable and usable, and on the iPhone that the person is still signed in after eight days. Needs the deployment change, since a phone cannot reach a development machine
 
 ## Workflow follow-up
 
-- Archive `establish-product-foundation` before this change, once the user has decided what to do with its three on-device checks, so that the `member-app-shell` spec this change modifies exists.
+- `establish-product-foundation` was archived on 2026-11-29, so the `member-app-shell` spec this change modifies now exists in `openspec/specs/`.
 - The terms and privacy notice, the email delivery service and deployment are separate changes that must land before the pilot opens. The design lists what the deployment change must satisfy.

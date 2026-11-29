@@ -75,9 +75,8 @@ Out of scope, each a later change:
 ### Modified Capabilities
 
 - `member-app-shell`: start-up now leads a signed-out person to sign-in, and
-  every web screen must work at phone width. This capability is defined by the
-  change `establish-product-foundation`, which has to be archived before this
-  one so that its spec exists to modify.
+  every web screen must work at phone width. Its spec is in `openspec/specs/` since
+  the change `establish-product-foundation` was archived.
 
 ## Impact
 

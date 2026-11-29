@@ -362,9 +362,11 @@ Unresolved, visible until settled:
 
   This is a lab measurement on the development machine, not on a phone. The
   check on a low-cost Android phone is task 9.3.
-- **On-device checks.** Android large-text and TalkBack checks, and the
-  low-cost phone check, need a person with a device.
-- **iOS.** Not built or verified in this change.
+- **On-device checks.** Not done. The user decided on 2026-11-29 to carry
+  them forward to the first Android or iOS release, and to include an iPhone
+  as well as an Android phone. They are listed in `CLAUDE.md`.
+- **iOS.** Not built or verified in this change. Accepted by the user on the
+  same date, with the iPhone checks carried forward as above.
 - **Site preview on GitHub Pages.** Added after the persona reviews, at the
   founder's request; no persona has reviewed it. It makes the landing page's
   placeholder wording, including the phrase "a verified community", readable

@@ -8,7 +8,7 @@ and checked on every surface it applies to.
 
 The technology stack is chosen and the foundation is built: a TypeScript
 monorepo (pnpm workspace) with three applications and three shared packages,
-from the OpenSpec change `establish-product-foundation`. It is a skeleton. There are no member
+from the archived OpenSpec change `establish-product-foundation`. It is a skeleton. There are no member
 features, no sign-in and no stored personal data, and nothing is deployed
 except a non-indexable preview of the public site on GitHub Pages.
 
@@ -22,8 +22,9 @@ except a non-indexable preview of the public site on GitHub Pages.
 | `packages/i18n` | Message catalogues, English first. All wording shown to people comes from here. |
 
 Each of these has a README with its rules and layout; read it before changing
-that code. The change's `design.md` records the decisions and, under
-`## Review`, what is still open.
+that code. `openspec/specs/` holds the current behaviour, and the archived
+change's `design.md` (under `openspec/changes/archive/`) records the
+decisions and, under `## Review`, what was left open.
 
 - The founder works alone, with Claude, and has no registered company yet.
   The running-cost budget is about USD 50 a month. The first release is an
@@ -43,7 +44,7 @@ that code. The change's `design.md` records the decisions and, under
   "Verified".
 - The member web app is known to be heavier than the web performance budget.
   The user chose to keep one codebase for Android, iOS and web for now; the
-  measurement and the reasons are in the change's `design.md`.
+  measurement and the reasons are in the archived change's `design.md`.
 - "Veo" is a codename with a known trademark conflict. Its display name is
   written once, in the `product.name` entry of `packages/i18n`; never write it
   anywhere else in code. Internal packages use the neutral scope `@app/*`.
@@ -51,6 +52,18 @@ that code. The change's `design.md` records the decisions and, under
 - Nobody has run the app on an Android or iOS device yet, and iOS has never
   been built; the only Android build is the debug package a CI job compiles.
   Say so when reporting work on mobile: on-device checks need a person.
+
+Owed before the product goes beyond the invite-only pilot, carried forward by
+the user's decision so that they are not lost:
+
+- Before any Android or iOS release, on a real Android phone and a real
+  iPhone: every screen at the largest system text size; TalkBack and
+  VoiceOver announcing each screen change and control; cold-start time on a
+  low-cost Android phone on mobile data.
+- A qualified lawyer's confirmation of the dependency licence exceptions in
+  `scripts/licence-policy.mjs`, of the product name, and of the open
+  questions listed in each change's `design.md`.
+- A human security specialist's review of the sign-in code.
 
 ## How work happens: OpenSpec
 
