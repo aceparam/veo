@@ -221,9 +221,10 @@ jobs:
   # them as built: what is in them, that the API starts only as a deployment
   # may, and how the web server serves, proxies, sets headers and logs. The
   # images are built for a ".localhost" domain with example contact details
-  # and are thrown away with the job: nothing is published or deployed from
-  # here. (Publishing is for a checked commit on main, and comes with the
-  # deploy workflow.)
+  # and are thrown away with the run: nothing is published or deployed from
+  # here. (Publishing is for a checked commit on main: deploy.yml.) The two
+  # jobs after this one run the same two images, which it hands them as a
+  # file, so the images are built once.
   images:
     name: Container images
     runs-on: ubuntu-24.04
@@ -244,17 +245,35 @@ jobs:
       - name: Build the API image
         run: docker build --file deploy/api.Dockerfile --tag app-api:ci .
 
-      # The settings the member app's browser tests assume (apps/member/.env.example).
+      # The settings the member app's browser tests assume
+      # (apps/member/.env.example), and made-up versions of the three
+      # documents, without which nobody could sign up in the jobs below.
       - name: Build the web image
         run: >-
           docker build --file deploy/web.Dockerfile --tag app-web:ci
           --build-arg DOMAIN=localhost
           --build-arg CONTACT_EMAIL=help@example.com
           --build-arg CONTACT_REPLY_DAYS=2
+          --build-arg DOCUMENT_TERMS_VERSION=ci-terms-1
+          --build-arg DOCUMENT_PRIVACY_NOTICE_VERSION=ci-privacy-1
+          --build-arg DOCUMENT_AGE_DECLARATION_VERSION=ci-age-1
           .
 
       - name: Test the images
         run: node --test deploy/test/images.test.mjs
+
+      - name: Save the images for the jobs that run them
+        run: docker save app-api:ci app-web:ci | gzip --fast > "$RUNNER_TEMP/container-images.tar.gz"
+
+      - name: Hand the images to those jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-images
+          path: ${{ runner.temp }}/container-images.tar.gz
+          if-no-files-found: error
+          # Already compressed, and wanted for the length of this run only.
+          compression-level: 0
+          retention-days: 1
 
       - name: Report the size of the images
         if: ${{ !cancelled() }}
@@ -268,6 +287,88 @@ jobs:
               echo "| $image | $(docker image inspect --format '{{.Size}}' "$image" | awk '{ printf "%.1f MB", $1 / 1000000 }') |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The production arrangement, run as the server runs it: both images, by
+  # digest, started by the server's own deploy script, behind the web server
+  # on one origin over HTTPS, with a database that only accepts encrypted
+  # connections and a stand-in that the API reaches under the email delivery
+  # service's real name (deploy/compose.ci.yaml). First the arrangement and
+  # the server's scripts are tested without a browser, the rule about the
+  # caller's network address and the monitoring checks among them; then a
+  # person's whole journey is taken through it in a browser at phone size.
+  # The server's scripts run as root, so the tests put `sudo` in front.
+  arrangement:
+    name: Production arrangement on one origin
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # To fetch the images the job above saved in this same run.
+      actions: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Load the images built by the job before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name container-images --dir "$RUNNER_TEMP/images"
+          gunzip --stdout "$RUNNER_TEMP/images/container-images.tar.gz" | docker load
+
+      # The container arrangement, the operator wrapper, set-secret, diagnose,
+      # the caller's-address rule, deploying and going back, and each
+      # monitoring check failing when what it watches is broken.
+      - name: Test the arrangement, the server's scripts and the monitoring checks
+        run: pnpm test:arrangement
+
+      - name: Install Chromium
+        run: pnpm --filter @app/member exec playwright install --with-deps chromium
+
+      # Sign-up, sign-in, sign-out and deleting the account, over HTTPS on
+      # one origin, with the web server's security headers in force.
+      - name: Take the journey on one origin
+        run: pnpm --filter @app/member test:one-origin
+
+  # The same journey in WebKit at iPhone size, which is the engine of every
+  # browser on an iPhone. A job of its own for the reasons given at
+  # member-web-webkit above.
+  arrangement-webkit:
+    name: Production arrangement on one origin, in WebKit at iPhone size
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Load the images built by the job before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name container-images --dir "$RUNNER_TEMP/images"
+          gunzip --stdout "$RUNNER_TEMP/images/container-images.tar.gz" | docker load
+
+      - name: Install WebKit
+        run: pnpm --filter @app/member exec playwright install --with-deps webkit
+
+      # The WebKit project exists only when PLAYWRIGHT_WEBKIT is 1.
+      - name: Take the journey on one origin in WebKit
+        env:
+          PLAYWRIGHT_WEBKIT: '1'
+        run: pnpm --filter @app/member test:one-origin --project webkit-iphone
 
   site-budget:
     name: Site performance budget

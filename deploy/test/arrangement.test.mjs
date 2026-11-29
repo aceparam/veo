@@ -1,0 +1,1247 @@
+// Tests of the production arrangement as a whole (tasks 3.5, 3.6, 4.2 and 5.3
+// of deploy-invite-only-pilot): the container arrangement of
+// deploy/compose.yaml, the server's scripts in deploy/server, the rule about
+// the caller's network address, and deploying and going back.
+//
+// They run the real thing: both images, pulled and run by digest from a
+// registry started for the run; the server's own deploy script, operator
+// wrapper, set-secret and diagnose; a database that only accepts encrypted
+// connections; and a stand-in for the email service that the API reaches
+// under the service's real name (deploy/compose.ci.yaml). They need a
+// container daemon, `openssl`, `script` (util-linux), and root, because the
+// server's scripts run as root:
+//
+//   sudo env "PATH=$PATH" node --test deploy/test/arrangement.test.mjs
+//
+// `pnpm test:arrangement` is that command; it leaves out `sudo` when it is
+// already root. The images are app-api:ci and app-web:ci unless API_IMAGE and
+// WEB_IMAGE name others; the top of images.test.mjs says how to build them.
+// The web image must be built with the three DOCUMENT_ versions, or nobody
+// can sign up.
+//
+// WHAT IS NOT PROVED HERE. The journal's 30-day limit is a setting of the
+// server (deploy/server/start-up.sh), and nothing here waits 30 days. On a
+// machine without a system journal the two tests about it say so and are
+// skipped.
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import { networkInterfaces, tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+import {
+  addressOf,
+  API_REPOSITORY,
+  apiEvents,
+  bringUp,
+  buildVariant,
+  CLIENT,
+  codeIn,
+  commandLine,
+  compose,
+  containerOf,
+  currentPair,
+  describeArrangement,
+  emailsTo,
+  emailWindow,
+  environmentOf,
+  fromInsideTheNetwork,
+  logOf,
+  MEMBER_NAME,
+  MEMBER_ORIGIN,
+  must,
+  onTerminal,
+  publish,
+  readDeployLog,
+  request,
+  REPOSITORY,
+  requireRoot,
+  run,
+  script,
+  scriptOnTerminal,
+  SERVER_SCRIPTS,
+  SITE_NAME,
+  sleep,
+  takeDown,
+  until,
+  WEB_REPOSITORY,
+  WWW_NAME,
+} from './lib/arrangement.mjs';
+
+requireRoot();
+
+// A name of its own for each run, so that what an earlier run left in the
+// journal is not taken for this one's.
+const arrangement = describeArrangement({
+  name: `checks-${randomBytes(3).toString('hex')}`,
+  httpPort: 8480,
+  httpsPort: 8443,
+});
+const scratch = path.join(tmpdir(), `pilot-checks-${randomBytes(4).toString('hex')}`);
+let running;
+
+/** A new address for each use, under a domain reserved for examples: nobody's mailbox. */
+const randomAddress = () => `arrangement-${randomUUID()}@example.com`;
+
+const json = (value) => ({
+  headers: { ...CLIENT, 'Content-Type': 'application/json', Origin: MEMBER_ORIGIN },
+  body: JSON.stringify(value),
+});
+
+/** Creates one invitation through the operator wrapper, on a terminal, and returns its code. */
+function createInvitation() {
+  const { status, output } = scriptOnTerminal(arrangement, 'operator', [
+    'invite:create',
+    '--count',
+    '1',
+    '--label',
+    'arrangement-test',
+  ]);
+  assert.equal(status, 0, output);
+  const code = /^Code: (\S+)$/m.exec(output)?.[1];
+  assert.ok(code, `invite:create printed no code:\n${output}`);
+  assert.match(output, new RegExp(`^Link: ${MEMBER_ORIGIN}/invitation#${code}$`, 'm'));
+  return code;
+}
+
+async function emailNumber(address, number) {
+  await until(`email number ${number} to the address of this test`, async () => {
+    return (await emailsTo(running, address)).length >= number;
+  });
+  return (await emailsTo(running, address))[number - 1];
+}
+
+/**
+ * Signs a new person up over HTTP, the way the member web app does: an
+ * invitation, a code by email, a session in a cookie. Returns the address,
+ * the invitation code and the cookie.
+ */
+async function signUp() {
+  const address = randomAddress();
+  const invitation = createInvitation();
+  const config = await request(running, { path: '/v1/config', headers: CLIENT });
+  assert.equal(config.status, 200, config.text);
+  const { documents } = config.json;
+  assert.ok(
+    documents,
+    'The API serves no documents, so nobody can sign up. Build the web image with the three DOCUMENT_ versions.',
+  );
+
+  const asked = await request(running, {
+    method: 'POST',
+    path: '/v1/sign-in/codes',
+    ...json({
+      email: address,
+      signUp: {
+        invitationCode: invitation,
+        agreements: {
+          age18OrOver: documents.ageDeclaration.version,
+          emailUse: documents.privacyNotice.version,
+          terms: documents.terms.version,
+        },
+      },
+    }),
+  });
+  assert.equal(asked.status, 202, asked.text);
+  const email = await emailNumber(address, 1);
+  const verified = await request(running, {
+    method: 'POST',
+    path: '/v1/sign-in/sessions',
+    ...json({ email: address, code: codeIn(email) }),
+  });
+  assert.equal(verified.status, 200, verified.text);
+  const cookie = (verified.headers['set-cookie'] ?? [])
+    .map((line) => line.split(';')[0])
+    .find((pair) => pair.startsWith('__Host-session='));
+  assert.ok(cookie, 'No session cookie was set.');
+  return { address, invitation, cookie, email };
+}
+
+/** Reads the account with a session cookie and no Origin header, as a browser reads on its own origin. */
+async function accountWith(cookie) {
+  return request(running, { path: '/v1/account', headers: { ...CLIENT, Cookie: cookie } });
+}
+
+/**
+ * One statement on the arrangement's database, through the database
+ * container's own socket. The statement goes in on standard input, so that an
+ * address in it is in no list of running programs and in nothing Docker
+ * writes down, which these tests search.
+ */
+function sql(statement) {
+  const result = run(
+    'docker',
+    [
+      'exec',
+      '--interactive',
+      containerOf(arrangement, 'postgres'),
+      'psql',
+      '--username',
+      'app',
+      '--dbname',
+      'app',
+      '--tuples-only',
+      '--no-align',
+      '--quiet',
+      '--file',
+      '-',
+    ],
+    { input: `${statement};\n` },
+  );
+  assert.equal(result.status, 0, result.output);
+  return result.stdout.trim();
+}
+
+function inspect(container, format) {
+  return must('docker', ['inspect', '--format', format, container]);
+}
+
+before(async () => {
+  mkdirSync(scratch, { recursive: true });
+  running = await bringUp(arrangement);
+});
+
+after(() => {
+  takeDown(arrangement);
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------
+describe('the container arrangement', () => {
+  it('runs the images by digest, pulled from a registry, as the deploy script left them', () => {
+    const pair = currentPair(arrangement);
+    assert.deepEqual(pair, running.digests);
+    assert.equal(
+      inspect(containerOf(arrangement, 'api'), '{{.Config.Image}}'),
+      `${API_REPOSITORY}@${pair.api}`,
+    );
+    assert.equal(
+      inspect(containerOf(arrangement, 'web'), '{{.Config.Image}}'),
+      `${WEB_REPOSITORY}@${pair.web}`,
+    );
+  });
+
+  it('publishes the web ports and no port of the API', () => {
+    const api = containerOf(arrangement, 'api');
+    assert.equal(must('docker', ['port', api]), '');
+    assert.equal(inspect(api, '{{json .HostConfig.PortBindings}}'), '{}');
+    const published = must('docker', ['port', containerOf(arrangement, 'web')])
+      .split('\n')
+      .sort();
+    // In this arrangement on this machine alone; on the server, on every address.
+    assert.deepEqual(published, ['443/tcp -> 127.0.0.1:8443', '80/tcp -> 127.0.0.1:8480']);
+  });
+
+  it("does not answer on the API's port from outside the containers' network", async () => {
+    const apiAddress = addressOf(arrangement, 'api');
+    const connects = (host) =>
+      new Promise((resolve) => {
+        const socket = net.connect({ host, port: 3001, timeout: 3000 });
+        socket.on('connect', () => resolve(true) || socket.destroy());
+        socket.on('timeout', () => resolve(false) || socket.destroy());
+        socket.on('error', () => resolve(false));
+      });
+    // On no address of this machine.
+    const own = Object.values(networkInterfaces())
+      .flat()
+      .filter((entry) => entry.family === 'IPv4')
+      .map((entry) => entry.address)
+      // The addresses this machine has inside Docker's own networks lead into them.
+      .filter((address) => !address.startsWith(apiAddress.split('.').slice(0, 2).join('.')));
+    assert.ok(own.includes('127.0.0.1'));
+    for (const address of own) {
+      assert.equal(await connects(address), false, `port 3001 answers on ${address}`);
+    }
+
+    const probe = (network) =>
+      run('docker', [
+        'run',
+        '--rm',
+        '--network',
+        network,
+        '--log-driver',
+        'none',
+        `${API_REPOSITORY}@${currentPair(arrangement).api}`,
+        'node',
+        '--input-type=module',
+        '--eval',
+        `const answer = await fetch('http://${apiAddress}:3001/v1/health', { signal: AbortSignal.timeout(4000) }); console.log('answered', answer.status);`,
+      ]);
+    // From a container on another network of this machine: nothing.
+    assert.doesNotMatch(probe('bridge').output, /answered/);
+    // From inside its own network it does answer, so the probe is a real one.
+    assert.match(probe(`${arrangement.project}_default`).output, /answered 200/);
+  });
+
+  it('confines both containers, and gives the API thirty seconds to stop', () => {
+    for (const service of ['api', 'web']) {
+      const container = containerOf(arrangement, service);
+      assert.equal(inspect(container, '{{.HostConfig.ReadonlyRootfs}}'), 'true', service);
+      assert.equal(inspect(container, '{{json .HostConfig.CapDrop}}'), '["ALL"]', service);
+      assert.match(
+        inspect(container, '{{json .HostConfig.SecurityOpt}}'),
+        /no-new-privileges/,
+        service,
+      );
+      assert.equal(
+        inspect(container, '{{.HostConfig.RestartPolicy.Name}}'),
+        'unless-stopped',
+        service,
+      );
+    }
+    assert.equal(inspect(containerOf(arrangement, 'api'), '{{.Config.StopTimeout}}'), '30');
+    assert.equal(inspect(containerOf(arrangement, 'api'), '{{.State.Health.Status}}'), 'healthy');
+  });
+
+  it('gives the API its secrets and the one-off containers only the database address', () => {
+    const variables = (service) =>
+      Object.keys(
+        JSON.parse(
+          compose(arrangement, ['--profile', 'one-off', 'config', '--format', 'json']).stdout,
+        ).services[service].environment ?? {},
+      );
+    const api = variables('api');
+    for (const name of [
+      'DATABASE_URL',
+      'SIGN_IN_CODE_KEY',
+      'RESEND_API_KEY',
+      'TRUSTED_PROXY_HEADER',
+    ]) {
+      assert.ok(api.includes(name), `the API is not given ${name}`);
+    }
+    assert.deepEqual(variables('migrate'), ['DATABASE_URL']);
+    const operator = variables('operator');
+    assert.ok(operator.includes('DATABASE_URL') && operator.includes('MEMBER_APP_URL'));
+    assert.ok(!operator.includes('SIGN_IN_CODE_KEY') && !operator.includes('RESEND_API_KEY'));
+    assert.deepEqual(variables('settings'), []);
+  });
+
+  it('connects to the database with its certificate checked, and the database refuses anything unencrypted', () => {
+    const address = readFileSync(path.join(arrangement.etc, 'database.env'), 'utf8');
+    assert.match(address, /[?&]sslmode=verify-full&sslrootcert=\/etc\/pilot\/database-ca\.crt'\n$/);
+    // The API is ready, so that connection works. One without encryption does not.
+    const plain = fromInsideTheNetwork(
+      arrangement,
+      running,
+      `import pg from 'pg';
+       const client = new pg.Client({ connectionString: 'postgres://app:${running.databasePassword}@postgres:5432/app', ssl: false });
+       try { await client.connect(); console.log('connected'); await client.end(); } catch (error) { console.log('refused', error.code); }`,
+    );
+    assert.match(plain.output, /refused 28000/, plain.output);
+  });
+
+  it('writes Caddy and the API to the system journal, and nothing an operator command prints anywhere', (t) => {
+    const logging = (service) =>
+      JSON.parse(
+        compose(arrangement, ['--profile', 'one-off', 'config', '--format', 'json']).stdout,
+      ).services[service].logging;
+    for (const service of ['operator', 'migrate', 'settings']) {
+      assert.deepEqual(logging(service), { driver: 'none' }, service);
+    }
+    if (!arrangement.journal) {
+      t.skip('This machine has no system journal: the API logs to its container here.');
+      return;
+    }
+    for (const service of ['api', 'web']) {
+      assert.deepEqual(logging(service), {
+        driver: 'journald',
+        options: { tag: `${arrangement.project}-${service}` },
+      });
+      assert.equal(
+        inspect(containerOf(arrangement, service), '{{.HostConfig.LogConfig.Type}}'),
+        'journald',
+      );
+    }
+  });
+
+  it("keeps the API's log lines when the API container is replaced", async (t) => {
+    if (!arrangement.journal) {
+      t.skip(
+        'This machine has no system journal. With the log kept beside the container, a line does not outlive the container: that is the reason the server uses the journal.',
+      );
+      return;
+    }
+    const answer = await request(running, { path: '/v1/no-such-route', headers: CLIENT });
+    assert.equal(answer.status, 404);
+    const { requestId } = answer.json;
+    const lineOf = () => apiEvents(arrangement).find((entry) => entry.requestId === requestId);
+    await until('the request to be in the journal', () => lineOf() !== undefined);
+
+    const before = containerOf(arrangement, 'api');
+    const replaced = compose(arrangement, ['up', '--detach', '--wait', '--force-recreate', 'api']);
+    assert.equal(replaced.status, 0, replaced.output);
+    assert.notEqual(containerOf(arrangement, 'api'), before, 'the container was not replaced');
+    assert.equal(run('docker', ['inspect', before]).status, 1, 'the old container still exists');
+
+    // The operator finds a failed request by the identifier the person was shown.
+    assert.deepEqual(
+      { route: lineOf()?.route, status: lineOf()?.status },
+      { route: 'unmatched', status: 404 },
+    );
+    // And the new container writes to the same place.
+    await until(
+      'the new container to log',
+      () => apiEvents(arrangement).filter((entry) => entry.event === 'listening').length >= 2,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("the caller's network address", () => {
+  const forged = (index) => ({
+    'X-Caller-Address': `198.51.100.${index}`,
+    'X-Forwarded-For': `203.0.113.${index}, 192.0.2.${index}`,
+    'X-Real-IP': `192.0.2.${100 + index}`,
+    Forwarded: `for=198.51.100.${200 - index};proto=https`,
+  });
+  const check = (index) =>
+    request(running, {
+      method: 'POST',
+      path: '/v1/invitations/check',
+      headers: { ...CLIENT, 'Content-Type': 'application/json', ...forged(index) },
+      // Well formed, and no invitation: each is judged, and so each is counted.
+      body: JSON.stringify({ invitationCode: randomBytes(32).toString('base64url') }),
+    });
+
+  it('counts 21 calls from one address as one caller, whatever addresses they claim, and a second address separately', async () => {
+    // Each on a connection of its own, each claiming to be somebody else in
+    // the dedicated header and in the three headers commonly used for it.
+    const answers = [];
+    for (let index = 1; index <= 21; index += 1) {
+      const answer = await check(index);
+      answers.push(`${answer.status} ${answer.json.code}`);
+    }
+    assert.deepEqual(
+      answers.slice(0, 20),
+      Array(20).fill('400 invitation_not_valid'),
+      'the first 20 are judged on the invitation',
+    );
+    assert.equal(answers[20], '429 too_many_requests', 'the 21st is refused as too many');
+
+    // At that moment, a caller on another network address is not refused.
+    const other = fromInsideTheNetwork(
+      arrangement,
+      running,
+      `const answer = await fetch('${MEMBER_ORIGIN}/v1/invitations/check', {
+         method: 'POST',
+         headers: { 'X-Client-Platform': 'web', 'X-Client-Version': '0.1.0', 'Content-Type': 'application/json' },
+         body: JSON.stringify({ invitationCode: '${'A'.repeat(43)}' }),
+       });
+       console.log('status', answer.status, (await answer.json()).code);`,
+    );
+    assert.match(other.output, /status 400 invitation_not_valid/, other.output);
+    // And the first caller still is.
+    const again = await check(22);
+    assert.equal(again.status, 429);
+    assert.equal(again.json.code, 'too_many_requests');
+
+    // The API was told an address every time: no request fell into the shared count.
+    assert.equal(
+      apiEvents(arrangement).filter((entry) => entry.event === 'caller_address_unusable').length,
+      0,
+    );
+  });
+
+  it("does not answer for the API on the public site's name", async () => {
+    for (const route of ['/v1/health', '/v1/health/ready', '/v1/config']) {
+      const answer = await request(running, { name: SITE_NAME, path: route, headers: CLIENT });
+      assert.equal(answer.status, 404, route);
+      assert.match(answer.headers['content-type'], /^text\/html/, route);
+      assert.doesNotMatch(answer.text, /"status"/, route);
+    }
+    const www = await request(running, { name: WWW_NAME, path: '/v1/health' });
+    assert.equal(www.status, 301);
+    assert.equal(www.headers.location, `https://${SITE_NAME}/v1/health`);
+  });
+
+  it('gives a page on the public site no permission to call the API', async () => {
+    const preflight = (origin) =>
+      request(running, {
+        method: 'OPTIONS',
+        path: '/v1/config',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'GET',
+          'Access-Control-Request-Headers': 'x-client-platform,x-client-version',
+        },
+      });
+    for (const origin of [
+      `https://${SITE_NAME}`,
+      `https://${WWW_NAME}`,
+      'https://elsewhere.example',
+    ]) {
+      const answer = await preflight(origin);
+      assert.equal(answer.headers['access-control-allow-origin'], undefined, origin);
+      assert.equal(answer.headers['access-control-allow-credentials'], undefined, origin);
+    }
+    // The member app's own origin is the one that would be told yes.
+    assert.equal(
+      (await preflight(MEMBER_ORIGIN)).headers['access-control-allow-origin'],
+      MEMBER_ORIGIN,
+    );
+  });
+
+  it('redirects plain HTTP, sending nothing else', async () => {
+    const plain = (name) =>
+      new Promise((resolve, reject) => {
+        http
+          .get(
+            {
+              host: running.webAddress,
+              port: 80,
+              path: '/account?x=1',
+              headers: { Host: name, Cookie: '__Host-session=must-not-be-used' },
+              agent: false,
+            },
+            (response) => {
+              let text = '';
+              response.on('data', (chunk) => (text += chunk));
+              response.on('end', () =>
+                resolve({ status: response.statusCode, headers: response.headers, text }),
+              );
+            },
+          )
+          .on('error', reject);
+      });
+    for (const name of [MEMBER_NAME, SITE_NAME, WWW_NAME]) {
+      const answer = await plain(name);
+      assert.equal(answer.status, 308, name);
+      assert.equal(answer.headers.location, `https://${name}/account?x=1`, name);
+      assert.equal(answer.headers['set-cookie'], undefined, name);
+      assert.equal(answer.text, '', name);
+    }
+  });
+
+  it('forbids every other page to frame the member app', async () => {
+    for (const route of ['/', '/account', '/no-such-screen']) {
+      const answer = await request(running, { path: route });
+      assert.equal(answer.headers['x-frame-options'], 'DENY', route);
+      assert.match(
+        answer.headers['content-security-policy'],
+        /(^|; )frame-ancestors 'none'($|;)/,
+        route,
+      );
+    }
+  });
+
+  it('writes down nothing about a caller while the API is stopped', async () => {
+    const cookie = `planted-cookie-${randomBytes(8).toString('hex')}`;
+    const agent = `PlantedAgent/${randomBytes(4).toString('hex')}`;
+    const route = `/v1/planted-${randomBytes(4).toString('hex')}/account`;
+    const source = must('docker', [
+      'network',
+      'inspect',
+      '--format',
+      '{{(index .IPAM.Config 0).Gateway}}',
+      `${arrangement.project}_default`,
+    ]);
+
+    const stopped = compose(arrangement, ['stop', 'api']);
+    assert.equal(stopped.status, 0, stopped.output);
+    try {
+      const started = Date.now();
+      const answer = await request(running, {
+        path: `${route}?email=planted@example.com`,
+        headers: { ...CLIENT, Cookie: `__Host-session=${cookie}`, 'User-Agent': agent },
+      });
+      // Held for about eight seconds, then the web server's own error.
+      assert.equal(answer.status, 502);
+      assert.ok(Date.now() - started >= 7000, 'the request was not held');
+      assert.equal(answer.headers['x-content-type-options'], 'nosniff');
+
+      await sleep(1000);
+      const written = logOf(arrangement, 'web');
+      assert.ok(written.split('\n').length >= 5, 'the web server has written nothing at all');
+      for (const [what, value] of Object.entries({
+        "the caller's address": source,
+        'the cookie': cookie,
+        'the user agent': agent,
+        'the requested address': route,
+        'the query': 'planted@example.com',
+      })) {
+        assert.ok(!written.includes(value), `what the web server wrote holds ${what}`);
+      }
+    } finally {
+      const back = compose(arrangement, ['up', '--detach', '--wait', 'api']);
+      assert.equal(back.status, 0, back.output);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("the operator's tools", () => {
+  const operator = path.join(SERVER_SCRIPTS, 'operator');
+  const started = new Date();
+  let person;
+
+  /**
+   * An interactive shell, as the operator has. `exchanges` are what the
+   * operator types and what they wait to see before typing it. Returns what
+   * appeared on the terminal, and the shell's history file afterwards.
+   */
+  async function inAShell(name, exchanges) {
+    const history = path.join(scratch, `${name}.history`);
+    const result = await onTerminal(
+      'bash --norc --noprofile -i',
+      environmentOf(arrangement, { HISTFILE: history, HISTCONTROL: '', PS1: 'at-the-prompt> ' }),
+      [...exchanges, { wait: /at-the-prompt> /, type: 'exit' }],
+    );
+    assert.equal(
+      result.typed,
+      exchanges.length + 1,
+      `the session stopped early:\n${result.output}`,
+    );
+    return {
+      output: result.output,
+      history: existsSync(history) ? readFileSync(history, 'utf8') : '',
+    };
+  }
+  const atThePrompt = (line) => ({ wait: /at-the-prompt> /, type: line });
+
+  /** Every file under a directory that was written since these tests began and holds the text. */
+  function writtenSince(directory, text) {
+    const found = run('sh', [
+      '-c',
+      'find "$1" -xdev -type f -newermt "$2" -print0 2>/dev/null | xargs -0 --no-run-if-empty grep --files-with-matches --fixed-strings --binary-files=text -e "$3" 2>/dev/null; true',
+      'search',
+      directory,
+      started.toISOString(),
+      text,
+    ]);
+    return found.stdout.split('\n').filter(Boolean);
+  }
+
+  before(async () => {
+    person = await signUp();
+  });
+
+  it('refuses to print an invitation anywhere but on a terminal', () => {
+    const piped = script(arrangement, 'operator', ['invite:create', '--count', '1']);
+    assert.equal(piped.status, 1);
+    assert.match(piped.output, /only runs with its output on a terminal/);
+    assert.doesNotMatch(piped.output, /Link:|Code:/);
+  });
+
+  it('refuses an address or a code typed after a command, without repeating it', () => {
+    for (const [command, value] of [
+      ['account:suspend', person.address],
+      ['account:delete', person.address],
+      ['invite:revoke', person.invitation],
+      ['data:purge', '--force'],
+    ]) {
+      const refused = script(arrangement, 'operator', [command, value]);
+      assert.equal(refused.status, 2, command);
+      assert.ok(!refused.output.includes(value), `${command} repeated what was typed`);
+    }
+    assert.equal(script(arrangement, 'operator', ['no:such-command']).status, 2);
+    // The account is untouched.
+    assert.equal(sql(`select status from member where email = '${person.address}'`), 'active');
+  });
+
+  it('must be run as root', () => {
+    const asNobody = run(
+      'setpriv',
+      ['--reuid=65534', '--regid=65534', '--clear-groups', 'bash', operator, 'data:purge'],
+      {
+        env: environmentOf(arrangement),
+      },
+    );
+    assert.equal(asNobody.status, 1, asNobody.output);
+    assert.match(asNobody.output, /must be run as root/);
+  });
+
+  it('asks before deleting an account, and deletes nothing without the word', () => {
+    const stopped = script(arrangement, 'operator', ['account:delete'], {
+      input: `${person.address}\nyes\n`,
+    });
+    assert.equal(stopped.status, 1);
+    assert.match(stopped.output, /Nothing was deleted/);
+    assert.equal(sql(`select count(*) from member where email = '${person.address}'`), '1');
+  });
+
+  it('creates and revokes an invitation, suspends and deletes an account, and leaves the address and the codes nowhere', async () => {
+    // Every program running on this machine, written down twenty times a
+    // second for as long as the commands run (two minutes at the most).
+    const sampler = run('sh', [
+      '-c',
+      `(for sample in $(seq 1 2400); do ps -eo args; sleep 0.05; done) > "${scratch}/processes" 2>/dev/null & echo $!`,
+    ]);
+    const samplerPid = sampler.stdout.trim();
+    let invitation;
+    try {
+      // A session at a prompt: an invitation is created, and shown.
+      const first = await inAShell('first', [
+        atThePrompt(`bash ${operator} invite:create --count 1`),
+      ]);
+      invitation = /^Code: (\S+)$/m.exec(first.output)?.[1];
+      assert.ok(invitation, first.output);
+      assert.match(first.history, /invite:create --count 1/);
+      assert.ok(!first.history.includes(invitation), 'the history holds the invitation code');
+
+      // Another: it is revoked, then the account is suspended and deleted.
+      // Each value is typed at the wrapper's question, not after a command.
+      const second = await inAShell('second', [
+        atThePrompt(`bash ${operator} invite:revoke`),
+        { wait: /Invitation code or link[^\n]*: /, type: invitation },
+        atThePrompt(`bash ${operator} account:suspend`),
+        { wait: /Email address of the account: /, type: person.address },
+        atThePrompt(`bash ${operator} account:delete`),
+        { wait: /Email address of the account: /, type: person.address },
+        { wait: /Type DELETE in capital letters[^\n]*: /, type: 'DELETE' },
+      ]);
+      assert.match(second.output, /Invitation code or link/);
+      assert.match(second.output, /Email address of the account/);
+      assert.match(second.output, /Type DELETE in capital letters/);
+      assert.match(
+        second.history,
+        /invite:revoke\n(.*\n)*.*account:suspend\n(.*\n)*.*account:delete\n/,
+      );
+      assert.ok(!second.history.includes(person.address), 'the history holds the address');
+      assert.ok(!second.history.includes(invitation), 'the history holds the invitation code');
+      // The code is not shown while it is typed, and no command repeats the address.
+      assert.ok(
+        !second.output.includes(invitation),
+        'the invitation code was shown as it was typed',
+      );
+      assert.equal(
+        second.output.split(person.address).length - 1,
+        2,
+        'the address appears other than as typed',
+      );
+    } finally {
+      run('kill', [samplerPid]);
+    }
+
+    // Each of them did what it says.
+    // (Asked from a caller that has not used up its allowance, as this
+    // machine has above. The code reaches it on standard input: anything
+    // else about a container is something Docker writes down, and this test
+    // is about to search what Docker wrote.)
+    const check = fromInsideTheNetwork(
+      arrangement,
+      running,
+      `let typed = '';
+       for await (const chunk of process.stdin) typed += chunk;
+       const answer = await fetch('${MEMBER_ORIGIN}/v1/invitations/check', {
+         method: 'POST',
+         headers: { 'X-Client-Platform': 'web', 'X-Client-Version': '0.1.0', 'Content-Type': 'application/json' },
+         body: JSON.stringify({ invitationCode: typed.trim() }),
+       });
+       console.log('status', answer.status, (await answer.json()).code);`,
+      { input: `${invitation}\n` },
+    );
+    assert.match(
+      check.output,
+      /status 400 invitation_not_valid/,
+      'the revoked invitation still works',
+    );
+    assert.equal(sql(`select count(*) from member where email = '${person.address}'`), '0');
+    assert.equal(sql(`select count(*) from closed_account where email = '${person.address}'`), '1');
+    assert.equal((await accountWith(person.cookie)).status, 401);
+
+    // No list of running programs ever held the address or a code.
+    const processes = readFileSync(path.join(scratch, 'processes'), 'utf8');
+    assert.match(processes, /operator account:suspend/, 'the sampler never saw the wrapper run');
+    assert.match(processes, /docker compose .* operator account:delete/);
+    for (const value of [person.address, person.invitation, invitation]) {
+      assert.ok(!processes.includes(value), 'a list of running programs held an address or a code');
+    }
+
+    // Nor does anything the two containers wrote, nor the journal as a whole.
+    for (const service of ['api', 'web']) {
+      const written = logOf(arrangement, service);
+      for (const value of [person.address, person.invitation, invitation, codeIn(person.email)]) {
+        assert.ok(!written.includes(value), `the ${service} log holds an address or a code`);
+      }
+    }
+    if (arrangement.journal) {
+      const journal = must('journalctl', [
+        '--since',
+        `@${Math.floor(started.getTime() / 1000)}`,
+        '--output',
+        'json',
+        '--no-pager',
+        '--quiet',
+      ]);
+      assert.ok(journal.split('\n').length > 10, 'the journal is empty');
+      for (const value of [person.address, person.invitation, invitation]) {
+        assert.ok(!journal.includes(value), 'the journal holds an address or a code');
+      }
+    }
+
+    // Nor anything Docker stores. Every file under its data directory that
+    // was written since these tests began is searched.
+    const dockerData = must('docker', ['info', '--format', '{{.DockerRootDir}}']);
+    const databaseFiles = inspect(
+      containerOf(arrangement, 'postgres'),
+      '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}',
+    );
+    assert.ok(
+      databaseFiles.startsWith(dockerData),
+      'the database keeps its files somewhere unexpected',
+    );
+    for (const [which, code] of [
+      ['the invitation the person joined with', person.invitation],
+      ['the invitation that was created and revoked', invitation],
+    ]) {
+      assert.deepEqual(writtenSince(dockerData, code), [], `${which} is stored on disk`);
+    }
+    const holdingTheAddress = writtenSince(dockerData, person.address);
+    // The database holds it, as the record of the closed account, which
+    // shows the search finds what is there. Nothing else does.
+    assert.ok(holdingTheAddress.length > 0, 'the search found nothing, not even in the database');
+    assert.deepEqual(
+      holdingTheAddress.filter((file) => !file.startsWith(databaseFiles)),
+      [],
+      'the address is stored outside the database',
+    );
+  });
+
+  describe('set-secret', () => {
+    const etc = path.join(scratch, 'secrets-etc');
+    const environment = { PILOT_ETC: etc };
+    const stored = (file) => readFileSync(path.join(etc, file), 'utf8');
+    const good = 'postgresql://app:planted-pass-word@db.example.com:25060/app?sslmode=require';
+
+    before(() => {
+      mkdirSync(etc, { recursive: true });
+      // The database's authority has to be in place first.
+      must('cp', [
+        path.join(arrangement.etc, 'database-ca.crt'),
+        path.join(etc, 'database-ca.crt'),
+      ]);
+    });
+
+    it('makes the signing key itself, takes the other two unseen, and writes files only root can read', () => {
+      const credential = `re_planted_${randomBytes(8).toString('hex')}`;
+      const first = script(arrangement, 'set-secret', [], {
+        input: `${good}\n${credential}\n`,
+        environment,
+      });
+      assert.equal(first.status, 0, first.output);
+
+      for (const file of ['api.env', 'database.env']) {
+        const { mode, uid } = statSync(path.join(etc, file));
+        assert.equal(mode & 0o777, 0o600, file);
+        assert.equal(uid, 0, file);
+      }
+      assert.equal(statSync(etc).mode & 0o777, 0o700);
+      // Nothing half-written is left beside them.
+      assert.deepEqual(readdirSync(etc).sort(), ['api.env', 'database-ca.crt', 'database.env']);
+
+      const key = /^SIGN_IN_CODE_KEY='([A-Za-z0-9_-]{64})'$/m.exec(stored('api.env'))?.[1];
+      assert.ok(key, 'no signing key of 64 characters was stored');
+      assert.match(stored('api.env'), new RegExp(`^RESEND_API_KEY='${credential}'$`, 'm'));
+      // The connection string as given, with the certificate check made full.
+      assert.equal(
+        stored('database.env'),
+        "DATABASE_URL='postgresql://app:planted-pass-word@db.example.com:25060/app?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt'\n",
+      );
+      // It shows none of them.
+      for (const value of [key, credential, 'planted-pass-word', 'db.example.com']) {
+        assert.ok(!first.output.includes(value), 'set-secret showed a value');
+      }
+    });
+
+    it('shows nothing that is typed at its prompt', async () => {
+      // On a terminal, as the operator runs it. This one replaces the
+      // credential of the arrangement itself, which a later test takes into
+      // the running service.
+      const credential = `re_typed_${randomBytes(8).toString('hex')}`;
+      const typed = await onTerminal(
+        commandLine(['bash', path.join(SERVER_SCRIPTS, 'set-secret'), 'RESEND_API_KEY']),
+        environmentOf(arrangement),
+        [{ wait: /not shown while you paste\): /, type: credential }],
+      );
+      assert.equal(typed.status, 0, typed.output);
+      assert.match(typed.output, /not shown while you paste/);
+      assert.ok(!typed.output.includes(credential), 'the credential was shown as it was typed');
+      assert.match(
+        readFileSync(path.join(arrangement.etc, 'api.env'), 'utf8'),
+        new RegExp(`^RESEND_API_KEY='${credential}'$`, 'm'),
+      );
+    });
+
+    it('refuses a connection string the API would refuse, and leaves the stored one as it was', () => {
+      const before = stored('database.env');
+      for (const refused of [
+        'postgres://app:pw@db.example.com/app?sslmode=disable',
+        'postgres://app:pw@db.example.com/app?sslmode=no-verify',
+        'postgres://app:pw@db.example.com/app?SSLMODE=Prefer',
+        'postgres://app:pw@db.example.com/app?sslmode=verify-full&sslmode=allow',
+        'postgres://app:pw@db.example.com/app?ssl=no-verify',
+        'postgres://app:pw@db.example.com/app?sslmode=require&uselibpqcompat=true',
+        'mysql://app:pw@db.example.com/app',
+        "postgres://app:p'w@db.example.com/app",
+        'postgres://app:p w@db.example.com/app',
+        'postgres://app:p$w@db.example.com/app',
+        '',
+      ]) {
+        const result = script(arrangement, 'set-secret', ['DATABASE_URL'], {
+          input: `${refused}\n`,
+          environment,
+        });
+        assert.equal(result.status, 1, refused);
+        assert.match(result.output, /Nothing was changed/, refused);
+        if (refused !== '')
+          assert.ok(!result.output.includes(refused), 'the refusal repeats the value');
+        assert.equal(stored('database.env'), before, refused);
+      }
+    });
+
+    it('keeps the signing key unless told to replace it, and never makes the same one twice', () => {
+      const keyNow = () => /^SIGN_IN_CODE_KEY='(.+)'$/m.exec(stored('api.env'))[1];
+      const first = keyNow();
+      const kept = script(arrangement, 'set-secret', ['SIGN_IN_CODE_KEY'], {
+        input: 'no\n',
+        environment,
+      });
+      assert.equal(kept.status, 0);
+      assert.equal(keyNow(), first);
+      const replaced = script(arrangement, 'set-secret', ['SIGN_IN_CODE_KEY'], {
+        input: 'REPLACE\n',
+        environment,
+      });
+      assert.equal(replaced.status, 0);
+      assert.notEqual(keyNow(), first);
+      assert.ok(!replaced.output.includes(keyNow()));
+      // The other secret in the same file is still there.
+      assert.match(stored('api.env'), /^RESEND_API_KEY='re_planted_/m);
+    });
+
+    it('takes a replaced secret into the service with one command', async () => {
+      // The credential typed two tests ago is what the API uses after this.
+      const before = containerOf(arrangement, 'api');
+      const again = script(arrangement, 'redeploy', ['current']);
+      assert.equal(again.stdout, 'deploy: ok\n', readDeployLog(arrangement));
+      assert.notEqual(containerOf(arrangement, 'api'), before, 'the API was not restarted');
+      assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+    });
+  });
+
+  describe('diagnose', () => {
+    let report = '';
+
+    before(async () => {
+      // Something for each of its three counts. A member whose code cannot
+      // be handed over, because the email service refuses it:
+      const member = await signUp();
+      await emailWindow(running, '/behaviour', { mode: 'refuse' });
+      const asked = await request(running, {
+        method: 'POST',
+        path: '/v1/sign-in/codes',
+        ...json({ email: member.address }),
+      });
+      assert.equal(asked.status, 202);
+      await until('the failed email to be logged', () =>
+        apiEvents(arrangement).some((entry) => entry.reason === 'email_refused'),
+      );
+      await emailWindow(running, '/behaviour', { mode: 'accept' });
+      // A request that reaches the API without the web server's header:
+      const direct = fromInsideTheNetwork(
+        arrangement,
+        running,
+        `const answer = await fetch('http://api:3001/v1/invitations/check', {
+           method: 'POST',
+           headers: { 'X-Client-Platform': 'web', 'X-Client-Version': '0.1.0', 'Content-Type': 'application/json' },
+           body: JSON.stringify({ invitationCode: '${'A'.repeat(43)}' }),
+         });
+         console.log('status', answer.status, (await answer.json()).code);`,
+      );
+      assert.match(direct.output, /status 400 invitation_not_valid/, direct.output);
+      // (Requests refused as too many were made by the tests of the caller's address.)
+      await until('the warning to be logged', () =>
+        apiEvents(arrangement).some((entry) => entry.event === 'caller_address_unusable'),
+      );
+      // The API was restarted a moment ago, and says when it last purged
+      // about five seconds after it starts.
+      await until('the API to have purged', async () => {
+        return (
+          (await request(running, { path: '/v1/health/ready' })).json.lastPurgeAt !== undefined
+        );
+      });
+      const result = script(arrangement, 'diagnose');
+      assert.equal(result.status, 0, result.output);
+      report = result.output;
+    });
+
+    it('says what is deployed, how the containers are, and when the last purge was', () => {
+      const pair = currentPair(arrangement);
+      assert.match(report, new RegExp(`current:  api ${pair.api}\\n +web ${pair.web}`));
+      assert.match(report, /^api\s+running\s/m);
+      assert.match(report, /^web\s+running\s/m);
+      assert.match(report, /^200 \{"status":"ready","lastPurgeAt":"\d{4}-/m);
+      assert.match(report, /^Docker version \d+\./m);
+      assert.match(report, /Filesystem\s+Size/);
+    });
+
+    it('counts failed emails, refused requests and requests without a caller address in the last day', (t) => {
+      assert.match(report, /^emails that could not be handed over: 1$/m);
+      assert.match(report, /^requests with no usable caller address: 1$/m);
+      if (arrangement.journal) {
+        // Two, by the tests of the caller's address above.
+        assert.match(report, /^requests refused as too many \(429\): 2$/m);
+      } else {
+        t.diagnostic(
+          'Without a journal the count of 429 answers starts at the last deploy, and is not checked.',
+        );
+      }
+      assert.match(report, /"reason":"email_refused"/);
+      assert.match(report, /"event":"caller_address_unusable"/);
+      // The readiness checks, which are most of the log, are not most of the report.
+      assert.doesNotMatch(report, /"route":"\/v1\/health\/ready","status":200/);
+    });
+
+    it('prints no setting, no secret and nothing about a person', () => {
+      const secrets = readFileSync(path.join(arrangement.etc, 'api.env'), 'utf8');
+      const planted = {
+        'the signing key': /^SIGN_IN_CODE_KEY='(.+)'$/m.exec(secrets)[1],
+        'the email credential': /^RESEND_API_KEY='(.+)'$/m.exec(secrets)[1],
+        "the database's password": running.databasePassword,
+        'the database address': 'postgres://',
+        'the contact address': 'help@example.com',
+        'the sending address': 'signin@',
+        'the domain': MEMBER_NAME,
+        'the name of a secret': 'SIGN_IN_CODE_KEY',
+        'the name of a setting': 'CORS_ALLOWED_ORIGINS',
+      };
+      for (const [what, value] of Object.entries(planted)) {
+        assert.ok(value.length >= 6);
+        assert.ok(!report.includes(value), `the report holds ${what}`);
+      }
+      assert.doesNotMatch(report, /@example\.com/);
+      // The second guard works: the web server's own lines name the domain,
+      // and the report shows them without it.
+      assert.match(report, /"identifier":"app\.\[hidden\]"/);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('deploying and going back', () => {
+  const quick = { environment: { PILOT_READY_TIMEOUT: '25' } };
+  const journal = JSON.parse(
+    readFileSync(path.join(REPOSITORY, 'apps', 'api', 'drizzle', 'meta', '_journal.json'), 'utf8'),
+  );
+  /** The API image of the running version, with one more migration. */
+  const withMigration = (tag, statement) => {
+    const name = `${String(journal.entries.length).padStart(4, '0')}_arrangement_test`;
+    return buildVariant(
+      tag,
+      `FROM ${API_REPOSITORY}@${first.api}\nCOPY drizzle /workspace/apps/api/drizzle\n`,
+      {
+        [`drizzle/${name}.sql`]: statement,
+        'drizzle/meta/_journal.json': JSON.stringify({
+          ...journal,
+          entries: [
+            ...journal.entries,
+            {
+              idx: journal.entries.length,
+              version: journal.version,
+              when: Date.now(),
+              tag: name,
+              breakpoints: true,
+            },
+          ],
+        }),
+      },
+    );
+  };
+  const deploy = (api, web, options) => script(arrangement, 'deploy.sh', [api, web], options);
+  const runningImage = (service) =>
+    inspect(containerOf(arrangement, service), '{{.Config.Image}}').split('@')[1];
+  const columnExists = () =>
+    sql(
+      "select count(*) from information_schema.columns where table_name = 'member' and column_name = 'arrangement_test_note'",
+    );
+
+  let first;
+  let person;
+
+  before(async () => {
+    first = currentPair(arrangement);
+    person = await signUp();
+    assert.equal((await accountWith(person.cookie)).status, 200);
+  });
+
+  it('accepts two digests and nothing else, and says so in one line', () => {
+    for (const args of [
+      [],
+      [first.api],
+      [first.api, first.web, first.web],
+      [first.api, 'latest'],
+      [`${API_REPOSITORY}@${first.api}`, first.web],
+      [first.api.toUpperCase(), first.web],
+      [`${first.api}; id`, first.web],
+      [first.api.slice(0, -1), first.web],
+    ]) {
+      const result = run('bash', [path.join(SERVER_SCRIPTS, 'deploy.sh'), ...args], {
+        env: environmentOf(arrangement),
+      });
+      assert.equal(result.status, 1, args.join(' '));
+      assert.equal(result.output, 'deploy: failed (arguments)\n', args.join(' '));
+    }
+    assert.deepEqual(currentPair(arrangement), first);
+  });
+
+  it('lets the key of the deploy workflow ask for a deploy of two digests and for nothing else', () => {
+    const gate = (asked) =>
+      run('bash', [path.join(SERVER_SCRIPTS, 'deploy-gate')], {
+        env: {
+          PATH: process.env.PATH,
+          ...(asked === undefined ? {} : { SSH_ORIGINAL_COMMAND: asked }),
+        },
+      });
+    for (const asked of [
+      undefined,
+      '',
+      'bash',
+      `${first.api}`,
+      `${first.api} ${first.web} extra`,
+      `${first.api} ${first.web}; cat /etc/pilot/api.env`,
+      `${first.api}  ${first.web}`,
+      `deploy.sh ${first.api} ${first.web}`,
+    ]) {
+      const result = gate(asked);
+      assert.equal(result.status, 1, asked);
+      assert.equal(result.output, 'deploy: failed (arguments)\n', asked);
+    }
+  });
+
+  it('puts the previous version back by itself when the new one does not become ready, and fails', async () => {
+    // A version whose API starts and never listens.
+    const broken = await publish(
+      buildVariant(
+        'pilot-test-variant/api-broken:latest',
+        `FROM ${API_REPOSITORY}@${first.api}\nCMD ["node", "--eval", "console.log('planted-line-of-a-broken-version'); setInterval(() => {}, 1000)"]\n`,
+      ),
+      API_REPOSITORY,
+    );
+    assert.notEqual(broken, first.api);
+
+    const result = deploy(broken, first.web, quick);
+    assert.equal(result.status, 1);
+    // One line, and nothing of what the broken version wrote.
+    assert.equal(result.output, 'deploy: failed (not-ready-previous-restored)\n');
+
+    // The previous version is the one running, and the one on record.
+    assert.equal(runningImage('api'), first.api);
+    assert.deepEqual(currentPair(arrangement), first);
+    assert.ok(
+      !existsSync(path.join(arrangement.state, 'previous')),
+      'a failed deploy was recorded as a version',
+    );
+    assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+    // Nobody was signed out.
+    assert.equal((await accountWith(person.cookie)).json.email, person.address);
+    // What happened is written down on the server, for root alone.
+    assert.match(readDeployLog(arrangement), /did not become ready/);
+    assert.equal(statSync(path.join(arrangement.state, 'deploy.log')).mode & 0o777, 0o600);
+  });
+
+  it('stops before touching the running version when a migration fails', async () => {
+    const failing = await publish(
+      withMigration(
+        'pilot-test-variant/api-bad-migration:latest',
+        'ALTER TABLE "no_such_table_planted" ADD COLUMN "x" text;\n',
+      ),
+      API_REPOSITORY,
+    );
+    const containers = [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')];
+    const result = deploy(failing, first.web, quick);
+    assert.equal(result.status, 1);
+    assert.equal(result.output, 'deploy: failed (migration)\n');
+    assert.ok(!result.output.includes('no_such_table_planted'));
+    // The same containers as before: nothing was restarted.
+    assert.deepEqual(
+      [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')],
+      containers,
+    );
+    assert.deepEqual(currentPair(arrangement), first);
+    assert.equal((await accountWith(person.cookie)).status, 200);
+    // The detail is on the server.
+    assert.match(readDeployLog(arrangement), /no_such_table_planted/);
+  });
+
+  it('deploys a version with a new migration, goes back to the one before, and signs nobody out', async () => {
+    const second = {
+      api: await publish(
+        withMigration(
+          'pilot-test-variant/api-second:latest',
+          'ALTER TABLE "member" ADD COLUMN "arrangement_test_note" text;\n',
+        ),
+        API_REPOSITORY,
+      ),
+      web: first.web,
+    };
+    assert.equal(columnExists(), '0');
+
+    const forward = deploy(second.api, second.web);
+    assert.equal(forward.output, 'deploy: ok\n', readDeployLog(arrangement));
+    assert.equal(forward.status, 0);
+    assert.equal(runningImage('api'), second.api);
+    assert.equal(columnExists(), '1');
+    assert.deepEqual(currentPair(arrangement), second);
+    assert.equal(
+      readFileSync(path.join(arrangement.state, 'previous'), 'utf8'),
+      `${first.api}\n${first.web}\n`,
+    );
+    assert.equal((await accountWith(person.cookie)).json.email, person.address);
+
+    // Going back is one command, and a deploy like any other.
+    const back = script(arrangement, 'redeploy', ['previous']);
+    assert.equal(back.output, 'deploy: ok\n', readDeployLog(arrangement));
+    assert.equal(runningImage('api'), first.api);
+    assert.deepEqual(currentPair(arrangement), first);
+    assert.equal(
+      readFileSync(path.join(arrangement.state, 'previous'), 'utf8'),
+      `${second.api}\n${second.web}\n`,
+    );
+    // The earlier version runs on the later database: the migration only added.
+    assert.equal(columnExists(), '1');
+    assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+    assert.equal((await accountWith(person.cookie)).json.email, person.address);
+    // And a new person can still sign up on it.
+    const another = await signUp();
+    assert.equal((await accountWith(another.cookie)).status, 200);
+  });
+
+  it('keeps the images of the running version and the one before, and removes older ones', () => {
+    const digests = must('docker', [
+      'image',
+      'ls',
+      '--digests',
+      '--format',
+      '{{.Repository}}@{{.Digest}}',
+    ])
+      .split('\n')
+      .filter((reference) => reference.startsWith(`${API_REPOSITORY}@`))
+      .map((reference) => reference.split('@')[1]);
+    const previous = readFileSync(path.join(arrangement.state, 'previous'), 'utf8').split('\n')[0];
+    assert.deepEqual([...new Set(digests)].sort(), [first.api, previous].sort());
+  });
+
+  it('refuses to run beside another deploy', async () => {
+    const holder = run('sh', [
+      '-c',
+      `flock --nonblock "${arrangement.state}/lock" sleep 3 > /dev/null 2>&1 & sleep 0.5; echo started`,
+    ]);
+    assert.match(holder.output, /started/);
+    const result = deploy(first.api, first.web);
+    assert.equal(result.output, 'deploy: failed (busy)\n');
+    await sleep(3000);
+  });
+
+  it('keeps the certificates across deploys', () => {
+    assert.equal(
+      logOf(arrangement, 'web').match(
+        /"certificate obtained successfully","identifier":"app\.localhost"/g,
+      )?.length,
+      1,
+      'a deploy asked for a new certificate',
+    );
+  });
+});

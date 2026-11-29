@@ -18,6 +18,9 @@ const executablePath = environment.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 
 export default defineConfig({
   testDir: './integration',
+  // The one-origin test of the production arrangement lives in the same
+  // directory and has a configuration of its own (playwright.one-origin.config.mts).
+  testMatch: 'real-api.spec.mts',
   outputDir: './test-results/integration',
   // One API process on one port: the tests take turns, in both projects.
   fullyParallel: false,

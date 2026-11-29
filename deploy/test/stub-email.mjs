@@ -51,6 +51,9 @@ function answer(response, status, value) {
     .writeHead(status, {
       'Content-Type': 'application/json',
       'Content-Length': Buffer.byteLength(body),
+      // A connection for each request. A check that asks again a while later
+      // would otherwise find the one it kept already closed by this end.
+      Connection: 'close',
     })
     .end(body);
 }

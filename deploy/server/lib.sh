@@ -18,6 +18,11 @@ export PILOT_ETC PILOT_STATE
 export COMPOSE_FILE="${PILOT_COMPOSE_FILE:-/opt/pilot/compose.yaml}"
 export COMPOSE_PROJECT_NAME="${PILOT_PROJECT:-pilot}"
 
+# Where root's sign-in to the image registry is kept (`docker login`), said
+# outright: a script started through sudo does not always look in root's own
+# directory by itself.
+export DOCKER_CONFIG="${DOCKER_CONFIG:-/root/.docker}"
+
 SECRETS_FILE="$PILOT_ETC/api.env"
 DATABASE_FILE="$PILOT_ETC/database.env"
 DATABASE_AUTHORITY="$PILOT_ETC/database-ca.crt"

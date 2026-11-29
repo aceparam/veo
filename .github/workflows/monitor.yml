@@ -1,0 +1,116 @@
+# Looks at the deployed service from outside, every 15 minutes (design
+# decision 10), and tells the founder when something is wrong by opening an
+# issue assigned to them. GitHub's own failure email goes to whoever last
+# changed the schedule, which may be an agent, so it is not relied on.
+#
+# THIS WORKFLOW HAS NEVER RUN AGAINST A SERVICE. The checks it runs,
+# deploy/monitor/check.mjs, are tested against the production arrangement on
+# every change (the `arrangement` job of ci.yml), each one failing when what
+# it watches is broken. What is not proved until the service is deployed:
+# the schedule, the secrets, and that an issue is opened and reaches the
+# founder (task 6.2).
+#
+# IT DOES NOTHING until the repository variable MONITORING is set to "on",
+# which is the last step of deploy/PROVISIONING.md. Until then every run is
+# skipped.
+#
+# What it needs, in an environment called `monitoring` that is limited to
+# the main branch and has NO required reviewers (a run every 15 minutes
+# cannot wait for an approval): the secrets DOMAIN and SERVER_ADDRESS, the
+# same two values as in `production`.
+#
+# What it writes is public: the log of each run, and the issue. Neither ever
+# holds the domain, the address or anything the server sent, only which
+# check failed and which of a fixed set of reasons (see check.mjs).
+#
+# Scheduled runs can start late or be dropped when GitHub is busy, and stop
+# altogether after 60 days without activity in a public repository. So the
+# promise is "normally within an hour", and the runbook says to look at the
+# Actions page now and then.
+name: Monitor
+
+on:
+  schedule:
+    # Not on the hour, when most schedules run and runs are most often late.
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the service from outside
+    if: ${{ vars.MONITORING == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: monitoring
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      # No option is given: the limits are the ones written in check.mjs.
+      - name: Run the checks
+        id: checks
+        env:
+          DOMAIN: ${{ secrets.DOMAIN }}
+          SERVER_ADDRESS: ${{ secrets.SERVER_ADDRESS }}
+        run: |
+          set -uo pipefail
+          node deploy/monitor/check.mjs > "$RUNNER_TEMP/checks.txt"
+          status=$?
+          cat "$RUNNER_TEMP/checks.txt"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      # One open issue at a time. While the service is unwell the issue is
+      # kept up to date; when it is well again the issue is closed.
+      - name: Tell the founder
+        if: ${{ always() && steps.checks.outputs.status != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.checks.outputs.status }}
+          FOUNDER: ${{ vars.FOUNDER_LOGIN || github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create monitoring --repo "$GITHUB_REPOSITORY" --color B60205 \
+            --description "Opened by the monitoring workflow" --force > /dev/null
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --label monitoring --state open --limit 1 --json number --jq '.[0].number // empty')"
+          {
+            echo "The check of the service from outside, at $(date --utc '+%Y-%m-%d %H:%M') UTC:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/checks.txt"
+            echo '```'
+            echo
+            echo "On the server, \`sudo pilot-diagnose\` collects what to look at; the runbook says what each line means."
+            echo "This issue is updated at every check and closed by itself when all of them pass. Run: $RUN_URL"
+          } > "$RUNNER_TEMP/issue.md"
+          if [ "$STATUS" != "0" ]; then
+            if [ -n "$open" ]; then
+              gh issue edit "$open" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/issue.md" > /dev/null
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "The service is not well" \
+                --label monitoring --assignee "$FOUNDER" --body-file "$RUNNER_TEMP/issue.md" > /dev/null
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --repo "$GITHUB_REPOSITORY" \
+              --comment "Every check passes again, at $(date --utc '+%Y-%m-%d %H:%M') UTC." > /dev/null
+          fi
+
+      - name: Fail the run when a check failed
+        if: ${{ steps.checks.outputs.status != '0' }}
+        run: exit 1

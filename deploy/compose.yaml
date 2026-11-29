@@ -92,7 +92,7 @@ services:
     restart: unless-stopped
     <<: *confined
     # No `ports`: the API must not answer on any port of the server. A test
-    # (scripts/compose.test.mjs) fails if one is added.
+    # (scripts/deploy-arrangement.test.mjs) fails if one is added.
     env_file:
       - ${PILOT_STATE:-/var/lib/pilot}/api-settings.env
       - ${PILOT_ETC:-/etc/pilot}/database.env

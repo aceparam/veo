@@ -152,7 +152,10 @@ export function readSettings(environment) {
       );
     }
   }
-  if (documentVersionsSet.length > 0 && documentVersionsSet.length < DOCUMENT_VERSION_NAMES.length) {
+  if (
+    documentVersionsSet.length > 0 &&
+    documentVersionsSet.length < DOCUMENT_VERSION_NAMES.length
+  ) {
     for (const name of DOCUMENT_VERSION_NAMES.filter((each) => value(each) === undefined)) {
       problems.push(
         `${name} is not set, and another document version is: set all three, or none to leave sign-up unavailable`,
