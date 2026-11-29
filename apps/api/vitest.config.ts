@@ -20,6 +20,11 @@ if (testDatabaseUrl) process.env.TEST_DATABASE_URL = testDatabaseUrl;
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
+    // Several tests start the real service or the migrate command as a Node
+    // process, sometimes twice in one test. On a busy CI machine one start
+    // takes 1.5 to 2.7 seconds, which reached the default limit of 5 seconds.
+    // The limit only guards against a test that hangs.
+    testTimeout: 30_000,
     globalSetup: ['test/support/global-setup.ts'],
   },
 });
