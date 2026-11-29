@@ -25,6 +25,13 @@ Each of these has a README with its rules and layout; read it before changing
 that code. The change's `design.md` records the decisions and, under
 `## Review`, what is still open.
 
+- The founder works alone, with Claude, and has no registered company yet.
+  The running-cost budget is about USD 50 a month. The first release is an
+  invite-only pilot on the web for a handful of people the founder knows,
+  targeted for mid-December 2026: email sign-in, no phone OTP, no public app
+  store listing.
+- Members will mostly open the web app on a phone. Every web screen must
+  render properly at phone width, and is tested there.
 - India is the confirmed first market. The kinds of personal data handled and
   the monetization model are still undecided. The privacy, legal and
   compliance personas depend on those answers, so ask the user rather than
