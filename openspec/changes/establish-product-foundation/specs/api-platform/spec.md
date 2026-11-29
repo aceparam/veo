@@ -18,8 +18,12 @@ standard error shape.
 - **THEN** the API responds with status 200
 
 #### Scenario: Unknown route
-- **WHEN** a client requests a path that is not a defined route
+- **WHEN** a client that has identified itself and is on a supported version requests a path that is not a defined route
 - **THEN** the API responds with status 404 and a body in the standard error shape with code `not_found`
+
+#### Scenario: Unknown route from an outdated app
+- **WHEN** an Android or iOS app older than the minimum supported version requests a path that is not a defined route
+- **THEN** the API responds with status 426 and code `update_required`, so an old app calling a route that no longer exists is told to update
 
 ### Requirement: Standard error shape
 Surface: both. Every error response SHALL be JSON containing a stable

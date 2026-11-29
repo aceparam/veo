@@ -43,13 +43,13 @@
 
 ## 5. Public site
 
-- [ ] 5.1 Create `apps/site` with a statically rendered landing page using catalogue wording; verify with a Playwright test that the description is visible with scripts disabled
-- [ ] 5.2 Add the not-found page linking back to the landing page; verify by test the 404 status and the link
-- [ ] 5.3 Make routes non-indexable by default with the landing page marked public; verify by test that the landing page permits indexing and an unmarked route does not
-- [ ] 5.4 Verify with a Playwright test that loading the landing page sets no cookie and makes no request to a third-party host
-- [ ] 5.5 Add axe checks for the landing and not-found pages, keyboard operation, declared page language and a readable layout at 200 percent text size; verify all pass with no violations
-- [ ] 5.6 Add the performance budget check (largest content 2.5 s, layout shift 0.1, blocking time 200 ms, 170 KB compressed first-load script, mobile profile); verify it passes, and verify it fails when a threshold is temporarily lowered
-- [ ] 5.7 Write `apps/site/README.md` covering how to run, test and check the budget, and verify each documented command runs as written
+- [x] 5.1 Create `apps/site` with a statically rendered landing page using catalogue wording; verify with a Playwright test that the description is visible with scripts disabled
+- [x] 5.2 Add the not-found page linking back to the landing page; verify by test the 404 status and the link
+- [x] 5.3 Make routes non-indexable by default with the landing page marked public; verify by test that the landing page permits indexing and an unmarked route does not
+- [x] 5.4 Verify with a Playwright test that loading the landing page sets no cookie and makes no request to a third-party host
+- [x] 5.5 Add axe checks for the landing and not-found pages, keyboard operation, declared page language and a readable layout at 200 percent text size; verify all pass with no violations
+- [x] 5.6 Add the performance budget check (largest content 2.5 s, layout shift 0.1, blocking time 200 ms, 170 KB compressed first-load script, mobile profile); verify it passes, and verify it fails when a threshold is temporarily lowered
+- [x] 5.7 Write `apps/site/README.md` covering how to run, test and check the budget, and verify each documented command runs as written
 
 ## 6. Member web measurement
 

@@ -135,6 +135,12 @@ to the repository as the published baseline.
   middleware entirely; `/v1/config` requires identification but is exempt
   from the version rejection, so an outdated app can still learn what the
   minimum is.
+- The identification and version rules run before route lookup. A request
+  to a path that is not a route is therefore answered 400 when it carries no
+  identification, 426 when it comes from an outdated app, and 404 only for an
+  identified client on a supported version. This was settled during
+  implementation: an old app calling a route that has since been retired
+  should be told to update, not shown a not-found error.
 - Minimum versions and feature flags come from server environment
   configuration for now. Moving them to the database later does not change
   the contract.
