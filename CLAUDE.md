@@ -185,14 +185,15 @@ Run and check:
 | `pnpm lint` | ESLint and the Prettier check. `pnpm format` rewrites files. |
 | `pnpm typecheck` | Type-checks every workspace. |
 | `pnpm test` | Tool tests, package tests, member component tests, API tests against Postgres, and the site's browser tests. |
-| `pnpm --filter @app/member test:e2e` | Member web browser tests: every shell state, accessibility, keyboard, large text. |
-| `pnpm --filter @app/member test:integration` | Member web in a browser against the real API and Postgres. |
+| `pnpm --filter @app/member test:e2e` | Member web browser tests with the API stubbed, at desktop and phone size: every screen and journey, accessibility, keyboard, large text. CI also runs them in WebKit at iPhone size, which this machine cannot. |
+| `pnpm --filter @app/member test:integration` | Member web in a browser against the real API and Postgres: the whole sign-up, sign-in and delete-account journey, at desktop and phone size. Uses the test database. |
 | `pnpm --filter @app/site budget` | The site's performance budget. Fails when a limit is exceeded. |
 | `pnpm --filter @app/api contract:check` | Fails on a breaking change to the API contract. CI adds `--baseline-ref origin/main`. |
 | `pnpm check:licences` | Fails on a dependency licence the policy in `scripts/licence-policy.mjs` does not allow. |
 | `pnpm check:secrets` | Scans the history and the current files for credentials. |
 | `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
 | `openspec validate --all --strict` | Validates the specs and changes. |
+| `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions` and `data:purge` are run the same way; `apps/api/README.md` describes each. |
 
 To work on one workspace, filter: `pnpm --filter @app/api test`,
 `pnpm --filter @app/site dev`. After changing the contract, run

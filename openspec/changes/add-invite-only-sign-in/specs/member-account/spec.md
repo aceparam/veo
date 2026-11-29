@@ -20,12 +20,15 @@ accept it.
 
 ### Requirement: Agreements recorded at sign-up
 Surface: both. Before an account is created the person SHALL tick three
-separate boxes, none ticked in advance: a declaration that they are 18 or
-older; consent to their email address being used to create the account and
-sign them in; and acceptance of the terms, which SHALL contain no consent to
-data use. The service SHALL record each with the version of the wording or
-document shown and the time. Personal data: these records are kept as
-evidence of what the person agreed to.
+separate boxes, none ticked in advance: a declaration of being 18 or older;
+consent to their email address being used to create the account, to sign them
+in and to send essential messages about the account; and acceptance of the
+terms. The service SHALL record each with the version shown and the time.
+Personal data: kept as evidence of what the person agreed to.
+
+#### Scenario: The terms carry no consent to data use
+- **WHEN** a person accepts the terms
+- **THEN** that acceptance is recorded separately from the consent to email use, and is not treated as consent to any use of their data
 
 #### Scenario: All three given
 - **WHEN** a person ticks all three and completes sign-up
@@ -82,9 +85,17 @@ old account.
 Surface: both. Personal data: when an account is deleted the service SHALL
 keep one closed-account record holding the email address, the dates of
 joining and deletion, and the agreements, where no route can read it, and
-SHALL delete it 180 days later. It is kept because Indian rules may require
-registration details to be retained after an account closes. The delete
-screen SHALL say this plainly before any code is requested.
+SHALL delete it 180 days later. The account's earlier account events SHALL be
+deleted with the account. The delete screen SHALL say what is kept, for how
+long and why before any code is requested.
+
+#### Scenario: Why the record is kept
+- **WHEN** a person reads the delete-account screen
+- **THEN** it gives both reasons: Indian rules for online services may require registration details to be kept after an account closes, which is not yet confirmed for this service, and the record is evidence of what the person agreed to
+
+#### Scenario: The record does not identify the old account
+- **WHEN** an account is deleted
+- **THEN** the closed-account record does not hold the deleted account's identifier
 
 #### Scenario: Deletion explained first
 - **WHEN** a person opens the delete-account screen
@@ -93,6 +104,10 @@ screen SHALL say this plainly before any code is requested.
 #### Scenario: Closed-account record expires
 - **WHEN** 180 days have passed since an account was deleted
 - **THEN** its closed-account record no longer exists
+
+#### Scenario: Sign-in history goes with the account
+- **WHEN** an account is deleted
+- **THEN** the account events recorded for it before the deletion no longer exist, and nothing stored links the closed-account record to the event that records the deletion except the time
 
 #### Scenario: Closed record is not reachable
 - **WHEN** any client calls any route

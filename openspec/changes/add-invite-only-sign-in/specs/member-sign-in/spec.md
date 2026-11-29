@@ -89,6 +89,10 @@ account.
 - **WHEN** a person enters text that is not an email address
 - **THEN** the app says so beside the field and no request for a code is made
 
+#### Scenario: Address with characters the service does not accept
+- **WHEN** a person enters an address containing anything other than unaccented letters, digits and the characters `.`, `_`, `%`, `+` and `-` before the `@`, or anything other than unaccented letters, digits, `.` and `-` after it
+- **THEN** it is treated as not an email address, by the app and by the API
+
 ### Requirement: Advice to use a personal address
 Surface: both. The screens that ask for an email address SHALL advise the
 person to use a personal address and not one provided by an employer, because
@@ -330,7 +334,8 @@ listens on the local machine alone.
 Surface: both. The service SHALL record when an account is created, signed
 in to, suspended, restored or deleted, and when an operator command acts on
 it. Personal data: each record holds the account's identifier, the kind of
-event and the time, and nothing else. Records are deleted after 90 days.
+event and the time, and nothing else. Records are deleted after 90 days, or
+when the account is deleted, except the record of the deletion itself.
 
 #### Scenario: Sign-in recorded
 - **WHEN** a member signs in
