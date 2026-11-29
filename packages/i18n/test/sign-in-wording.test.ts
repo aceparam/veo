@@ -91,6 +91,7 @@ const screens = {
     'member.account.agreements.emailUse',
     'member.account.agreements.terms',
     'member.account.agreements.when',
+    'member.account.contact',
     'member.account.signOut',
     'member.account.delete',
     'member.account.home',
@@ -255,13 +256,66 @@ describe('what the screens must say', () => {
 
   it('gives the short notice: what is kept, why, how to withdraw, the contact and how to complain', () => {
     expect(say('member.signUp.notice.collected')).toContain('email address');
-    expect(say('member.signUp.notice.use')).toContain('codes for signing in');
-    expect(say('member.signUp.notice.withdraw')).toContain('delete your account');
+    expect(say('member.signUp.notice.use')).toContain('sign-in codes');
+    expect(say('member.signUp.notice.withdraw')).toContain('Delete your account');
     expect(t('member.signUp.notice.contact', { contactAddress: 'help@example.com' })).toContain(
       'help@example.com',
     );
     expect(say('member.signUp.notice.complain')).toContain('complain');
     expect(say('member.documents.privacyNotice')).toContain('privacy notice');
+  });
+
+  it('says in the notice everything that is kept, not only the address', () => {
+    const collected = say('member.signUp.notice.collected');
+    for (const kept of [
+      'what you agree to',
+      'the times you sign in',
+      'last used',
+      'the website or the app',
+      'changes to your account',
+    ]) {
+      expect(collected).toContain(kept);
+    }
+    // The counts kept to stop misuse, and for how long.
+    const use = say('member.signUp.notice.use');
+    expect(use).toContain('count sign-in attempts for up to a day');
+    expect(use).toContain('coded form of your email address and internet address');
+    // Never called anonymous: a coded form of an address is still about a person.
+    expect(`${collected} ${use}`.toLowerCase()).not.toMatch(/anonym/);
+  });
+
+  it('does not read as if deleting the account removes everything: it says a record is kept, and for how long', () => {
+    const withdraw = t('member.signUp.notice.withdraw', { days: 180 });
+    expect(withdraw).toContain('we keep a small record for up to 180 days and then delete it');
+    expect(withdraw).toContain('The delete page says what it holds');
+  });
+
+  it('names the account page in the notice by the title that page really has', () => {
+    expect(say('member.signUp.notice.withdraw')).toContain(
+      `from the ${say('member.account.title')} page`,
+    );
+    expect(say('member.home.account')).toBe(say('member.account.title'));
+  });
+
+  it('asks for consent to everything the address is used for: the account, signing in and essential messages', () => {
+    for (const key of [
+      'member.signUp.emailUse.label',
+      'member.account.agreements.emailUse',
+    ] as const) {
+      const message = say(key);
+      expect(message, key).toMatch(/to create (my|your) account/);
+      expect(message, key).toMatch(/to sign (me|you) in/);
+      expect(message, key).toMatch(/to send (me|you) essential messages about (my|your) account/);
+    }
+    // The notice says the same of the address, in the same words.
+    expect(say('member.signUp.notice.use')).toContain('essential messages about your account');
+  });
+
+  it('tells a signed-in person how to reach us and how to ask for a copy of what we hold', () => {
+    const contact = t('member.account.contact', { contactAddress: 'help@example.com' });
+    expect(contact).toBe(
+      'To get a copy of what we hold about you, or to ask a question, write to us at help@example.com.',
+    );
   });
 
   it('has three separate boxes, and names each one that is missing', () => {
@@ -324,8 +378,20 @@ describe('what the screens must say', () => {
     expect(say('member.deleteAccount.removed')).toContain('straight away');
     expect(t('member.deleteAccount.kept', { days: 180 })).toContain('180 days');
     expect(say('member.deleteAccount.kept')).toContain('email address');
-    expect(say('member.deleteAccount.why')).toContain('rules in India');
+    // Both reasons for keeping the record, and that the first is not settled.
+    const why = say('member.deleteAccount.why');
+    expect(why).toContain('for two reasons');
+    expect(why).toContain('Indian rules for online services can require');
+    expect(why).toContain('We are not yet sure that rule applies to us');
+    expect(why).toContain('lets us show what you agreed to');
+    expect(why).not.toMatch(/\bmust\b|\bthe law requires\b|\bwe are required\b/i);
     expect(say('member.deleteAccount.cannotUndo')).toContain('cannot be undone');
+    // Coming back means a new account. It does not claim the two are unlinked:
+    // both would carry the same address while the record is kept.
+    expect(say('member.deleteAccount.cannotUndo')).toContain(
+      'you would start again with a new account',
+    );
+    expect(say('member.deleteAccount.cannotUndo')).not.toContain('no link');
     expect(t('member.deleteAccount.done.body', { days: 180 })).toContain('180 days');
   });
 

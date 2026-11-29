@@ -76,6 +76,27 @@ describe(`the account screen on ${testPlatform}`, () => {
     expect(when('terms')).toHaveTextContent('On February 3, 2027. Version terms-2.');
   });
 
+  it('says how to reach us, and how to ask for a copy of what we hold, with the contact address', async () => {
+    await openAccount(stubApi());
+
+    expect(screen.getByTestId('account-contact')).toHaveTextContent(
+      'To get a copy of what we hold about you, or to ask a question, write to us at help@example.com.',
+    );
+    expect(screen.getByTestId('account-contact')).toHaveTextContent(
+      t('member.account.contact', { contactAddress: 'help@example.com' }),
+    );
+  });
+
+  it('shows the contact address the app was built with, the one setting the sign-in screen shows too', async () => {
+    await openAccount(stubApi(), {
+      environment: { contact: { email: 'support@example.com', replyDays: 2 } },
+    });
+
+    expect(screen.getByTestId('account-contact')).toHaveTextContent(
+      'To get a copy of what we hold about you, or to ask a question, write to us at support@example.com.',
+    );
+  });
+
   it('offers signing out, deleting the account, and the way back to home', async () => {
     await openAccount(stubApi());
 

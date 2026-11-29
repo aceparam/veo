@@ -110,7 +110,7 @@ export function signInEmail(code: string, contactAddress: string, replyDays: num
 | `member.signUp.*`         | The sign-up screen: title, introduction, the short notice (`notice.title`, `.collected`, `.use`, `.withdraw`, `.contact`, `.complain`), the three boxes (`age`, `emailUse`, `terms`, each with `label` and `missing`), the button, `outOfDate` when the documents changed, `unavailable` when sign-up cannot be offered, and the link to sign-in. |
 | `member.signIn.*`         | The sign-in screen: title, introduction, the button, `again` for a session that ended during use, and the note and link for a person with an invitation.                                                                                                                                                                                          |
 | `member.code.*`           | Entering a code: title, explanation, `validity`, the field and its error, the button, the one `notAccepted` message, `expired` for the app's own timer, `sendAgain`, `sentAgain`, `noEmail` and `changeEmail`.                                                                                                                                    |
-| `member.account.*`        | The account screen: title, the address and joining date, the three agreements (`agreements.age18OrOver`, `.emailUse`, `.terms`) with `agreements.when`, sign out, delete, and the way back.                                                                                                                                                       |
+| `member.account.*`        | The account screen: title, the address and joining date, the three agreements (`agreements.age18OrOver`, `.emailUse`, `.terms`) with `agreements.when`, `contact` (how to reach us and ask for a copy of what we hold), sign out, delete, and the way back.                                                                                       |
 | `member.deleteAccount.*`  | Deleting the account: what is `removed`, what is `kept`, `why`, `cannotUndo`, the `confirmation` sentence and buttons, the code screen (`code.title`, `.body`, `.sentAgain`, `.submit`) and the final screen (`done.title`, `.body`, `.action`).                                                                                                  |
 | `email.signIn.*`          | The email carrying a code to sign in or to finish creating an account: `subject`, then `code`, `validity`, `neverShare` and `notRequested`, one per paragraph.                                                                                                                                                                                    |
 | `email.deleteAccount.*`   | The email carrying a code to confirm deleting an account, with the same five entries in its own wording.                                                                                                                                                                                                                                          |
@@ -127,9 +127,9 @@ placeholder that is not listed for it in `test/placeholders.ts`.
 | Placeholder        | In                                                                                                                  | What to pass                                                                                                          |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `{email}`          | `member.home.signedInAs`, `member.code.body`, `member.deleteAccount.confirmation`, `member.deleteAccount.code.body` | The email address, as the person typed it or as the account gives it.                                                 |
-| `{contactAddress}` | `member.contact.address`, `member.signUp.notice.contact`, `email.contact.address`                                   | The contact email address, from configuration.                                                                        |
+| `{contactAddress}` | `member.contact.address`, `member.signUp.notice.contact`, `member.account.contact`, `email.contact.address`         | The contact email address, from configuration.                                                                        |
 | `{days}`           | `member.contact.replyTime.many`, `email.contact.replyTime.many`                                                     | The number of working days within which we reply, from configuration. Use `replyTime.one` for 1.                      |
-| `{days}`           | `member.deleteAccount.kept`, `member.deleteAccount.done.body`                                                       | `CLOSED_ACCOUNT_RETENTION_DAYS` from `@app/contract`.                                                                 |
+| `{days}`           | `member.signUp.notice.withdraw`, `member.deleteAccount.kept`, `member.deleteAccount.done.body`                      | `CLOSED_ACCOUNT_RETENTION_DAYS` from `@app/contract`.                                                                 |
 | `{minutes}`        | `member.code.validity`, `email.signIn.validity`, `email.deleteAccount.validity`                                     | `SIGN_IN_CODE_LIFETIME_MINUTES` from `@app/contract`.                                                                 |
 | `{minutes}`        | `member.error.tooManyRequests.many`                                                                                 | The wait in whole minutes, rounded up from `retryAfterSeconds`. Use `.one` for 1 and `.later` when no wait was given. |
 | `{date}`           | `member.account.joined`, `member.account.agreements.when`                                                           | The date, written out for the person's locale.                                                                        |
@@ -147,6 +147,22 @@ placeholder that is not listed for it in `test/placeholders.ts`.
   not say what the product is for: a subject can be read on a locked phone.
 - The short notice on the sign-up screen is information. The person is not
   asked to accept it; the three boxes are separate.
+- The notice says everything that is kept, not only the address, and that a
+  record stays for a time after an account is deleted. The delete screen
+  gives both reasons for that record and says the first is not yet settled.
+  A coded form of an address is never called anonymous.
+
+### The wording people agree to
+
+The short notice (`member.signUp.notice.*`) and the labels of the three boxes
+(`member.signUp.age.label`, `member.signUp.emailUse.label`,
+`member.signUp.terms.label`) are what a person is shown and agrees to. The
+service records each agreement with a version, and that version stands for
+these exact words. `test/agreed-wording.test.ts` holds the words and fails
+when any of them changes: this wording is what people agree to, so when it
+changes, raise the document versions in the API's settings
+(`DOCUMENT_PRIVACY_NOTICE_VERSION`, `DOCUMENT_AGE_DECLARATION_VERSION`,
+`DOCUMENT_TERMS_VERSION`) and then update the pinned text.
 
 ## Adding wording
 

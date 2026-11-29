@@ -53,10 +53,18 @@ describe(`deleting the account on ${testPlatform}`, () => {
       expect(said).toContain(
         'your email address, the date you joined, the date you deleted your account, and what you agreed to',
       );
-      // Why.
-      expect(said).toContain('rules in India may require us to keep registration details');
-      // Cannot be undone.
+      // Why: both reasons, and that the first is not yet settled.
+      expect(said).toContain('We keep it for two reasons.');
+      expect(said).toContain(
+        'Indian rules for online services can require registration details to be kept for this long after an account is closed.',
+      );
+      expect(said).toContain('We are not yet sure that rule applies to us');
+      expect(said).toContain(
+        'It also lets us show what you agreed to if a question comes up later.',
+      );
+      // Cannot be undone, and what coming back would mean.
       expect(said).toContain('This cannot be undone.');
+      expect(said).toContain('you would start again with a new account');
       // Where the code will go.
       expect(said).toContain(`To confirm, we will send a code to ${email}.`);
 

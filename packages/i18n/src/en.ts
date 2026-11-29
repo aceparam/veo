@@ -42,7 +42,8 @@ export const en = {
     'Use your personal email address, not one from an employer. An employer can read a work mailbox and may close it.',
   'member.email.invalid': 'Enter an email address, for example name@example.com.',
 
-  // How to reach us. Shown on the sign-in screen and in the short notice.
+  // How to reach us. Shown on the sign-in screen; the short notice and the
+  // account screen have their own sentences with the same address.
   // The address and the number of days come from configuration.
   'member.contact.address': 'Need help? Write to us at {contactAddress}.',
   'member.contact.replyTime.one': 'We reply within 1 working day.',
@@ -85,13 +86,22 @@ export const en = {
   'member.signUp.intro':
     'Your invitation is valid. To create your account we only need your email address.',
   // The short notice. It is information for the person; they are not asked to accept it.
+  //
+  // The notice and the labels of the three boxes below are what a person is
+  // shown and agrees to, and the versions recorded with their agreement stand
+  // for these exact words. Changing any of them means raising the document
+  // versions in the API's settings; `test/agreed-wording.test.ts` holds the
+  // words and fails until that has been thought about.
+  //
+  // "the Your account page" in `withdraw` is the title of the account screen,
+  // `member.account.title`. A test keeps the two the same.
   'member.signUp.notice.title': 'What we do with your details',
   'member.signUp.notice.collected':
-    'We keep your email address, a record of what you agree to on this page, and a record of when you sign in.',
+    'We keep your email address and a record of what you agree to on this page. We also keep the times you sign in and last used {productName}, whether you used the website or the app, and changes to your account, such as closing it.',
   'member.signUp.notice.use':
-    'We use your email address to send you codes for signing in and essential messages about your account. We keep the records to keep you signed in and to show what you agreed to.',
+    'We use your email address to send you sign-in codes and essential messages about your account. We use the other records to keep you signed in, to keep your account safe and to show what you agreed to. To stop misuse, we count sign-in attempts for up to a day, using a coded form of your email address and internet address.',
   'member.signUp.notice.withdraw':
-    'You can change your mind at any time: delete your account from the Your account page, or write to us.',
+    'You can change your mind at any time. Delete your account from the Your account page, or write to us. After that we keep a small record for up to {days} days and then delete it. The delete page says what it holds.',
   'member.signUp.notice.contact': 'Our address for questions is {contactAddress}.',
   'member.signUp.notice.complain':
     'To complain about how we handle your details, write to us at that address. The full privacy notice explains what else you can do.',
@@ -99,7 +109,7 @@ export const en = {
   'member.signUp.age.label': 'I am 18 years old or older.',
   'member.signUp.age.missing': 'Tick this box to confirm that you are 18 or older.',
   'member.signUp.emailUse.label':
-    'I agree that {productName} may use my email address to create my account and to sign me in.',
+    'I agree that {productName} may use my email address to create my account, to sign me in and to send me essential messages about my account.',
   'member.signUp.emailUse.missing':
     'Tick this box to agree to the use of your email address. We cannot create your account without it.',
   'member.signUp.terms.label': 'I accept the terms.',
@@ -150,9 +160,12 @@ export const en = {
   'member.account.agreements.title': 'What you agreed to',
   'member.account.agreements.age18OrOver': 'You declared that you are 18 years old or older.',
   'member.account.agreements.emailUse':
-    'You agreed that {productName} may use your email address to create your account and to sign you in.',
+    'You agreed that {productName} may use your email address to create your account, to sign you in and to send you essential messages about your account.',
   'member.account.agreements.terms': 'You accepted the terms.',
   'member.account.agreements.when': 'On {date}. Version {version}.',
+  // How a signed-in person reaches us, and asks for a copy of what we hold.
+  'member.account.contact':
+    'To get a copy of what we hold about you, or to ask a question, write to us at {contactAddress}.',
   'member.account.signOut': 'Sign out',
   'member.account.delete': 'Delete your account',
   'member.account.home': 'Back to home',
@@ -164,10 +177,12 @@ export const en = {
     'If you delete your account, we remove it straight away. You are signed out on every phone and computer, and your email address can no longer be used to sign in.',
   'member.deleteAccount.kept':
     'We keep one record for {days} days and then delete it too. It holds your email address, the date you joined, the date you deleted your account, and what you agreed to when you joined.',
+  // Both reasons, and that the first is not settled: whether the rule applies
+  // to us is a question for a lawyer. Reword when it is answered.
   'member.deleteAccount.why':
-    'We keep it because rules in India may require us to keep registration details for a time after an account is closed. It cannot be seen in {productName} and cannot be used to sign in.',
+    'We keep it for two reasons. Indian rules for online services can require registration details to be kept for this long after an account is closed. We are not yet sure that rule applies to us, so we keep the record to be safe. It also lets us show what you agreed to if a question comes up later. It cannot be seen in {productName} and cannot be used to sign in.',
   'member.deleteAccount.cannotUndo':
-    'This cannot be undone. To come back you would need a new invitation, and your new account would have no link to this one.',
+    'This cannot be undone. To come back you would need a new invitation, and you would start again with a new account.',
   'member.deleteAccount.confirmation': 'To confirm, we will send a code to {email}.',
   'member.deleteAccount.sendCode': 'Send me a code',
   'member.deleteAccount.cancel': 'Keep my account',

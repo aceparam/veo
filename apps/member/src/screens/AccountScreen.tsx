@@ -27,11 +27,12 @@ export interface AccountScreenProps {
 
 /**
  * Everything the service holds for the person to see: the email address they
- * signed up with, the date they joined, and what they agreed to and when.
- * From here they can sign out or go on to delete the account.
+ * signed up with, the date they joined, and what they agreed to and when,
+ * with the address to write to for a copy of it or with a question. From
+ * here they can sign out or go on to delete the account.
  */
 export function AccountScreen({ account }: AccountScreenProps) {
-  const { signOut } = useShell();
+  const { contact, signOut } = useShell();
   const announce = useAnnounce();
   const { sending, sendingMessage, run } = useSubmission();
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,6 +72,10 @@ export function AccountScreen({ account }: AccountScreenProps) {
           </AppText>
         </View>
       ))}
+
+      <AppText testID="account-contact">
+        {t('member.account.contact', { contactAddress: contact.email })}
+      </AppText>
 
       <AppLink label={t('member.account.home')} href="/" testID="home-link" />
       <FormMessage problem={problem} sending={sending ? sendingMessage : null} testID="account" />

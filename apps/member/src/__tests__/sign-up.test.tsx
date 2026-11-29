@@ -2,6 +2,7 @@
 // on the screen", "One is missing", "Sign-up form"; from specs/member-sign-in:
 // "Advice shown", "Not an email address"; and from specs/member-app-shell:
 // "Error beside the field".
+import { CLOSED_ACCOUNT_RETENTION_DAYS } from '@app/contract';
 import { createTranslator } from '@app/i18n';
 import { screen, within } from '@testing-library/react-native';
 
@@ -71,7 +72,14 @@ describe(`the sign-up screen on ${testPlatform}`, () => {
     // address and how to complain: all there, without following a link.
     expect(notice.getByText(t('member.signUp.notice.collected'))).toBeOnTheScreen();
     expect(notice.getByText(t('member.signUp.notice.use'))).toBeOnTheScreen();
-    expect(notice.getByText(t('member.signUp.notice.withdraw'))).toBeOnTheScreen();
+    // How long a record stays after deletion comes from the contract: 180 days.
+    expect(
+      notice.getByText(t('member.signUp.notice.withdraw', { days: CLOSED_ACCOUNT_RETENTION_DAYS })),
+    ).toBeOnTheScreen();
+    expect(
+      notice.getByText(/we keep a small record for up to 180 days and then delete it/),
+    ).toBeOnTheScreen();
+    expect(notice.queryByText(/\{|\}/)).toBeNull();
     expect(notice.getByText('Our address for questions is help@example.com.')).toBeOnTheScreen();
     expect(notice.getByText(t('member.signUp.notice.complain'))).toBeOnTheScreen();
 

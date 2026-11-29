@@ -1,5 +1,5 @@
 import type { Documents } from '@app/contract';
-import { emailAddressSchema } from '@app/contract';
+import { CLOSED_ACCOUNT_RETENTION_DAYS, emailAddressSchema } from '@app/contract';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
@@ -184,7 +184,9 @@ export function SignUpScreen({
         <AppText variant="heading">{t('member.signUp.notice.title')}</AppText>
         <AppText>{t('member.signUp.notice.collected')}</AppText>
         <AppText>{t('member.signUp.notice.use')}</AppText>
-        <AppText>{t('member.signUp.notice.withdraw')}</AppText>
+        <AppText>
+          {t('member.signUp.notice.withdraw', { days: CLOSED_ACCOUNT_RETENTION_DAYS })}
+        </AppText>
         <AppText>{t('member.signUp.notice.contact', { contactAddress: contact.email })}</AppText>
         <AppText>{t('member.signUp.notice.complain')}</AppText>
         <AppLink

@@ -73,6 +73,48 @@ const variablesSchema = z.object({
   ),
 });
 
+/**
+ * Whether an `http:` address is on the machine the app is being developed on:
+ * `localhost`, anything in `127.x.x.x`, `::1`, or `10.0.2.2`, which is what
+ * the Android emulator calls the development machine.
+ *
+ * The host is read with a pattern, not with `URL`, whose parts are not all
+ * available on every device. An address the pattern cannot read is not
+ * local: one with a user name before the host, for example, which is how
+ * `http://localhost@elsewhere.example` would otherwise pass for local.
+ */
+function isLocalHttpAddress(address: string): boolean {
+  const host = /^http:\/\/(\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::[0-9]+)?(?:[/?#]|$)/i
+    .exec(address)?.[1]
+    ?.toLowerCase();
+  if (host === undefined) return false;
+  return (
+    host === 'localhost' ||
+    host === '[::1]' ||
+    host === '10.0.2.2' ||
+    /^127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(host)
+  );
+}
+
+/**
+ * What is wrong with the API address for this platform, if anything.
+ *
+ * In the Android and iOS apps the address must be `https:`. The session
+ * token travels in a header on every signed-in request, and over `http:`
+ * anyone on the same network could read it. The one exception is a
+ * development server on this machine. The web build keeps the looser rule:
+ * a browser already refuses to call an `http:` API from a page served over
+ * `https:`, and a page on `http://localhost` is development.
+ */
+function apiAddressProblem(address: string, platform: ClientPlatform): string | null {
+  if (platform === 'web') return null;
+  if (/^https:/i.test(address) || isLocalHttpAddress(address)) return null;
+  return (
+    'EXPO_PUBLIC_API_BASE_URL must be an https URL in the Android and iOS apps, ' +
+    'unless it is this machine (http://localhost, 127.x.x.x, [::1], or 10.0.2.2 from the Android emulator)'
+  );
+}
+
 function currentPlatform(): ClientPlatform {
   return Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : 'web';
 }
@@ -104,12 +146,18 @@ export function readEnvironment(
   },
 ): AppEnvironment {
   const parsed = variablesSchema.safeParse(variables);
-  if (!parsed.success) {
-    const problems = parsed.error.issues.map((issue) => {
-      const name = issue.path.join('.');
-      const missing = emptyAsUnset(variables[name as keyof PublicVariables]) === undefined;
-      return missing ? `${name} is not set` : `${name} ${issue.message}`;
-    });
+  const problems = parsed.success
+    ? []
+    : parsed.error.issues.map((issue) => {
+        const name = issue.path.join('.');
+        const missing = emptyAsUnset(variables[name as keyof PublicVariables]) === undefined;
+        return missing ? `${name} is not set` : `${name} ${issue.message}`;
+      });
+  if (parsed.success) {
+    const problem = apiAddressProblem(parsed.data.EXPO_PUBLIC_API_BASE_URL, installed.platform);
+    if (problem) problems.push(problem);
+  }
+  if (!parsed.success || problems.length > 0) {
     throw new Error(
       `App configuration is not valid: ${problems.join('; ')}. ` +
         'Copy .env.example to .env and set the values.',
