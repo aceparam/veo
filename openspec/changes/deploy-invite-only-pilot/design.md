@@ -847,7 +847,9 @@ and both packages private before the approval.
 The round that made these changes was run again independently before it
 was committed: the tool tests (209), the image tests (42), the arrangement
 tests with a system journal (73, none skipped) and the one-origin journey
-all pass on the development machine. The start-up script still has never
+all pass on the development machine. CI run 43, on 2026-11-30, then passed
+all nine jobs on that commit, with the arrangement job set to fail if a
+test were skipped for want of a journal. The start-up script still has never
 run; its sudo rules, its history lines and its SSH assertions were each
 tried in isolation with the distribution's own programs.
 
