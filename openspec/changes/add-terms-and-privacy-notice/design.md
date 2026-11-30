@@ -56,7 +56,7 @@ See `proposal.md` for why. What shapes the approach:
 
 Everything here is written for "the pilot", which means: at most ten
 members, each an adult living in India whom the founder knows personally;
-free; no profiles, posts or messages; no documents uploaded; and looked at
+run by the founder as an individual; free; no profiles, posts or messages; no documents uploaded; and looked at
 again by 30 April 2027. A qualified lawyer reads both documents before any
 one of these stops being true. The date is before the Act's duties start.
 
@@ -138,9 +138,13 @@ versions and fingerprints, so that it has a timestamp no agent wrote.
 `/terms` and `/privacy`, statically rendered like the rest of the site,
 sharing one layout for long reading: a single column, headings in order, a
 list of sections with links, the version and date under the title, and a
-link home. The privacy notice opens with five lines "In short". The rendered
-notice is at most 1,300 words and the terms at most 900, both tested, which
-is about five minutes each on a phone.
+link home. The privacy notice is one page in two parts. It opens with "In
+short", a summary that is honest on its own; then a main part of at most
+1,500 words; then "The full list", the item-by-item detail rendered from
+the inventory. The terms are at most 900 words. Each limit is tested. (The
+first plan capped the whole notice at 1,300 words; listing every item with
+its purpose and period does not fit in that, and the founder chose this
+shape on 2026-11-30.)
 
 They are not marked as public content, so they are not indexable. A
 production build fails if the responsible person's name or the contact
@@ -254,12 +258,16 @@ step for it, and anything the founder must store to do it is in the notice.
 For the pilot that means: a copy (what the account screen shows, the
 periods, and on request the dates of emails the email service holds); a
 wrong or changed address (the account is deleted and a new invitation
-sent); deletion; withdrawing agreement (the same as deleting); naming
-someone to act if you die or cannot act (write with their name and email
-address, which are then kept in the contact mailbox, and the notice says
-so). Requests are made from the account's own address and never need an
-identity document. The founder keeps a private list of requests and of
-incidents, with dates and no content.
+sent); deletion; withdrawing agreement (the same as deleting). Naming
+someone to act if you die or cannot act is not offered during the pilot,
+by the founder's decision of 2026-11-30; it is added, with a procedure,
+before the Act's duties start. Requests are made from the address they are
+about and never need an identity document. The founder keeps a private
+list of requests and of incidents, with dates and no content, with one
+exception that the notice states: when an account is deleted or suspended
+on request, the line holds the email address for 14 days, so that it can
+be done again if a backup is restored, and the address is then struck out;
+the dated line is kept 180 days.
 
 ### 12. Where each piece lives
 
@@ -546,6 +554,85 @@ the recommended answer to each of the seven decisions, the founder chose
    `deploy-invite-only-pilot` before the server exists.
 7. **`CLAUDE.md` is reworded:** it says only that the name is a codename and
    not the product's name.
+
+### The drafted text: reviews of task 3.6
+
+The legal-counsel, privacy-specialist and compliance-officer personas each
+read the first draft of both documents on 2026-11-30, as rendered and in
+the catalogue, against the specs, the code, the facts and the runbook. All
+three said the text can go to the founder for approval once their fixes
+are made; none found anything in force on the pilot date that is unmet in
+a way that should stop it. They ran nothing. Vendor and legal facts were
+read through search summaries that day, not in the Gazette or on the
+vendors' own pages. None of this is legal advice.
+
+Where they disagreed, and what the founder decided on 2026-11-30:
+
+- **Length.** The draft was about 2,700 words against a limit of 1,300. All
+  three said not to cut to 1,300 and to keep one page. Legal: a core of 900
+  words, a divider, then the detail, about 2,500 in all, and drop only the
+  repeated sign-up notice. Compliance: one piece of about 2,300, dropping
+  the paragraph on the domain company and the code host and trimming
+  technical detail. Privacy: a main part of about 1,500 and "the full
+  list" below it, nothing deleted, only moved. **Decided: two parts on one
+  page, a main part of at most 1,500 words, nothing cut except the sign-up
+  notice repeated in full; the consent sentence and the age declaration
+  stay word for word.** The spec is changed to say so.
+- **The summary.** Compliance asked for at most 60 words; privacy listed
+  eight lines without which the summary misleads on its own. Decided here,
+  not by the founder: privacy's eight lines, tested to hold what
+  compliance listed, with a limit of 130 words.
+- **How long the founder's request list keeps a deleted member's address.**
+  Privacy: 14 days, then struck out. Compliance: 90 days. **Decided: 14
+  days; the dated line without the address is kept 180 days.**
+- **Naming someone to act.** Both gave wording that keeps the message
+  indefinitely; compliance offered leaving it out until the Act asks for
+  it. **Decided: not offered during the pilot.**
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| legal, compliance, privacy | The complaints paragraph says what a law "gives you" before that part of the law has started. | Legal's wording: the Act exists, parts do not apply yet, no lawyer has confirmed which apply, "as we read it" it asks for a complaint to us first and then to the Board. The 30 days run "from receiving it". |
+| legal, privacy | "Under its terms it may use your details only to deliver our emails" is not what the email company's terms say: they let it keep and use its own usage records. | Replaced: we give it the details for one purpose; its terms also let it keep and use its own records to keep its service safe and working and to run its business. The fact behind it stops being yes or no, and still waits for the founder to read the terms. |
+| legal, privacy | Absolutes the notice itself contradicts: "we do not sell or share", "nobody else works on it", "nobody else has access", "only … can read this record". | Each reworded: sold to nobody, given to nobody but the named companies, a court or authority when the law makes us, and a lawyer or court in a dispute with the member; no other person works on it, and an AI coding tool that is given nothing about members helps build it; the founder is the only user of the email account; staff of the named companies can reach what their company holds. |
+| compliance, privacy | "We open it only to fix a delivery problem" is contradicted by the runbook's weekly look at the email service. | Reworded to say the weekly check of settings and the do-not-send list, and that the list of sent emails is opened only for a delivery problem or a member's request. |
+| legal, privacy | The domain company "holds nothing about members", but it keeps a record of each name lookup for 31 days. | Legal's wording, which says so, with no country, so that no new fact gates publication. |
+| legal, privacy | "This is everything that holds something about you" is not true. | "These are the records that hold something about you"; the founder knows each invited person and messages outside the service are not covered; a sentence on the server's working memory. |
+| privacy, compliance | The founder's request list holds addresses, has no period, and is in neither the inventory nor the notice. | Added to both, with the founder's 14 days. |
+| privacy | Counts of sign-in attempts are listed as kept "with no link to you" while the notice calls them personal data. | Moved to "kept for its usual time"; the other outcome reads "no longer tied to an account". |
+| privacy | "We send nothing to an address that has no account and no invitation" is wrong: whoever holds an invitation can type any address. | Reworded, and the paragraph on unfinished sign-ups covers an address typed by mistake. |
+| privacy | "About a day" for codes and counts disagrees with the sign-in spec, the sign-up notice and the runbook, which all say 24 hours; rows can live about 30. | The code is changed so that no such row is older than 24 hours, and every text says "within a day". |
+| privacy | The internet address: "our own records do not hold it" is too broad; the server log sentence reads like signing in; an email carries technical details. | Reworded as the privacy persona wrote it. The server log's reasons gain "to keep the server safe" and "because a rule may apply". |
+| privacy | The host's console, in which the founder types a member's address to act on an account, is in neither the inventory nor the notice. | Added to both, its recording "to be confirmed" by the host's written answer. |
+| privacy | "Essential messages", which the consent sentence names, is never defined. | Defined in the notice: codes, notice of a change, of the pilot ending or a company taking over, and of something having gone wrong; nothing else. |
+| compliance, privacy | The notice promises 14 days before any change, which a spelling correction breaks; no time is given for acting on a request; "write from your account's address" fails when the address is lost. | The terms' sentence on corrections is added to the notice; "we do what you ask, or tell you why we cannot, within 30 days"; write from the address the request is about, or from another and be checked another way; a person who is not a member can ask the same way. |
+| compliance | The breach sentence should say what a member is told. No rule in force sets a time, and a number would be a self-made duty. | Reworded: what happened, what it may mean, what we are doing, what the member can do. No number. |
+| privacy | The sign-up notice does not say who runs the service or what the email company receives. | It opens with who runs it and says the company receives the address. The pinned wording's version is raised. |
+| privacy | Unconfirmed sentences read as plain fact in a draft; four facts gate publication without being needed; two host periods could block it for good if the host gives no number; three facts were marked confirmed from the checklist, not from real accounts. | A draft marks each unconfirmed sentence; the unneeded gates go with their sentences; "the hosting company does not say how long" is an allowed answer; the three become "to confirm" at the founder's provisioning. |
+| legal | The terms never say how the agreement is made, when it ends, or that keeping an account after a change means accepting it; the founder cannot end one membership; living in India is a condition nobody declares. | All added in legal's wording, including ending a membership at once for a serious breach and otherwise with 14 days' notice. The runbook gets the step. |
+| legal, privacy | The handover clause puts "members' data" in terms that say they hold no consent, and "delete your account first" implies nothing passes, when the 180-day record does. | The terms say the company takes the founder's place on the same terms and point to the notice; the notice says what the company then holds, that it may use it only as the notice says, and that the record of a deleted account passes for the rest of its 180 days. Legal and privacy both add: with ten members, ask each to agree again. Decision 1's boundary gains "run by the founder as an individual", so a handover brings in the lawyer. |
+| legal | The terms and the notice disagree on an under-18 account ("close and treat as deleted" against "delete") and the notice says nothing of the pilot ending, to which the terms point. | Made the same in both. |
+| legal | The promise section, fixed word for word in decision 10, should also say "We are also not responsible for what another member does." | Added, and listed for the founder to see when approving. |
+| legal, privacy | Smaller wording in the terms: feedback, "we do not check who members are", "asks for your agreement separately", a sentence that nothing stops a member going to a court. | Reworded as written; feedback is not published or attributed without asking. |
+| legal, privacy | The name is temporary and the consent sentence names the product, not the person. | Both documents say the name is temporary, that a change is told by email and changes nothing else. A rename gets a new version and new saved copies. |
+| legal | "Indian rules on how long records must be kept are changing" is a flat statement of law. | "New Indian rules … are expected, and no lawyer has yet told us what they will ask of us." |
+| legal | The landing page says the product "is a community" when nothing can be posted, and "voluntary exit" with no object can be misread. | "Is being built as a community for people who took early retirement or a voluntary exit from an employer". |
+| legal, compliance | "We will tell you by email" is promised in about eight cases; the planned command covers only a change of document, and nothing shows a notice was sent. | Task 5.1 is widened to a message of each kind, a line recording each run with counts and no address, and a retry that does not write twice to anyone. |
+| compliance | Procedures missing behind promises: a postal address on request, a lost address, a complaint with its deadline, an under-18 account, a lawful order, ending the pilot, ending one membership, counting members against the limit of ten. | Added to task 5.3. The working deadline for a complaint is 28 days, since "one month" can be that short. |
+| compliance | Evidence: the fingerprint changes when a draft is relabelled, so an approval could name the wrong one; the saved copies carry no independent date; nothing proves 14 days' notice was given. | The order is fixed in the tasks (relabel, store the fingerprint, the founder reads that build, approves, deploys); a hash of each saved copy is recorded with the approval; a version that changes something must take effect at least 14 days after it is published, by test; the page says when an approved version takes effect. |
+| compliance | Two runbook sentences state 180 days as a floor, which a flood of log lines can break. | Corrected with task 5.3. "Kept for up to 180 days" in the notice is right. |
+| compliance | Three tested limits in place of one, and no sentence over 35 words. | Limits as decided above; the sentence length is tested where the decided wording allows, and reported where it does not. |
+| legal | The founder should check, on the ministry's site or the Gazette, whether the Act's dates were brought forward: a February 2026 article reported a proposal. | A founder's task, before the first invitee. |
+| legal | The public preview on GitHub Pages still shows the codename as a product's name. | Recorded for the founder; not changed. The preview is not indexable and says it is a preview. |
+| legal | Additions to the founder's check of the pilot's name: two more classes, unregistered use by career or alumni services, nothing suggesting government or an employer, and that the name shows on a lock screen. | Added to task 1.3. |
+
+Added to the questions for a lawyer, from these reviews: a money cap in the
+terms; whether the founder stays liable after a handover; whether the
+180-day record may be kept for someone found to be under 18; where the
+founder can be sued with no court named; what counts as a lawful order;
+consent given to a product's name; whether the notice may describe the
+Act's complaint route before it starts; how long the request list and the
+proof of a notice may be kept; whether logs in one copy that a flood can
+push out meet the 180-day direction, if it applies.
 
 Unresolved, visible until settled:
 

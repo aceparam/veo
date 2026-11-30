@@ -23,8 +23,8 @@ read, and the founder has read and approved the text.
 - Write the privacy notice from what the code and the deployment actually
   do: every item stored, why, for how long, where, which companies process
   it, what remains after deletion and in backups, the person's rights and
-  how to use them, and how to complain. It contains the short notice and the
-  consent sentence from the sign-up screen word for word, from the same
+  how to use them, and how to complain. It contains the consent sentence and
+  the age declaration from the sign-up screen word for word, from the same
   source, so the two cannot drift apart.
 - Write the terms: who may join (invited people aged 18 or over), what an
   account is, what is not allowed, suspension, leaving and deletion, how the

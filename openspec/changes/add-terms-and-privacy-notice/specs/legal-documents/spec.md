@@ -157,10 +157,10 @@ do.
 Surface: web. The notice SHALL say, in plain words: that there is no
 tracking, analytics or advertising and that the only cookie is the sign-in
 cookie; how to get a copy of one's data, what to do if an address is wrong
-or changes, how to delete the account and withdraw agreement, and how to
-name someone to act if one dies or cannot act; that the service is for
-people aged 18 or over; and what members are told if their details are
-exposed.
+or changes, and how to delete the account and withdraw agreement; that the
+service is for people aged 18 or over; and what members are told if their
+details are exposed. Naming someone to act for a member who dies or cannot
+act is not offered during the pilot.
 
 #### Scenario: Every choice has a procedure
 
@@ -206,17 +206,23 @@ can go to. A home address SHALL NOT be published.
 - **WHEN** the production build of the site has no name or contact address for the responsible person
 - **THEN** the build fails
 
-### Requirement: The short notice and the wording people agree to are the notice's own words
+### Requirement: The wording people agree to is the notice's own words
 
-Surface: both. The short notice shown on the sign-up screen, the sentence a
-person agrees to about their email address, the age declaration, and the
-delete screen's explanation of what is kept and why SHALL appear word for
-word in the privacy notice.
+Surface: both. The sentence a person agrees to about their email address,
+the age declaration, and the delete screen's explanation of what is kept
+and why SHALL appear word for word in the privacy notice. The short notice
+shown on the sign-up screen SHALL say nothing the privacy notice does not
+say, and a copy of that screen is kept with each version.
 
 #### Scenario: Same words
 
 - **WHEN** the sign-up screen, the delete-account screen and the privacy notice are compared
-- **THEN** those passages are identical, because they are rendered from the same entries
+- **THEN** the consent sentence, the age declaration and the delete screen's explanation are identical, because they are rendered from the same entries
+
+#### Scenario: The short notice and the full one
+
+- **WHEN** a period, a company or a use of data is stated in the short notice on the sign-up screen
+- **THEN** it comes from the same data as the privacy notice, which says the same and more
 
 ### Requirement: The terms say what joining means
 
@@ -287,17 +293,23 @@ members post SHALL NOT be made by notice alone.
 
 ### Requirement: Plain language and no claims about the law
 
-Surface: web. Both documents SHALL be written in plain English, with the
-rendered privacy notice no longer than 1,300 words and the terms no longer
-than 900. Neither SHALL say that the service complies with a law, that
+Surface: web. Both documents SHALL be written in plain English. The privacy
+notice SHALL be one page in two parts: a short summary and a main part of
+no more than 1,500 words, then the full item-by-item list; the terms SHALL
+be no longer than 900 words. Neither SHALL say that the service complies with a law, that
 something is required by law, or that a lawyer has reviewed it, unless a
 qualified lawyer has confirmed that sentence. Neither SHALL describe the
 founder as a company or a team.
 
 #### Scenario: Length
 
-- **WHEN** either document grows beyond its word limit
+- **WHEN** the terms, the notice's summary, its main part or the whole notice grows beyond its word limit
 - **THEN** the checks fail
+
+#### Scenario: The summary alone
+
+- **WHEN** a person reads only the summary at the top of the privacy notice
+- **THEN** they have been told who runs the service, what is asked for and kept, that it is not sold or used for tracking, which companies are involved and where, what is kept after deletion, the age limit, and where to write
 
 #### Scenario: A claim slips in
 

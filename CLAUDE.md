@@ -15,9 +15,11 @@ change stays open until a person has checked it on real phones, which needs
 the product deployed. A third change, `deploy-invite-only-pilot`, is being
 applied: everything that needs no account is built and tested with real
 containers, and the rest waits for the founder's accounts (its `tasks.md`
-marks those tasks "Founder"). A fourth, `add-terms-and-privacy-notice`, is
-planned and reviewed but not approved; do not build it until the user
-approves it. There are no other member features. Nothing is deployed except
+marks those tasks "Founder"). A fourth, `add-terms-and-privacy-notice`,
+approved on 2026-11-30, is being applied: the facts and the inventory the
+notice is written from are built, and the two texts are drafted and under
+review; nothing is published, and the texts are drafts until the founder
+approves them. There are no other member features. Nothing is deployed except
 a non-indexable preview of the public site on GitHub Pages: no server, no
 database and no domain exist yet, and neither the deploy workflow nor the
 monitoring workflow has ever run.
