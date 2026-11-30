@@ -1,5 +1,6 @@
 import { isIP, isIPv6 } from 'node:net';
 
+import { LIMIT_COUNT_RETENTION_HOURS } from '@app/contract';
 import { lte, sql } from 'drizzle-orm';
 
 import type { Clock } from '../clock/index.ts';
@@ -34,7 +35,7 @@ export const defaultLimitSizes: LimitSizes = {
 export const LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
 /** How long a count may be kept. Older rows are deleted. */
-export const LIMIT_RETENTION_MS = 24 * 60 * 60 * 1000;
+export const LIMIT_RETENTION_MS = LIMIT_COUNT_RETENTION_HOURS * 60 * 60 * 1000;
 
 /**
  * Finds the network origin of a request: the client address as the host

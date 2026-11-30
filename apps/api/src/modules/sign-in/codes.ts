@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { AcceptedAgreements } from '@app/contract';
-import { SIGN_IN_CODE_LIFETIME_MINUTES } from '@app/contract';
+import { PENDING_CODE_RETENTION_HOURS, SIGN_IN_CODE_LIFETIME_MINUTES } from '@app/contract';
 import { and, eq, gt, inArray, lt, lte, sql } from 'drizzle-orm';
 
 import type { Executor } from '../database/index.ts';
@@ -13,7 +13,7 @@ import { signInCode } from './schema.ts';
 export const CODE_LIFETIME_MS = SIGN_IN_CODE_LIFETIME_MINUTES * 60 * 1000;
 
 /** How long a code that was never used may stay stored. */
-export const CODE_RETENTION_MS = 24 * 60 * 60 * 1000;
+export const CODE_RETENTION_MS = PENDING_CODE_RETENTION_HOURS * 60 * 60 * 1000;
 
 /** What a sign-up code carries until the address is proved: the invitation and what was agreed to. */
 export interface SignUpDetails {
