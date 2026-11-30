@@ -7,7 +7,7 @@ text.
 
 ## 1. Decisions and facts
 
-- [ ] 1.1 Founder: answer the seven decisions listed at the end of `design.md`, and record each answer there; verify none is left marked as waiting
+- [x] 1.1 Founder: answer the seven decisions listed at the end of `design.md`, and record each answer there; verify none is left marked as waiting
 - [ ] 1.2 Founder: supply the name and city to be published, as build settings of the `production` environment and nowhere else; verify a production build of the site succeeds and a build without them fails
 - [ ] 1.3 Founder: check the pilot's name before it is used: the Indian trade mark registry's public search in classes 45, 9, 42 and 38 for the word, similar spellings and sound-alikes; the two app stores; who holds the `.com`, `.in` and `.co.in`; the company-name check; what the word means in Hindi and the main regional languages; verify dated screenshots are kept outside the repository
 - [ ] 1.4 Confirm each deployment fact the notice depends on from `deploy-invite-only-pilot`'s record of where data lives (its task 6.5) and the founder's tasks there (the host's written reply on backups, the contact mailbox's provider and region, the database server log's period, the email service's terms on its own use of data); verify no entry the notice uses is still marked "to confirm"

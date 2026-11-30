@@ -490,26 +490,27 @@ Log retention, where two reviews disagree. This belongs to
   anyone. Adding addresses would create the most sensitive record the
   service holds, and is a decision for before going beyond the pilot.
 
-Unresolved, visible until settled. These are the founder's decisions:
+Decided by the founder on 2026-11-30. Asked whether to build this plan with
+the recommended answer to each of the seven decisions, the founder chose
+"yes, as recommended", which approves the plan and settles each as follows.
 
-1. **What is published about you:** your full legal name and city, the
-   contact mailbox, and no home address (recommended by all three reviews).
-   You supply the name and city as build settings; they are not written in
-   the repository.
+1. **What is published about the founder:** the full legal name and city,
+   the contact mailbox, and no home address. The name and city are supplied
+   as build settings and are never written in the repository.
 2. **A lawyer before the first invitees:** not needed inside the boundary of
-   decision 1 (recommended), with an hour booked before 30 April 2027.
-3. **Courts:** the terms say only that Indian law applies (recommended).
-4. **The pilot's name and the public repository.** The neutral name was to
-   go into the one catalogue entry, which is public and sits beside the
-   codename. Either make the name a build setting, so that the repository
-   never holds it (recommended; about half a day's work in
-   `deploy-invite-only-pilot`), or accept that the two names can be linked.
+   decision 1; an hour is booked before 30 April 2027.
+3. **Courts:** the terms say only that Indian law applies.
+4. **The pilot's name is a build setting**, so that the public repository
+   never holds it beside the codename. Built in `deploy-invite-only-pilot`.
 5. **One more sentence in the short notice at sign-up**, saying that a
-   United States company delivers the emails and keeps each for 30 days
-   (recommended; the screen is already long, and now is the cheapest
-   moment).
-6. **API and server logs kept 30 days or 180 days** (180 recommended, since
-   they hold no personal data).
-7. **Rewording `CLAUDE.md`**, which says in public that the codename has a
-   known trademark conflict (recommended: say only that it is a codename
-   and not the product's name; the history keeps the old words).
+   United States company delivers the emails and keeps each for 30 days.
+6. **API and server logs are kept 180 days**, not 30. Changed in
+   `deploy-invite-only-pilot` before the server exists.
+7. **`CLAUDE.md` is reworded:** it says only that the name is a codename and
+   not the product's name.
+
+Unresolved, visible until settled:
+
+- Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
+  to 6.4) are open, and the questions for a lawyer under Open Questions
+  remain open.

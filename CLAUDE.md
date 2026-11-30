@@ -83,7 +83,7 @@ decisions and, under `## Review`, what was left open.
 - The member web app is known to be heavier than the web performance budget.
   The user chose to keep one codebase for Android, iOS and web for now; the
   measurement and the reasons are in the archived change's `design.md`.
-- "Veo" is a codename with a known trademark conflict. Its display name is
+- "Veo" is a codename and not the product's name. Its display name is
   written once, in the `product.name` entry of `packages/i18n`; never write it
   anywhere else in code. Internal packages use the neutral scope `@app/*`.
 - Every dependency and tool is pinned to an exact version.

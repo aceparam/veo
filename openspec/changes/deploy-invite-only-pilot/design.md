@@ -715,7 +715,8 @@ the founder can overrule it.
 5. **Contact mailbox:** a new mailbox used for nothing else, not at the
    holding domain. The provider is the founder's to pick when creating it
    (task 1.8) and is recorded then.
-6. **API logs:** 30 days, to be looked at again before May 2027.
+6. **API logs:** 30 days, to be looked at again before May 2027. Replaced
+   on 2026-11-30 by 180 days; see the end of this section.
 7. **Repository:** stays public. Private would lose the approval gate on
    the free plan, the free minutes the monitoring check needs, and the free
    Pages preview. To keep the holding domain from being linked to the
@@ -944,27 +945,19 @@ Unresolved, visible until settled:
   the pilot and (b) before the service opens beyond invited people. Until
   the founder answers, the founder's approval of each deploy is the only
   gate, and it shows no diff.
-- **For the founder, raised by the reviews of
-  `add-terms-and-privacy-notice` and listed there as decisions 4 and 6,
-  because they change what is built here.** Both are cheapest to settle
-  before the server is made.
-  - *Logs for 30 or 180 days.* Decided as 30 above. The compliance persona
-    then disagreed on the period only: the lines hold no personal data, so
-    30 days buys no privacy, and 180 matches CERT-In's directions if they
-    apply. The privacy and security personas' position is the one built.
-    Changing it is one setting in the start-up script and the wording of
-    the spec and the notice.
-  - *The pilot's name as a build setting*, so that the public repository
-    never holds it beside the codename. About half a day's work here; until
-    it is decided the name would go into the one catalogue entry.
-- **For the founder: the request identifier.** The spec has a member
-  quote "the request identifier shown with the error", and no screen shows
-  one. Either the error screens show a short reference (a change to the
-  member app's wording and screens, on web and mobile, about half a day),
-  or the scenario is reworded to finding a request by its time, which is
-  what the runbook does. Recommended for a pilot of people the founder
-  knows: reword now, and show a reference before opening further. Until
-  the founder answers, the spec stays as written and is not met.
+- **Decided by the founder on 2026-11-30**, asked with the decisions of
+  `add-terms-and-privacy-notice`:
+  - *Logs are kept 180 days, not 30.* This replaces decision 6 of
+    2026-11-29 above. The compliance persona's position is adopted: the
+    lines hold no personal data, so the shorter period bought no privacy.
+    The journal's setting, the spec and the documents change before the
+    server is made.
+  - *The pilot's name is a build setting*, never written in the public
+    repository beside the codename.
+  - *The request identifier:* the spec is reworded to finding a request by
+    the time it happened, which is what the runbook does. Showing a
+    reference on the error screens is owed before the service opens beyond
+    invited people.
 - **Recorded, from the same reviews.** The legal persona called a 15-minute
   uptime check on GitHub's runners a grey area under GitHub's terms; it
   checks only this repository's own deployment, and it goes to the lawyer's

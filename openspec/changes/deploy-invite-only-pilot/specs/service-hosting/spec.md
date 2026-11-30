@@ -160,13 +160,13 @@ value the caller sent SHALL be discarded.
 Surface: web. Personal data: the web server SHALL NOT record a caller's
 network address, user agent or requested address in any log. The API's log
 lines hold no email address, network address, code or secret, and SHALL be
-deleted after 30 days. They are kept to investigate faults by request
-identifier. No member data SHALL reach the deploy or monitoring system.
+deleted after 180 days. They are kept to investigate faults, found by the
+time of a request or by its identifier. No member data SHALL reach the deploy or monitoring system.
 
 #### Scenario: Looking up a failed request
 
-- **WHEN** a member reports a problem and gives the request identifier shown with the error
-- **THEN** the operator can find that request's log lines for 30 days, including after a deploy, and they contain nothing that identifies the member
+- **WHEN** a member reports a problem and says when it happened
+- **THEN** the operator can find the log lines of the requests made at that time for 180 days, including after a deploy, and they contain nothing that identifies the member
 
 #### Scenario: API down
 
@@ -175,7 +175,7 @@ identifier. No member data SHALL reach the deploy or monitoring system.
 
 #### Scenario: Old logs
 
-- **WHEN** a log line is more than 30 days old
+- **WHEN** a log line is more than 180 days old
 - **THEN** it no longer exists on the server
 
 #### Scenario: Deploy output
