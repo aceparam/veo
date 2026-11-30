@@ -52,7 +52,7 @@ public site. It is consumed as source: there is no build step.
 | `signInCodeRequestSchema`, `SignInCodeRequest`, `signUpSchema`, `acceptedAgreementsSchema`, `AcceptedAgreements`, `documentVersionSchema`              | `POST /v1/sign-in/codes`: `{ email }` to sign in, or `{ email, signUp: { invitationCode, agreements } }` to create an account. `agreements` gives the version shown for each of `age18OrOver`, `emailUse` and `terms`; all three are required. |
 | `verifySignInCodeRequestSchema`, `VerifySignInCodeRequest`, `sessionResponseSchema`, `SessionResponse`                                                 | `POST /v1/sign-in/sessions`: `{ email, code }` in; `{ account, sessionToken? }` out. `sessionToken` is given to Android and iOS only, never to a browser.                                                                                      |
 | `accountResponseSchema`, `AccountResponse`, `accountAgreementsSchema`, `recordedAgreementSchema`, `agreementKinds`, `AgreementKind`, `timestampSchema` | `GET /v1/account`: `email`, `joinedAt`, and `agreements` with `{ version, acceptedAt }` for each of `age18OrOver`, `emailUse` and `terms`. Times are ISO 8601 text in UTC.                                                                     |
-| `deleteAccountRequestSchema`, `DeleteAccountRequest`, `CLOSED_ACCOUNT_RETENTION_DAYS`, `EMAIL_SERVICE_RETENTION_DAYS`                                  | `DELETE /v1/account`: `{ code }`. The closed-account record is kept for 180 days. The email delivery service keeps its own record of an email for up to 30 days.                                                                               |
+| `deleteAccountRequestSchema`, `DeleteAccountRequest`, `CLOSED_ACCOUNT_RETENTION_DAYS`, `EMAIL_SERVICE_RETENTION_DAYS`, `EMAIL_SERVICE_COUNTRY`         | `DELETE /v1/account`: `{ code }`. The closed-account record is kept for 180 days. The email delivery service keeps its own record of an email for up to 30 days, in the country whose code is `EMAIL_SERVICE_COUNTRY`.                         |
 | `SESSION_IDLE_DAYS`, `SESSION_MAX_DAYS`, `ENDED_SESSION_RETENTION_DAYS`, `ACCOUNT_EVENT_RETENTION_DAYS`                                                | How long a session lasts, and how long the records of sessions and of account events are kept. See [Periods](#periods).                                                                                                                        |
 | `INVITATION_LIFETIME_DAYS`, `INVITATION_RETENTION_DAYS`, `PENDING_CODE_RETENTION_HOURS`, `LIMIT_COUNT_RETENTION_HOURS`                                 | How long an invitation can be used and its record is kept, and how long an unused code and a limit count stay stored. See [Periods](#periods).                                                                                                 |
 | `CLIENT_PLATFORM_HEADER`, `CLIENT_VERSION_HEADER`, `REQUEST_ID_HEADER`                                                                                 | `X-Client-Platform`, `X-Client-Version`, `X-Request-Id`.                                                                                                                                                                                       |
@@ -163,7 +163,9 @@ the privacy notice says. It goes through a change to the specs
 `EMAIL_SERVICE_RETENTION_DAYS` restates a fact about another company, whose
 source is recorded in `@app/i18n/facts` (`emailCompany.messageRetention`); a
 test there fails when the two differ, so change both together, and only when
-the delivery service or its period has changed.
+the delivery service or its period has changed. `EMAIL_SERVICE_COUNTRY`
+(`src/account.ts`) restates the country that company is in
+(`emailCompany.country`) in the same way: the sign-up screen states both.
 
 ## Examples
 

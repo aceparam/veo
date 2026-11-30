@@ -7,6 +7,7 @@ import {
   agreementKinds,
   checkInvitationRequestSchema,
   CLOSED_ACCOUNT_RETENTION_DAYS,
+  EMAIL_SERVICE_COUNTRY,
   EMAIL_SERVICE_RETENTION_DAYS,
   configResponseSchema,
   deleteAccountRequestSchema,
@@ -297,6 +298,8 @@ describe('an account', () => {
     expect(CLOSED_ACCOUNT_RETENTION_DAYS).toBe(180);
     // The email delivery service's own period, which the delete screen states.
     expect(EMAIL_SERVICE_RETENTION_DAYS).toBe(30);
+    // And the country that service is in, which the sign-up screen states.
+    expect(EMAIL_SERVICE_COUNTRY).toBe('US');
   });
 });
 

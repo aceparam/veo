@@ -310,6 +310,22 @@ export const deploymentFacts = {
       "On the email company's account: open and click tracking are off, and no contacts, webhooks or inbound mail are set up.",
     ),
   },
+  'emailCompany.oneUserWithTwoStepSignIn': {
+    kind: 'flag',
+    value: null,
+    source: {
+      read: 'decision',
+      change: RECORD,
+      decision:
+        'decision 9: at the email service, two-step sign-in, one user, and not signed in to through another account',
+    },
+    checked: DECISIONS_DATE,
+    toConfirm: founder(
+      ['1.5'],
+      "The email company's account has two-step sign-in turned on and lists one user, the founder.",
+    ),
+    note: "The notice says that the company's list of sent emails is protected by a second sign-in step and that nobody else has access. Like tracking, it is the rule of decision 9 and not yet a fact: the account does not exist. Added when the notice was drafted, so that the sentence rests on a fact that must be confirmed.",
+  },
   'emailCompany.sendOnlyCredential': {
     kind: 'flag',
     value: null,
@@ -562,6 +578,7 @@ export const companies = {
       'emailCompany.deletesSentEmailsOnRequest',
       'emailCompany.usesDataOnlyToDeliver',
       'emailCompany.trackingOff',
+      'emailCompany.oneUserWithTwoStepSignIn',
       'emailCompany.sendOnlyCredential',
     ],
   },

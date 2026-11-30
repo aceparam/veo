@@ -1,5 +1,10 @@
 import type { Documents } from '@app/contract';
-import { CLOSED_ACCOUNT_RETENTION_DAYS, emailAddressSchema } from '@app/contract';
+import {
+  CLOSED_ACCOUNT_RETENTION_DAYS,
+  EMAIL_SERVICE_COUNTRY,
+  EMAIL_SERVICE_RETENTION_DAYS,
+  emailAddressSchema,
+} from '@app/contract';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -197,6 +202,15 @@ export function SignUpScreen({
         <AppText variant="heading">{t('member.signUp.notice.title')}</AppText>
         <AppText>{t('member.signUp.notice.collected')}</AppText>
         <AppText>{t('member.signUp.notice.use')}</AppText>
+        {/* Which country the company that delivers the emails is in, and for
+            how long it keeps each one: both from the contract, where they
+            change together with the delivery service. */}
+        <AppText>
+          {t('member.signUp.notice.delivery', {
+            emailCountry: t(`country.${EMAIL_SERVICE_COUNTRY}`),
+            emailDays: EMAIL_SERVICE_RETENTION_DAYS,
+          })}
+        </AppText>
         <AppText>
           {t('member.signUp.notice.withdraw', { days: CLOSED_ACCOUNT_RETENTION_DAYS })}
         </AppText>

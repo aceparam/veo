@@ -70,7 +70,7 @@ pnpm --filter @app/api invite:create --count 1
 curl -i http://127.0.0.1:3001/v1/sign-in/codes \
   -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
   -H 'Content-Type: application/json' \
-  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-1","terms":"draft-1"}}}'
+  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-2","terms":"draft-1"}}}'
 
 # 3. Read the six digits from the development_email line the service printed,
 #    and exchange them for a session. Replace CODE.

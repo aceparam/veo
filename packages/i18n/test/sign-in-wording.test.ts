@@ -51,6 +51,7 @@ const screens = {
     'member.signUp.notice.title',
     'member.signUp.notice.collected',
     'member.signUp.notice.use',
+    'member.signUp.notice.delivery',
     'member.signUp.notice.withdraw',
     'member.signUp.notice.contact',
     'member.signUp.notice.complain',
@@ -359,6 +360,23 @@ describe('what the screens must say', () => {
     expect(`${collected} ${use}`.toLowerCase()).not.toMatch(/anonym/);
   });
 
+  it('says which country the company that delivers the emails is in, and how long it keeps each one', () => {
+    // The fact an invited person would least expect (the founder's decision
+    // of 2026-11-30). Neither the country nor the number is written in the
+    // entry: the screen passes both, from the contract.
+    expect(en['member.signUp.notice.delivery']).toBe(
+      'A company in {emailCountry} delivers our emails and keeps each one for up to {emailDays} days.',
+    );
+    expect(en['member.signUp.notice.delivery']).not.toMatch(/\d/);
+    expect(
+      t('member.signUp.notice.delivery', { emailCountry: t('country.US'), emailDays: 30 }),
+    ).toBe(
+      'A company in the United States delivers our emails and keeps each one for up to 30 days.',
+    );
+    // The company is not named here: which one it is belongs to the full notice.
+    expect(en['member.signUp.notice.delivery'].toLowerCase()).not.toContain('resend');
+  });
+
   it('does not read as if deleting the account removes everything: it says a record is kept, and for how long', () => {
     const withdraw = t('member.signUp.notice.withdraw', { days: 180 });
     expect(withdraw).toContain('we keep a small record for up to 180 days and then delete it');
@@ -453,12 +471,20 @@ describe('what the screens must say', () => {
     expect(say('member.deleteAccount.removed')).toContain('straight away');
     expect(t('member.deleteAccount.kept', { days: 180 })).toContain('180 days');
     expect(say('member.deleteAccount.kept')).toContain('email address');
-    // Both reasons for keeping the record, and that the first is not settled.
+    // Both reasons for keeping the record: what it is evidence of first, the
+    // rule that may apply second, and that it is not yet certain it applies.
     const why = say('member.deleteAccount.why');
     expect(why).toContain('for two reasons');
-    expect(why).toContain('Indian rules for online services can require');
+    expect(why).toContain('First, it lets us show what you agreed to');
+    expect(why).toContain('Second, Indian rules for online services can require');
     expect(why).toContain('We are not yet sure that rule applies to us');
-    expect(why).toContain('lets us show what you agreed to');
+    const inOrder = [
+      'First, it lets us show what you agreed to',
+      'Second, Indian rules for online services can require',
+      'We are not yet sure that rule applies to us',
+    ].map((sentence) => why.indexOf(sentence));
+    expect(inOrder).toEqual([...inOrder].sort((a, b) => a - b));
+    expect(inOrder.every((position) => position > 0)).toBe(true);
     expect(why).not.toMatch(/\bmust\b|\bthe law requires\b|\bwe are required\b/i);
     expect(say('member.deleteAccount.cannotUndo')).toContain('cannot be undone');
     // Coming back means a new account. It does not claim the two are unlinked:

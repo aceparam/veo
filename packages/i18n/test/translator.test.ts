@@ -315,4 +315,17 @@ describe('English catalogue', () => {
     expect(t('site.landing.heading')).toContain(name);
     expect(t('site.landing.description')).toContain(name);
   });
+
+  it('does not call the product verified on the landing page: nobody is checked in the pilot', () => {
+    // The terms say that members are not checked. A page that said
+    // "verified" beside them would claim what is not done.
+    for (const key of keys.filter((entry) => entry.startsWith('site.landing.'))) {
+      expect(en[key].toLowerCase(), key).not.toMatch(/verif/);
+    }
+    expect(t('site.landing.description')).toBe(
+      `${en['product.name']} is a community for people around a voluntary exit, starting in India.`,
+    );
+    expect(en['site.landing.metaDescription']).toBe(en['site.landing.description']);
+    expect(en['site.terms.whatThisIs.pilot']).toContain('we do not check who members are');
+  });
 });

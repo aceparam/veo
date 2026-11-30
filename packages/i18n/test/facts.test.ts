@@ -1,5 +1,9 @@
 import * as contract from '@app/contract';
-import { CLOSED_ACCOUNT_RETENTION_DAYS, EMAIL_SERVICE_RETENTION_DAYS } from '@app/contract';
+import {
+  CLOSED_ACCOUNT_RETENTION_DAYS,
+  EMAIL_SERVICE_COUNTRY,
+  EMAIL_SERVICE_RETENTION_DAYS,
+} from '@app/contract';
 import { describe, expect, it } from 'vitest';
 
 import type { Company, Fact, InventoryItem } from '../src/facts/index.ts';
@@ -7,6 +11,7 @@ import {
   companies,
   companyProblems,
   contractPeriods,
+  countryCodes,
   deploymentFacts,
   emailSenderCompanies,
   emailSendersWithoutCompany,
@@ -178,6 +183,7 @@ describe('a fact that is still to confirm', () => {
       'emailCompany.deletesSentEmailsOnRequest: founder, 1.9',
       'emailCompany.usesDataOnlyToDeliver: founder, 1.9',
       'emailCompany.trackingOff: founder, 1.5',
+      'emailCompany.oneUserWithTwoStepSignIn: founder, 1.5',
       'emailCompany.sendOnlyCredential: founder, 1.5',
       'dnsCompany.country: whoever does the task, 1.4',
       'codeHost.country: whoever does the task, 1.4',
@@ -383,6 +389,21 @@ describe('a number that is stated in two places', () => {
     // The wording itself holds no number: the screen fills it in.
     expect(en['member.deleteAccount.copies']).toContain('for up to {emailDays} days');
     expect(en['member.deleteAccount.copies']).not.toMatch(/\d/);
+  });
+
+  it("is the same for the email company's country: the fact, and the code the sign-up screen takes from the contract", () => {
+    expect(deploymentFacts['emailCompany.country'].value).toBe(EMAIL_SERVICE_COUNTRY);
+    expect(deploymentFacts['emailCompany.country'].source).toMatchObject({
+      read: 'vendor',
+      vendor: 'Resend',
+      opened: true,
+    });
+    // The sentence itself names no country and holds no number: the screen fills both in.
+    expect(en['member.signUp.notice.delivery']).toContain('A company in {emailCountry}');
+    expect(en['member.signUp.notice.delivery']).toContain('for up to {emailDays} days');
+    expect(en['member.signUp.notice.delivery']).not.toMatch(/\d/);
+    // Every country a fact can name has its name in words.
+    for (const code of countryCodes) expect(en[`country.${code}`].trim(), code).not.toBe('');
   });
 
   it('is the same for the closed-account record: 180 days in the contract, in the inventory, and nowhere in the wording', () => {

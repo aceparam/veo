@@ -30,6 +30,16 @@ test.describe('first visit', () => {
     await expect(page.locator('form, input, textarea, select')).toHaveCount(0);
   });
 
+  test('does not say that members are verified: nobody is checked during the pilot', async ({
+    page,
+  }) => {
+    await page.goto(landingPath);
+
+    await expect(page.locator('main')).not.toContainText(/verif/i);
+    await expect(page.locator('meta[name="description"]')).not.toHaveAttribute('content', /verif/i);
+    await expect(page.getByText(/is a community for people around a voluntary exit/)).toBeVisible();
+  });
+
   test('is rendered at build time, not per request', async ({ request }) => {
     const response = await request.get(landingPath);
 

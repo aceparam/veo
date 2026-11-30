@@ -388,7 +388,9 @@ describe('the settings command', () => {
       '--build-arg=MINIMUM_VERSION_ANDROID=0.1.0',
       '--build-arg=MINIMUM_VERSION_IOS=0.1.0',
       '--build-arg=DOCUMENT_TERMS_VERSION=draft-1',
-      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-1',
+      // The example file gives the versions held with the text: the short
+      // notice gained a sentence, so the privacy notice's draft is the second.
+      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-2',
       '--build-arg=DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
     // With every setting given, every setting is a build argument.
@@ -425,7 +427,7 @@ describe('the settings command', () => {
       'MINIMUM_VERSION_IOS=0.1.0',
       'DOCUMENT_TERMS_VERSION=draft-1',
       'DOCUMENT_TERMS_URL=https://example.com/terms',
-      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-1',
+      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-2',
       'DOCUMENT_PRIVACY_NOTICE_URL=https://example.com/privacy',
       'DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);

@@ -19,6 +19,16 @@ export const CLOSED_ACCOUNT_RETENTION_DAYS = 180;
  */
 export const EMAIL_SERVICE_RETENTION_DAYS = 30;
 
+/**
+ * The country the company that delivers our emails is in, as a two-letter
+ * code. The sign-up screen's short notice states it, in the words the
+ * message catalogue has for that country. Like the days above, it restates a
+ * fact about another company (`emailCompany.country` in `@app/i18n/facts`,
+ * where a test holds the two together): change it only when the delivery
+ * service changes, together with the privacy notice.
+ */
+export const EMAIL_SERVICE_COUNTRY = 'US';
+
 /** A moment in time, as text. */
 export const timestampSchema = z.string().meta({
   description: 'A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z.',

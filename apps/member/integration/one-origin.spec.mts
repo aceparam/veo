@@ -479,7 +479,7 @@ test.describe('the member web app on one origin, as it is deployed', () => {
       await page.goto('https://localhost/');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
       await expect(page).toHaveTitle(name);
-      await expect(page.getByText(`${name} is a verified community`)).toBeVisible();
+      await expect(page.getByText(`${name} is a community for people`)).toBeVisible();
       expect(await shown()).not.toMatch(theCatalogueName);
       await page.goto('https://localhost/no-such-page');
       await expect(page.getByRole('link', { name: `Go to the ${name} home page` })).toBeVisible();

@@ -7,7 +7,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./facts": "./src/facts/index.ts"
+    "./facts": "./src/facts/index.ts",
+    "./documents": "./src/documents/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.lib.json",

@@ -113,6 +113,7 @@ const signUpText = (withErrors: boolean) => [
   t('member.signUp.notice.title'),
   t('member.signUp.notice.collected'),
   t('member.signUp.notice.use'),
+  t('member.signUp.notice.delivery', { emailCountry: t('country.US'), emailDays: 30 }),
   t('member.signUp.notice.withdraw', { days: 180 }),
   t('member.signUp.notice.contact', { contactAddress: 'help@example.com' }),
   t('member.signUp.notice.complain'),

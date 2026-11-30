@@ -219,6 +219,13 @@ test.describe('the sign-up form on web', () => {
     await expect(
       notice.getByText(t('member.signUp.notice.contact', { contactAddress: 'help@example.com' })),
     ).toBeVisible();
+    // Which country the company that delivers the emails is in, and for how
+    // long it keeps each one, with the country and the number filled in.
+    await expect(
+      notice.getByText(
+        'A company in the United States delivers our emails and keeps each one for up to 30 days.',
+      ),
+    ).toBeVisible();
     const noticeBottom = await notice.evaluate((element) => element.getBoundingClientRect().bottom);
     const firstBoxTop = await box(page, 'age').evaluate(
       (element) => element.getBoundingClientRect().top,

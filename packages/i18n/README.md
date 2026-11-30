@@ -12,10 +12,13 @@ catalogue uses English throughout.
 The package is plain TypeScript with no dependency on Node or the browser, and
 is consumed as source: there is no build step.
 
-A second entry point, `@app/i18n/facts`, holds what the privacy notice will
-state as fact: how long each thing is kept, where, and which companies are
+A second entry point, `@app/i18n/facts`, holds what the privacy notice
+states as fact: how long each thing is kept, where, and which companies are
 involved. It is data, not wording; see [The privacy notice's
-facts](#the-privacy-notices-facts).
+facts](#the-privacy-notices-facts). A third, `@app/i18n/documents`, renders
+the terms and the privacy notice from the catalogue and those facts, and
+holds their versions; see [The terms and the privacy
+notice](#the-terms-and-the-privacy-notice).
 
 ## The product name
 
@@ -79,8 +82,15 @@ when it would not pass, since it is what a developer's service sends under.
 ### `@app/i18n/facts`
 
 See [The privacy notice's facts](#the-privacy-notices-facts). It is separate
-from `@app/i18n` so that an app which only shows wording does not carry it,
-and it is the only part of this package that imports `@app/contract`.
+from `@app/i18n` so that an app which only shows wording does not carry it.
+It and `@app/i18n/documents` are the only parts of this package that import
+`@app/contract`.
+
+### `@app/i18n/documents`
+
+See [The terms and the privacy notice](#the-terms-and-the-privacy-notice).
+It imports the facts, so it is for the site that renders the pages and for
+tools, not for the member app.
 
 ## Example
 
@@ -160,36 +170,41 @@ export function signInEmail(code: string, contactAddress: string, replyDays: num
 
 ## What the catalogue covers
 
-| Keys                      | Used for                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `product.name`            | The product's display name where a build supplies no other: a codename.                                                                                                                                                                                                                                                                           |
-| `member.home.*`           | Member app home screen: the product name, a statement that the service is being prepared, the address the person is signed in with (`signedInAs`) and the way to their account (`account`).                                                                                                                                                       |
-| `member.loading.*`        | Member app start-up, announced to screen readers.                                                                                                                                                                                                                                                                                                 |
-| `member.cannotConnect.*`  | Member app when the service cannot be reached: title, explanation, retry button. A form that cannot reach the service says `member.cannotConnect.body` too.                                                                                                                                                                                       |
-| `member.updateRequired.*` | Member app on Android and iOS when the installed version is no longer supported: title, explanation, and one store button label per platform.                                                                                                                                                                                                     |
-| `member.email.*`          | The email address field wherever it appears: `label`, the `advice` to use a personal address and why, and `invalid` for text that is not an address.                                                                                                                                                                                              |
-| `member.contact.*`        | How to reach us, on the sign-in screen: `address`, and `replyTime.one` or `replyTime.many`.                                                                                                                                                                                                                                                       |
-| `member.documents.*`      | Link labels for the terms and the full privacy notice. The addresses come from `/v1/config`.                                                                                                                                                                                                                                                      |
-| `member.form.sending`     | Announced while a form is being sent.                                                                                                                                                                                                                                                                                                             |
-| `member.error.*`          | Answers that can follow any form: `tooManyRequests.one`, `.many` and `.later` (no wait known), and `unexpected`.                                                                                                                                                                                                                                  |
-| `member.invitation.*`     | The invitation screen: title, explanation, the code field and its error, the continue button, the checking announcement, the one "no longer valid" message (`notValid.title`, `notValid.body`) and the sign-in link.                                                                                                                              |
-| `member.signUp.*`         | The sign-up screen: title, introduction, the short notice (`notice.title`, `.collected`, `.use`, `.withdraw`, `.contact`, `.complain`), the three boxes (`age`, `emailUse`, `terms`, each with `label` and `missing`), the button, `outOfDate` when the documents changed, `unavailable` when sign-up cannot be offered, and the link to sign-in. |
-| `member.signIn.*`         | The sign-in screen: title, introduction, the button, `again` for a session that ended during use, and the note and link for a person with an invitation.                                                                                                                                                                                          |
-| `member.code.*`           | Entering a code: title, explanation, `validity`, the field and its error, the button, the one `notAccepted` message, `expired` for the app's own timer, `sendAgain`, `sentAgain`, `noEmail` and `changeEmail`.                                                                                                                                    |
-| `member.account.*`        | The account screen: title, the address and joining date, the three agreements (`agreements.age18OrOver`, `.emailUse`, `.terms`) with `agreements.when`, `contact` (how to reach us and ask for a copy of what we hold), sign out, delete, and the way back.                                                                                       |
-| `member.deleteAccount.*`  | Deleting the account: what is `removed`, what is `kept` and `why`, the `copies` that outlast deletion elsewhere (backups and the email service's records), `cannotUndo`, the `confirmation` sentence and buttons, the code screen (`code.title`, `.body`, `.sentAgain`, `.submit`) and the final screen (`done.title`, `.body`, `.action`).       |
-| `email.signIn.*`          | The email carrying a code to sign in or to finish creating an account: `subject`, then `opening`, `validity`, `neverShare`, `code` and `notRequested`, one per paragraph, sent in that order.                                                                                                                                                     |
-| `email.deleteAccount.*`   | The email carrying a code to confirm deleting an account, with the same six entries in its own wording.                                                                                                                                                                                                                                           |
-| `email.contact.*`         | The end of every email: `address`, and `replyTime.one` or `replyTime.many`.                                                                                                                                                                                                                                                                       |
-| `site.landing.*`          | Public site landing page: document title, meta description, heading, what the product is, who it is for, and its current status.                                                                                                                                                                                                                  |
-| `site.notFound.*`         | Public site not-found page: document title, heading, explanation, and the link back to the landing page.                                                                                                                                                                                                                                          |
+| Keys                      | Used for                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `product.name`            | The product's display name where a build supplies no other: a codename.                                                                                                                                                                                                                                                                                        |
+| `member.home.*`           | Member app home screen: the product name, a statement that the service is being prepared, the address the person is signed in with (`signedInAs`) and the way to their account (`account`).                                                                                                                                                                    |
+| `member.loading.*`        | Member app start-up, announced to screen readers.                                                                                                                                                                                                                                                                                                              |
+| `member.cannotConnect.*`  | Member app when the service cannot be reached: title, explanation, retry button. A form that cannot reach the service says `member.cannotConnect.body` too.                                                                                                                                                                                                    |
+| `member.updateRequired.*` | Member app on Android and iOS when the installed version is no longer supported: title, explanation, and one store button label per platform.                                                                                                                                                                                                                  |
+| `member.email.*`          | The email address field wherever it appears: `label`, the `advice` to use a personal address and why, and `invalid` for text that is not an address.                                                                                                                                                                                                           |
+| `member.contact.*`        | How to reach us, on the sign-in screen: `address`, and `replyTime.one` or `replyTime.many`.                                                                                                                                                                                                                                                                    |
+| `member.documents.*`      | Link labels for the terms and the full privacy notice. The addresses come from `/v1/config`.                                                                                                                                                                                                                                                                   |
+| `member.form.sending`     | Announced while a form is being sent.                                                                                                                                                                                                                                                                                                                          |
+| `member.error.*`          | Answers that can follow any form: `tooManyRequests.one`, `.many` and `.later` (no wait known), and `unexpected`.                                                                                                                                                                                                                                               |
+| `member.invitation.*`     | The invitation screen: title, explanation, the code field and its error, the continue button, the checking announcement, the one "no longer valid" message (`notValid.title`, `notValid.body`) and the sign-in link.                                                                                                                                           |
+| `member.signUp.*`         | The sign-up screen: title, introduction, the short notice (`notice.title`, `.collected`, `.use`, `.delivery`, `.withdraw`, `.contact`, `.complain`), the three boxes (`age`, `emailUse`, `terms`, each with `label` and `missing`), the button, `outOfDate` when the documents changed, `unavailable` when sign-up cannot be offered, and the link to sign-in. |
+| `member.signIn.*`         | The sign-in screen: title, introduction, the button, `again` for a session that ended during use, and the note and link for a person with an invitation.                                                                                                                                                                                                       |
+| `member.code.*`           | Entering a code: title, explanation, `validity`, the field and its error, the button, the one `notAccepted` message, `expired` for the app's own timer, `sendAgain`, `sentAgain`, `noEmail` and `changeEmail`.                                                                                                                                                 |
+| `member.account.*`        | The account screen: title, the address and joining date, the three agreements (`agreements.age18OrOver`, `.emailUse`, `.terms`) with `agreements.when`, `contact` (how to reach us and ask for a copy of what we hold), sign out, delete, and the way back.                                                                                                    |
+| `member.deleteAccount.*`  | Deleting the account: what is `removed`, what is `kept` and `why`, the `copies` that outlast deletion elsewhere (backups and the email service's records), `cannotUndo`, the `confirmation` sentence and buttons, the code screen (`code.title`, `.body`, `.sentAgain`, `.submit`) and the final screen (`done.title`, `.body`, `.action`).                    |
+| `email.signIn.*`          | The email carrying a code to sign in or to finish creating an account: `subject`, then `opening`, `validity`, `neverShare`, `code` and `notRequested`, one per paragraph, sent in that order.                                                                                                                                                                  |
+| `email.deleteAccount.*`   | The email carrying a code to confirm deleting an account, with the same six entries in its own wording.                                                                                                                                                                                                                                                        |
+| `email.contact.*`         | The end of every email: `address`, and `replyTime.one` or `replyTime.many`.                                                                                                                                                                                                                                                                                    |
+| `country.*`               | The name of a country in words, by its two-letter code (`country.US` is "the United States"), written so that "a company in {country}" reads properly.                                                                                                                                                                                                         |
+| `site.privacy.*`          | The privacy notice, in sections; see [The terms and the privacy notice](#the-terms-and-the-privacy-notice). Rendered by `@app/i18n/documents`, never looked up by a page.                                                                                                                                                                                      |
+| `site.terms.*`            | The terms, in sections, rendered the same way.                                                                                                                                                                                                                                                                                                                 |
+| `site.landing.*`          | Public site landing page: document title, meta description, heading, what the product is, who it is for, and its current status.                                                                                                                                                                                                                               |
+| `site.notFound.*`         | Public site not-found page: document title, heading, explanation, and the link back to the landing page.                                                                                                                                                                                                                                                       |
 
 ### Values a message needs
 
 `{productName}` is filled in by the lookup, with the name it was created
 with or the catalogue's. Every other placeholder is a value the screen or the
 email passes to `t`. A test fails if a message uses a
-placeholder that is not listed for it in `test/placeholders.ts`.
+placeholder that is not listed for it in `test/placeholders.ts`. The entries
+of the two documents (`site.privacy.*`, `site.terms.*`) are filled in by
+their renderer and are listed there too, not in the table below.
 
 | Placeholder        | In                                                                                                                  | What to pass                                                                                                          |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -197,6 +212,8 @@ placeholder that is not listed for it in `test/placeholders.ts`.
 | `{contactAddress}` | `member.contact.address`, `member.signUp.notice.contact`, `member.account.contact`, `email.contact.address`         | The contact email address, from configuration.                                                                        |
 | `{days}`           | `member.contact.replyTime.many`, `email.contact.replyTime.many`                                                     | The number of working days within which we reply, from configuration. Use `replyTime.one` for 1.                      |
 | `{days}`           | `member.signUp.notice.withdraw`, `member.deleteAccount.kept`, `member.deleteAccount.done.body`                      | `CLOSED_ACCOUNT_RETENTION_DAYS` from `@app/contract`.                                                                 |
+| `{emailDays}`      | `member.signUp.notice.delivery`, `member.deleteAccount.copies`                                                      | `EMAIL_SERVICE_RETENTION_DAYS` from `@app/contract`.                                                                  |
+| `{emailCountry}`   | `member.signUp.notice.delivery`                                                                                     | The country's name from the catalogue: ``t(`country.${EMAIL_SERVICE_COUNTRY}`)``, with the code from `@app/contract`. |
 | `{minutes}`        | `member.code.validity`, `email.signIn.validity`, `email.deleteAccount.validity`                                     | `SIGN_IN_CODE_LIFETIME_MINUTES` from `@app/contract`.                                                                 |
 | `{minutes}`        | `member.error.tooManyRequests.many`                                                                                 | The wait in whole minutes, rounded up from `retryAfterSeconds`. Use `.one` for 1 and `.later` when no wait was given. |
 | `{date}`           | `member.account.joined`, `member.account.agreements.when`                                                           | The date, written out for the person's locale.                                                                        |
@@ -224,9 +241,12 @@ placeholder that is not listed for it in `test/placeholders.ts`.
 - The short notice on the sign-up screen is information. The person is not
   asked to accept it; the three boxes are separate.
 - The notice says everything that is kept, not only the address, and that a
-  record stays for a time after an account is deleted. The delete screen
-  gives both reasons for that record, straight after saying what it holds,
-  and says the first is not yet settled. Only after the reasons does it say
+  record stays for a time after an account is deleted. It says which
+  country the company that delivers the emails is in and how long that
+  company keeps each one. The delete screen gives both reasons for that
+  record, straight after saying what it holds: first what the record is
+  evidence of, then the rule that may apply, and that it is not yet certain
+  that it does. Only after the reasons does it say
   what deletion cannot reach at once: backup copies, and the email service's
   own record of the emails it delivered. In the other order the reasons read
   as if they were about the backups.
@@ -240,17 +260,121 @@ The short notice (`member.signUp.notice.*`) and the labels of the three boxes
 service records each agreement with a version, and that version stands for
 these exact words. `test/agreed-wording.test.ts` holds the words and fails
 when any of them changes: this wording is what people agree to, so when it
-changes, raise the document versions in the API's settings
+changes, raise the version in `src/documents/versions.ts` (the privacy
+notice's for the short notice and the consent to the use of the email
+address, the age declaration's, the terms' for the terms box) and then
+update the pinned text. A deployment's settings
 (`DOCUMENT_PRIVACY_NOTICE_VERSION`, `DOCUMENT_AGE_DECLARATION_VERSION`,
-`DOCUMENT_TERMS_VERSION`) and then update the pinned text.
+`DOCUMENT_TERMS_VERSION`) are set to those versions; until that is wired,
+change them by hand in `apps/api/.env.example` and
+`deploy/settings.example.env`.
+
+## The terms and the privacy notice
+
+Both documents are entries of the catalogue, in sections: `site.terms.*` and
+`site.privacy.*`. `src/documents/` arranges them and fills in every number,
+company and place, so a page lays out what it is given and holds no wording
+and no number of its own. The pages themselves are not built yet.
+
+```ts
+// examples/documents.ts
+// The terms and the privacy notice are rendered for a page to lay out. The
+// page gives the settings of its build; whatever is missing is shown as a
+// placeholder in square brackets and named, and the page is then a draft.
+import { documentVersionVariables, renderPrivacyNotice, renderTerms } from '@app/i18n/documents';
+import { factsToConfirm } from '@app/i18n/facts';
+
+/** The settings of the build that renders the pages, such as its environment. */
+export function documentsFor(settings: Readonly<Record<string, string | undefined>>) {
+  const privacyNotice = renderPrivacyNotice({ settings });
+  const terms = renderTerms({ settings });
+
+  return {
+    privacyNotice,
+    terms,
+    /**
+     * What a production build must refuse to go on with: a detail of the
+     * person responsible that no setting supplied, a fact the text uses
+     * that nobody has confirmed, or a version that is still a draft.
+     */
+    notPublishable: [privacyNotice, terms].some(
+      (document) =>
+        document.placeholders.length > 0 ||
+        factsToConfirm(document.factIds).length > 0 ||
+        document.version.isDraft,
+    ),
+  };
+}
+
+/** Each section has an `id` for a link, a heading, and blocks in the order they are read. */
+export function headingsOf(document: ReturnType<typeof renderTerms>): string[] {
+  return document.sections.map((section) => `#${section.id} ${section.heading}`);
+}
+
+/** `{ DOCUMENT_TERMS_VERSION: 'draft-1', … }`: what a deployment's settings are given. */
+export const versionsForADeployment = documentVersionVariables();
+```
+
+| Export                                                                                                    | What it is                                                                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `renderPrivacyNotice(options?)`, `renderTerms(options?)`                                                  | A `RenderedDocument`: `title`, `version` (`label`, `isDraft`, `effectiveDate`, `fingerprint`), `changeLog`, `sections` (each an `id`, a `heading` and `blocks`), `placeholders`, `factIds` and `unconfirmedFacts`. `options.settings` is the build's environment. |
+| `Block`                                                                                                   | A `paragraph`, a `subheading`, a `list` (items with `text` and sometimes a `term`), or a `quotation` (words shown elsewhere in the product, repeated exactly).                                                                                                    |
+| `documentLines(document)`, `documentWordCount(document)`                                                  | The body as plain text, a line for the title, each heading, paragraph and list entry; and how many words that is.                                                                                                                                                 |
+| `readDocumentDetails(settings)`, `documentDetailSettings`, `documentDetailPlaceholders`                   | The details of the person responsible, the setting each is read from, and what is shown in place of a missing one.                                                                                                                                                |
+| `privacyNoticeFactIds`, `termsFactIds`                                                                    | The deployment facts each text depends on: exactly these. Pass them to `factsToConfirm`.                                                                                                                                                                          |
+| `documentHistory`, `documentVersions()`, `documentVersionVariables()`, `currentVersion`, `isDraftVersion` | The versions, held with the text, and the settings a deployment is given.                                                                                                                                                                                         |
+| `documentFingerprintInput(document)`, `versionProblem(document, fingerprint)`                             | What a fingerprint is taken of, and whether a fingerprint is the current version's.                                                                                                                                                                               |
+| `statedNumbers`                                                                                           | The numbers the documents promise that are neither a period of the contract nor a fact: the age, and the days of notice.                                                                                                                                          |
+| `forbiddenClaims`, `claimsIn(text)`                                                                       | The claims neither document may make, and which of them a text contains.                                                                                                                                                                                          |
+
+**The details of the person responsible** (full name, city, contact address,
+working days to reply) and the product's name are settings of the build that
+renders the pages: `RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`,
+`CONTACT_EMAIL`, `CONTACT_REPLY_DAYS` and `PRODUCT_NAME`. None is written in
+this repository. A build without one shows `[full name]`, `[city]`,
+`[contact address]` or `[number]` in its place and lists it in
+`placeholders`.
+
+**What the text may not do**, each held by a test:
+
+- write a digit: every number is a constant of `@app/contract`, a fact, one
+  of `statedNumbers` or a setting;
+- say again what a screen says: the short notice, the consent sentence, the
+  age declaration and the delete screen's paragraphs are rendered from the
+  entries those screens show;
+- state a fact except through `@app/i18n/facts`: a sentence that says
+  something is so is tied to its fact (`holds` in `rendering.ts`), is
+  written as expected while the fact is to confirm, and stops the rendering
+  once the fact says otherwise. A fact that is not known is shown as
+  `[… to be confirmed]`;
+- make one of the claims in `claims.ts`.
+
+"What we keep" and what becomes of each thing when an account is deleted
+are rendered from the inventory. A new item, purpose, place or outcome
+there needs its entry under `site.privacy.item.*`, `.purpose.*`, `.place.*`
+or `.outcome.*`, or the package does not compile.
+
+**Versions.** `src/documents/versions.ts` holds each version with a
+fingerprint of its text: the entries, the periods, the facts and the text
+as rendered, without the product's name or the details above.
+`test/document-versions.test.ts` fails with "raise the version" when the
+text changes and the version does not. To change a text: change it; add an
+entry at the end of the document's list with a new version and
+`fingerprint: ''`; run the tests, which then give the fingerprint to store.
+A version whose label begins with `draft` is a draft, and all three are
+drafts until the founder approves the text.
+
+**Not done yet:** the rendered privacy notice is about 2,700 words and the
+spec's limit is 1,300. `test/documents.test.ts` holds it to its present
+length and lists the limit as to do.
 
 ## The privacy notice's facts
 
 The privacy notice must say what the service really does, and go on saying
 it. So what it states as fact is held as data, in `src/facts/`, and tests
 fail when the code or the deployment stops agreeing with that data. The
-notice itself is not written yet; when it is, its numbers, companies and
-places are rendered from here and none is typed into its text.
+notice's numbers, companies and places are rendered from here and none is
+typed into its text.
 
 | File                  | What it holds                                                                                                                                                                                                                                               |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -304,7 +428,8 @@ been observed on a running service.
 cannot be approved or published while a fact it depends on is one of them.**
 Nothing enforces that yet: no page is built from these facts today. With no
 argument the function looks at every fact, which is the safe answer; it also
-takes the names of the facts a text really uses.
+takes the names of the facts a text really uses, which for the notice is
+`privacyNoticeFactIds` of `@app/i18n/documents`.
 
 A number is written once. A length of time that a build setting supplies,
 such as the days within which people are answered, names its setting and
@@ -349,18 +474,23 @@ no company here.
 
 ### Where the tests are
 
-| Test                                    | What it holds                                                                                                                                                                     |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/facts.test.ts`                    | Every fact has a source and a date; every "to confirm" says who; the companies and the inventory fit together; a number stated in two places is the same in both.                 |
-| `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists. |
-| `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                             |
-| `apps/api/test/email-companies.test.ts` | Every email sender but the development one has a company.                                                                                                                         |
-| `apps/api/test/stated-periods.test.ts`  | Each period of `contractPeriods` is the one the API expires and purges by.                                                                                                        |
+| Test                                    | What it holds                                                                                                                                                                      |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/facts.test.ts`                    | Every fact has a source and a date; every "to confirm" says who; the companies and the inventory fit together; a number stated in two places is the same in both.                  |
+| `test/documents.test.ts`                | The two documents as rendered: their sections, what the notice must say, the words shared with the screens, the facts the notice uses, the terms and personal data, their lengths. |
+| `test/document-versions.test.ts`        | The versions and their fingerprints: a changed word, period or fact asks for a new version; the product's name does not.                                                           |
+| `test/document-claims.test.ts`          | Neither document makes one of the claims in `src/documents/claims.ts`.                                                                                                             |
+| `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists.  |
+| `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                              |
+| `apps/api/test/email-companies.test.ts` | Every email sender but the development one has a company.                                                                                                                          |
+| `apps/api/test/stated-periods.test.ts`  | Each period of `contractPeriods` is the one the API expires and purges by.                                                                                                         |
 
 ## Adding wording
 
 Add the key and its English text to `src/en.ts`. Keys are grouped by surface
-and screen. Use `{productName}` instead of writing a product name, the
+and screen. An entry of the terms or the privacy notice is a change to what
+people are told: see [The terms and the privacy
+notice](#the-terms-and-the-privacy-notice) first. Use `{productName}` instead of writing a product name, the
 catalogue's or any other, and a
 `{name}` placeholder for any value the screen supplies; list that placeholder
 in `test/placeholders.ts` and in the table above. For a sentence with a

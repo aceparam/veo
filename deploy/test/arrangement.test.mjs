@@ -2103,7 +2103,7 @@ describe('the name the product runs under', () => {
     assert.match(landing.text, new RegExp(`<h1[^>]*>${PRODUCT_NAME}</h1>`));
     const landingText = readableTextOf(landing.text);
     assert.ok(
-      landingText.includes(`${PRODUCT_NAME} is a verified community`),
+      landingText.includes(`${PRODUCT_NAME} is a community for people`),
       'the landing page does not describe the product under the name it was built with',
     );
     assert.doesNotMatch(landingText, theCatalogueName);
