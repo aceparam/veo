@@ -264,7 +264,11 @@ incidents, with dates and no content.
 ### 12. Where each piece lives
 
 - Shared code: the text, versions, change log, inventory and deployment
-  facts in `packages/i18n`; the eight periods in `packages/contract`.
+  facts in `packages/i18n`; the eight periods in `packages/contract`. The
+  facts and the inventory sit behind their own entry point,
+  `@app/i18n/facts`, which imports `@app/contract`, so the member app's
+  bundle does not carry them. The map from database columns to the
+  inventory is in `apps/api/test/support/stored-data.ts`.
 - Server (`apps/api`): imports the moved periods; the table-and-column
   test; the operator command that tells members about a change. No route
   changes, so nothing released on mobile could be affected; none is.
@@ -489,6 +493,40 @@ Log retention, where two reviews disagree. This belongs to
   privacy cost, and leaves open whether logs without addresses satisfy
   anyone. Adding addresses would create the most sensitive record the
   service holds, and is a decision for before going beyond the pilot.
+
+Raised by the developer who built task group 2 (the facts as data), with
+what was decided:
+
+- **"Within 24 hours" can be about 30.** Pending codes and limit counts are
+  removed by a purge that runs every six hours and whenever a code is
+  asked for, so on a quiet day a row can live up to six hours past its 24.
+  The sign-up screen already says "for up to a day". Decision: the notice
+  says "about a day" for these two and does not state the hours; whether
+  the purge should run hourly instead is put to the privacy persona with
+  the text.
+- **The email company's 30 days is written twice on purpose**: as a fact
+  with its source and date, and as the constant the delete screen uses. A
+  test holds them equal.
+- **The host is "a United States company"** on the strength of this
+  design's decision 13, not of a page anyone recorded. Kept as confirmed,
+  with that as its source; the founder's saved copy of the host's terms
+  (deployment task 1.9) will show it.
+- **Four facts belong to no founder's task**: the country of the DNS
+  company, of the code host and of the certificate authority, and that
+  certificate logs are permanent. They stay marked "to confirm" under task
+  1.4 here, and matter only if the text states them.
+- **The host's own record of network addresses** connecting to the server
+  was added to the inventory, period unknown until the host answers.
+- **Not made into entries, because it would have been guessing:** the
+  founder's private lists of requests and incidents, the session secret in
+  device storage on Android and iOS, the server's swap and deploy log, the
+  code host's retention of images and logs, and the emails in a member's
+  own mailbox. The text's drafter and the privacy persona decide which the
+  notice must mention.
+- **The reply time can be set longer than the 30-day full answer**, since
+  nothing ties the two. A build check is added with the pages (task 4.1).
+- **Nothing yet stops publishing while a fact is unconfirmed.** The helper
+  that lists them exists; the production build is wired to it in task 4.1.
 
 Decided by the founder on 2026-11-30. Asked whether to build this plan with
 the recommended answer to each of the seven decisions, the founder chose

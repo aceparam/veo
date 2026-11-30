@@ -555,6 +555,21 @@ again from nothing when the process restarts, and is back about five seconds
 later, or five minutes after that if the first run failed and the retry did
 not.
 
+The periods in the table are constants of `@app/contract` (its README lists
+them under Periods): each module turns its own into milliseconds, and
+`test/stated-periods.test.ts` holds what the modules work by to those
+constants, which are also what the privacy notice's inventory refers to.
+
+**When a migration adds a column or a table**, `test/stored-data.test.ts`
+fails and names it. The test reads the columns from the database itself,
+after the migrations have been applied, and requires each to be mapped in
+`test/support/stored-data.ts` to something an item of the privacy notice's
+inventory holds (`@app/i18n/facts`), or to be recorded there as not personal
+data with the reason. It also fails when the Drizzle definitions and the
+migrated database do not list the same columns. Storing something new about
+a person means adding it to the inventory first, which changes what the
+privacy notice says; `packages/i18n/README.md` describes how.
+
 `closed_account` is written when an account is deleted and deleted 180 days
 later, by the `accounts` module. No route and no other module reads it.
 
@@ -576,6 +591,11 @@ holds the service to this, through every flow and with both senders.
 The `sign-in` module sends through one interface, `EmailSender`, and
 `EMAIL_SENDER` chooses what is behind it. Every email is plain text, and its
 wording comes from `@app/i18n`.
+
+A sender other than `development` hands every member's address and code to a
+company, which the privacy notice must name. `test/email-companies.test.ts`
+fails while `emailSenderNames` holds a sender that has no company in
+`@app/i18n/facts`.
 
 **What a locked phone shows.** A phone's lock screen and the delivery
 service's own list of sent emails show the subject and how the message

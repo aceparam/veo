@@ -1,9 +1,5 @@
 import type { ClientPlatform } from '@app/contract';
-import {
-  ENDED_SESSION_RETENTION_DAYS,
-  SESSION_IDLE_DAYS,
-  SESSION_MAX_DAYS,
-} from '@app/contract';
+import { ENDED_SESSION_RETENTION_DAYS, SESSION_IDLE_DAYS, SESSION_MAX_DAYS } from '@app/contract';
 import { and, eq, isNull, lte, or } from 'drizzle-orm';
 
 import type { Executor } from '../database/index.ts';

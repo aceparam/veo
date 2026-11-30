@@ -27,9 +27,9 @@ monitoring workflow has ever run.
 | `apps/api` | The API: Hono on Node, Postgres 16 through Drizzle. The only path to data. Routes live under `/v1` and change additively only, because installed app versions stay in use for months. |
 | `apps/member` | The member app: one Expo (React Native) codebase for Android, iOS and web. The shell (start-up, cannot-connect, update-required) and the sign-in screens: invitation, sign-up, sign-in, code entry, account, delete account. |
 | `apps/site` | The public site: Next.js, statically rendered. A landing page and a not-found page. |
-| `packages/contract` | zod schemas, error codes and the published OpenAPI baseline, shared by server and clients. |
+| `packages/contract` | zod schemas, error codes, the periods the service enforces and the published OpenAPI baseline, shared by server and clients. |
 | `packages/api-client` | The typed API client both surfaces use. |
-| `packages/i18n` | Message catalogues, English first. All wording shown to people comes from here. |
+| `packages/i18n` | Message catalogues, English first. All wording shown to people comes from here. As `@app/i18n/facts`, also the facts and the inventory of stored data that the privacy notice is written from. |
 | `deploy` | The deployment: two container images (the API; Caddy with both static exports), the container arrangement, the scripts that live on the server, the monitoring checks, the founder's provisioning checklist (`PROVISIONING.md`) and the runbook (`RUNBOOK.md`). |
 
 Each of these has a README with its rules and layout; read it before changing
@@ -41,7 +41,10 @@ decisions and, under `## Review`, what was left open.
   sessions, account events, a closed-account record kept 180 days after
   deletion, and day-long counters that limit abuse. The specs
   (`member-sign-in`, `member-account`) say what each is for and when it is
-  removed; a change that stores anything new says the same in its spec.
+  removed; a change that stores anything new says the same in its spec,
+  adds it to the inventory in `packages/i18n/src/facts`, and maps each new
+  database column in `apps/api/test/support/stored-data.ts`; a test fails
+  on a column that is neither mapped nor marked as not personal data.
 - Sign-in is our own code, not a bought service. Read `apps/api/README.md`
   and the change's `design.md` before touching it: answers must not reveal
   whether an address is a member, secrets are stored only as hashes, and

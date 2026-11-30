@@ -1,0 +1,43 @@
+// `@app/i18n/facts`: what the privacy notice states as fact, held as data.
+// It is an entry point of its own, so that an app which only shows wording
+// (the member app) does not carry it.
+export type { UnconfirmedFact } from './checks.ts';
+export {
+  companyProblems,
+  emailSendersWithoutCompany,
+  factProblems,
+  factsOfNoCompany,
+  factsToConfirm,
+  inventoryProblems,
+  itemsHeldBy,
+} from './checks.ts';
+export type { CompanyId, FactId, FactIdOfKind } from './deployment-facts.ts';
+export { companies, deploymentFacts, emailSenderCompanies } from './deployment-facts.ts';
+export type {
+  DeletionOutcome,
+  Held,
+  HeldBy,
+  InventoryItem,
+  InventoryItemId,
+  Purpose,
+  StoragePlace,
+  Subject,
+} from './inventory.ts';
+export { deletionOutcomes, inventory, purposes, storagePlaces, subjects } from './inventory.ts';
+export type { ContractPeriodName, PeriodRef } from './periods.ts';
+export { contractPeriods, resolvePeriod, settingPeriod } from './periods.ts';
+export type {
+  ChangeName,
+  Company,
+  CountryCode,
+  Fact,
+  FactSource,
+  IsoDate,
+  OpenEnded,
+  Period,
+  PeriodUnit,
+  Place,
+  SettingPeriod,
+  ToConfirm,
+} from './types.ts';
+export { changeNames, countryCodes, periodUnits } from './types.ts';

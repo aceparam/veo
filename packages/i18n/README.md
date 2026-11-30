@@ -12,6 +12,11 @@ catalogue uses English throughout.
 The package is plain TypeScript with no dependency on Node or the browser, and
 is consumed as source: there is no build step.
 
+A second entry point, `@app/i18n/facts`, holds what the privacy notice will
+state as fact: how long each thing is kept, where, and which companies are
+involved. It is data, not wording; see [The privacy notice's
+facts](#the-privacy-notices-facts).
+
 ## The product name
 
 The catalogue's `product.name` entry, in `src/en.ts`, is the product's
@@ -70,6 +75,12 @@ when it would not pass, since it is what a developer's service sends under.
 | `resolveLocale(requested, catalogues?)`                                                                                                       | Matches a language tag, or a list of them in order of preference, to a supported locale. `hi-IN` matches `hi`. No match gives `en`.                                                                                                                             |
 | `en`, `catalogues`, `fallbackLocale`                                                                                                          | The English catalogue, all shipped catalogues, and `'en'`.                                                                                                                                                                                                      |
 | `MessageKey`, `Catalogue`, `Catalogues`, `Locale`, `MessageParams`, `Translator`, `TranslatorSettings`, `LocaleRequest`, `ProductNameProblem` | Types. `MessageKey` is the union of every key, so a mistyped key is a compile error.                                                                                                                                                                            |
+
+### `@app/i18n/facts`
+
+See [The privacy notice's facts](#the-privacy-notices-facts). It is separate
+from `@app/i18n` so that an app which only shows wording does not carry it,
+and it is the only part of this package that imports `@app/contract`.
 
 ## Example
 
@@ -232,6 +243,119 @@ when any of them changes: this wording is what people agree to, so when it
 changes, raise the document versions in the API's settings
 (`DOCUMENT_PRIVACY_NOTICE_VERSION`, `DOCUMENT_AGE_DECLARATION_VERSION`,
 `DOCUMENT_TERMS_VERSION`) and then update the pinned text.
+
+## The privacy notice's facts
+
+The privacy notice must say what the service really does, and go on saying
+it. So what it states as fact is held as data, in `src/facts/`, and tests
+fail when the code or the deployment stops agreeing with that data. The
+notice itself is not written yet; when it is, its numbers, companies and
+places are rendered from here and none is typed into its text.
+
+| File                  | What it holds                                                                                                                                                                                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployment-facts.ts` | `deploymentFacts`: everything known about the deployment that no code enforces, such as how long backups are kept and where the email company is. `companies`: each company the service depends on. `emailSenderCompanies`: the company behind each sender. |
+| `inventory.ts`        | `inventory`: every kind of record that holds something about a person, in the database and outside it: what it holds, whose it is, why, for how long, where, at which companies, and what becomes of it when an account is deleted.                         |
+| `periods.ts`          | `contractPeriods`: the periods the service enforces itself, which are constants of `@app/contract`. `resolvePeriod` turns a reference into a length of time; `settingPeriod` reads one whose number is a build setting.                                     |
+| `checks.ts`           | `factsToConfirm`, and the checks the tests run: `factProblems`, `companyProblems`, `inventoryProblems`, `emailSendersWithoutCompany`.                                                                                                                       |
+
+```ts
+// examples/facts.ts
+// The privacy notice's facts are data. A period is looked up, never written
+// a second time, and a fact that nobody has confirmed yet says who must.
+import { deploymentFacts, factsToConfirm, inventory, resolvePeriod } from '@app/i18n/facts';
+
+/** `{ amount: 90, unit: 'days' }`, from the contract's `SESSION_IDLE_DAYS`. */
+export const idleLimit = resolvePeriod(inventory.sessions.periods.idleDays);
+
+/** The page it was read on and the day, for the email company's 30 days. */
+export const { source, checked } = deploymentFacts['emailCompany.messageRetention'];
+
+/**
+ * What stands between the notice and publication: one line for each fact
+ * that is still to confirm, such as
+ * "backups.region: founder, task 1.7 of deploy-invite-only-pilot".
+ */
+export const stillToConfirm = factsToConfirm().map(
+  ({ fact, toConfirm }) =>
+    `${fact}: ${toConfirm.by}, task ${toConfirm.tasks.join(' and ')} of ${toConfirm.change}`,
+);
+```
+
+### A fact
+
+Every entry of `deploymentFacts` has four things:
+
+- **a value**, typed by its kind: a length of time, a company's name, a
+  country, a place, or whether something is so. `null` means it is not known;
+- **a source**: what was read. A file of this repository, a company's page
+  named in words (never as an address), a decision in a change's
+  `design.md`, or, where nothing better exists, the record of where data
+  lives itself;
+- **the date it was checked**;
+- **`toConfirm`**, while nobody has confirmed it: the change and the task
+  that settle it, who does that task, and what must be found out.
+
+The facts come from the record of where data lives in the design of
+`deploy-invite-only-pilot`, and carry its source tags. Nothing in them has
+been observed on a running service.
+
+`factsToConfirm()` lists the facts that are still to confirm. **The notice
+cannot be approved or published while a fact it depends on is one of them.**
+Nothing enforces that yet: no page is built from these facts today. With no
+argument the function looks at every fact, which is the safe answer; it also
+takes the names of the facts a text really uses.
+
+A number is written once. A length of time that a build setting supplies,
+such as the days within which people are answered, names its setting and
+holds no number. Where a number has to exist a second time because code
+needs it, a test holds the two together: the journal's limit in
+`deploy/server/start-up.sh` and `logs.retention`; the contract's
+`EMAIL_SERVICE_RETENTION_DAYS` and `emailCompany.messageRetention`; "within
+about a week" on the delete screen and `backups.retention`.
+
+**To change a fact:** read its source again; change the value and the date
+together; remove `toConfirm` only when the person it names has confirmed it,
+and take its line out of the list in `test/facts.test.ts` in the same
+change. **To add one:** write what is known, with its source and date. If
+it is not known, write `value: null` with a `toConfirm`. Never guess, and
+never write the real domain, the server's address, the contact address, the
+founder's name or the name a deployment runs under.
+
+### The inventory
+
+Each item of `inventory` is one kind of record. Nothing in it is wording and
+nothing in it is a number:
+
+- every name (the item, each thing it `holds`, a purpose, a place) is an
+  identifier. The sentence a person reads will be a catalogue entry written
+  against those names;
+- every length of time is a reference, to a constant of `@app/contract` or
+  to a fact, under the name the item's catalogue entry will use as its
+  placeholder: the entry for `sessions` can say `{idleDays}`.
+
+**To store something new, change the inventory first.** Add a name to the
+`holds` of the item it belongs to, or add an item. The API's test
+`test/stored-data.test.ts` walks every table and column of the database and
+fails until each is mapped, in `apps/api/test/support/stored-data.ts`, to
+something an item holds, or is recorded there as not personal data with the
+reason. Storing something new changes what the notice says, so it goes
+through a change to the specs.
+
+**To use another email service,** give it an entry in `companies`, with its
+facts, and list its sender in `emailSenderCompanies`. The API's test
+`test/email-companies.test.ts` fails while the API knows a sender that has
+no company here.
+
+### Where the tests are
+
+| Test                                    | What it holds                                                                                                                                                                     |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/facts.test.ts`                    | Every fact has a source and a date; every "to confirm" says who; the companies and the inventory fit together; a number stated in two places is the same in both.                 |
+| `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists. |
+| `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                             |
+| `apps/api/test/email-companies.test.ts` | Every email sender but the development one has a company.                                                                                                                         |
+| `apps/api/test/stated-periods.test.ts`  | Each period of `contractPeriods` is the one the API expires and purges by.                                                                                                        |
 
 ## Adding wording
 
