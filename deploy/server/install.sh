@@ -30,12 +30,12 @@ install --directory --owner root --group root --mode 0700 "$root/etc/pilot" "$ro
 install --owner root --group root --mode 0644 "$deploy_directory/compose.yaml" "$root/opt/pilot/compose.yaml"
 install --owner root --group root --mode 0644 "$source_directory/lib.sh" "$root/opt/pilot/bin/lib.sh"
 
-for name in deploy.sh operator set-secret diagnose redeploy deploy-gate new-deploy-key update-files prepare-database; do
+for name in deploy.sh operator set-secret diagnose redeploy stop deploy-gate new-deploy-key update-files prepare-database; do
   install --owner root --group root --mode 0755 "$source_directory/$name" "$root/opt/pilot/bin/$name"
 done
 # On the PATH, under names that say what they belong to.
 ln -sfn "$root/opt/pilot/bin/deploy.sh" "$root/usr/local/sbin/pilot-deploy"
-for name in operator set-secret diagnose redeploy new-deploy-key update-files prepare-database; do
+for name in operator set-secret diagnose redeploy stop new-deploy-key update-files prepare-database; do
   ln -sfn "$root/opt/pilot/bin/$name" "$root/usr/local/sbin/pilot-$name"
 done
 

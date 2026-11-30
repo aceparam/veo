@@ -14,6 +14,7 @@ const passedOn = [
   'WEB_IMAGE',
   'ARRANGEMENT_DIRECTORY',
   'ARRANGEMENT_JOURNAL',
+  'ARRANGEMENT_REQUIRE_JOURNAL',
   'TMPDIR',
 ]
   .filter((name) => process.env[name] !== undefined)

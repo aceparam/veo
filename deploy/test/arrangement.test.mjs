@@ -22,7 +22,8 @@
 // WHAT IS NOT PROVED HERE. The journal's 30-day limit is a setting of the
 // server (deploy/server/start-up.sh), and nothing here waits 30 days. On a
 // machine without a system journal the two tests about it say so and are
-// skipped.
+// skipped; with ARRANGEMENT_REQUIRE_JOURNAL=1, which CI sets, they fail
+// instead.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -211,6 +212,21 @@ function inspect(container, format) {
   return must('docker', ['inspect', '--format', format, container]);
 }
 
+/**
+ * What a test about the journal does on a machine that has none: it is
+ * skipped, with the reason. Where the machine is known to have one (CI says
+ * so with ARRANGEMENT_REQUIRE_JOURNAL=1), finding none is a failure, so that
+ * the two tests are never passed over in silence there.
+ */
+function withoutAJournal(t, why) {
+  assert.notEqual(
+    process.env.ARRANGEMENT_REQUIRE_JOURNAL,
+    '1',
+    'ARRANGEMENT_REQUIRE_JOURNAL=1 says this machine has a system journal, and none was found (/run/systemd/journal/socket and journalctl). Nothing about the journal was tested.',
+  );
+  t.skip(why);
+}
+
 before(async () => {
   mkdirSync(scratch, { recursive: true });
   running = await bringUp(arrangement);
@@ -387,7 +403,7 @@ describe('the container arrangement', () => {
       assert.deepEqual(logging(service), { driver: 'none' }, service);
     }
     if (!arrangement.journal) {
-      t.skip('This machine has no system journal: the API logs to its container here.');
+      withoutAJournal(t, 'This machine has no system journal: the API logs to its container here.');
       return;
     }
     for (const service of ['api', 'web']) {
@@ -404,7 +420,8 @@ describe('the container arrangement', () => {
 
   it("keeps the API's log lines when the API container is replaced", async (t) => {
     if (!arrangement.journal) {
-      t.skip(
+      withoutAJournal(
+        t,
         'This machine has no system journal. With the log kept beside the container, a line does not outlive the container: that is the reason the server uses the journal.',
       );
       return;
@@ -455,7 +472,16 @@ describe("the database, as its host leaves it and as the server's script prepare
       [],
     );
 
-  it("stands for a managed database: the service's user owns nothing and is nobody special", () => {
+  it("stands for a managed database: the administrator is no superuser, and the service's user owns nothing and is nobody special", () => {
+    // What a managed host gives its administrator: it may create users and
+    // databases, and owns the database. So what follows proves that no more
+    // than that is needed to give the service's user its two rights.
+    assert.equal(
+      sql(
+        "select rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication from pg_roles where rolname = 'doadmin'",
+      ),
+      'f|t|t|f|f',
+    );
     assert.equal(
       sql(
         "select rolsuper, rolcreaterole, rolcreatedb, rolbypassrls from pg_roles where rolname = 'app'",
@@ -526,6 +552,23 @@ describe("the database, as its host leaves it and as the server's script prepare
     assert.doesNotMatch(again.output, /password/i);
     assert.equal(sql("select datacl::text from pg_database where datname = 'app'"), before);
     nothingLeftInMemory();
+  });
+
+  it('removes what a run that was killed left in memory', () => {
+    // A run that is killed outright cannot tidy up after itself. What it
+    // leaves is a directory with a password file in it.
+    const left = '/dev/shm/pilot-database.left-by-a-killed-run';
+    mkdirSync(left, { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(left, 'administrator'), 'planted-leftover-password\n', { mode: 0o600 });
+    try {
+      const again = prepareDatabase(arrangement);
+      assert.equal(again.status, 0, again.output);
+      assert.match(again.output, /^ALREADY PREPARED: /m);
+      assert.ok(!existsSync(left), 'the directory of a killed run is still there');
+      nothingLeftInMemory();
+    } finally {
+      rmSync(left, { recursive: true, force: true });
+    }
   });
 
   it("says what the database's own log is set to write, for the founder's table", () => {
@@ -708,11 +751,21 @@ describe("the database, as its host leaves it and as the server's script prepare
   });
 
   it('refuses a stored address it did not write, and a name that is not a plain name, without repeating either', () => {
-    for (const address of [
-      `postgres://app:${running.databasePassword}@postgres:5432/app?sslmode=require`,
-      `postgres://app:${running.databasePassword}@postgres:5432/app`,
-      `postgres://App%22%3B:${running.databasePassword}@postgres:5432/app?sslmode=verify-full`,
-      `postgres://app:${running.databasePassword}@postgres:5432/app%22%3Bdrop?sslmode=verify-full`,
+    const ending = '?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt';
+    const notWritten =
+      /^The stored connection string is not in the form "pilot-set-secret" writes\./m;
+    const notPlain =
+      /^The stored connection string names a user or a database that is not a plain name/m;
+    for (const [address, reason] of [
+      [`postgres://app:${running.databasePassword}@postgres:5432/app?sslmode=require`, notWritten],
+      [`postgres://app:${running.databasePassword}@postgres:5432/app`, notWritten],
+      [
+        `postgres://app:${running.databasePassword}@postgres:5432/app?sslmode=verify-full`,
+        notWritten,
+      ],
+      // Written the way set-secret writes, so that it is the name that is refused.
+      [`postgres://App%22%3B:${running.databasePassword}@postgres:5432/app${ending}`, notPlain],
+      [`postgres://app:${running.databasePassword}@postgres:5432/app%22%3Bdrop${ending}`, notPlain],
     ]) {
       const etc = path.join(scratch, 'etc-odd');
       mkdirSync(etc, { recursive: true });
@@ -723,6 +776,7 @@ describe("the database, as its host leaves it and as the server's script prepare
         environment: { PILOT_ETC: etc },
       });
       assert.equal(refused.status, 1, refused.output);
+      assert.match(refused.output, reason);
       assert.match(refused.output, /Nothing was changed/);
       assert.ok(!refused.output.includes(running.databasePassword));
       assert.doesNotMatch(refused.output, /App|drop|postgres:\/\//);
@@ -1011,6 +1065,49 @@ describe("the operator's tools", () => {
     assert.doesNotMatch(piped.output, /Link:|Code:/);
   });
 
+  it('takes a count of 1 to 50 for invitations, and starts nothing for any other', () => {
+    // A stand-in for Docker that only notes that it was called: the wrapper
+    // must refuse these by itself, before it starts a container.
+    const stand = path.join(scratch, 'no-docker');
+    const called = path.join(stand, 'called');
+    mkdirSync(stand, { recursive: true });
+    writeFileSync(path.join(stand, 'docker'), `#!/bin/sh\necho called >> "${called}"\n`, {
+      mode: 0o755,
+    });
+    const environment = { PATH: `${stand}:${arrangement.environment.PATH}` };
+    for (const args of [
+      ['invite:create'],
+      ['invite:create', '--label'],
+      ['invite:create', '--count', '0'],
+      ['invite:create', '--count', '51'],
+      ['invite:create', '--count', '99'],
+      ['invite:create', '--count', '007'],
+      ['invite:create', '--count', '-1'],
+      ['invite:create', '--count', 'three'],
+    ]) {
+      const refused = script(arrangement, 'operator', args, { environment });
+      assert.equal(refused.status, 2, `${args.join(' ')}: ${refused.output}`);
+      assert.equal(refused.output, '--count must be a whole number from 1 to 50.\n');
+    }
+    assert.ok(!existsSync(called), 'a container was started for a count that is refused');
+    // The largest count is taken: it gets as far as the next refusal, which
+    // is that this is not a terminal.
+    const most = script(arrangement, 'operator', ['invite:create', '--count', '50'], {
+      environment,
+    });
+    assert.equal(most.status, 1, most.output);
+    assert.match(most.output, /only runs with its output on a terminal/);
+    assert.ok(!existsSync(called));
+    // And the list of commands says that the count is not optional.
+    const usage = script(arrangement, 'operator', []);
+    assert.equal(usage.status, 2);
+    assert.match(
+      usage.output,
+      /^ {2}pilot-operator invite:create --count N \[--label\] +N is 1 to 50$/m,
+    );
+    assert.doesNotMatch(usage.output, /\[--count/);
+  });
+
   it('refuses an address or a code typed after a command, without repeating it', () => {
     for (const [command, value] of [
       ['account:suspend', person.address],
@@ -1102,6 +1199,7 @@ describe("the operator's tools", () => {
       ['set-secret'],
       ['diagnose'],
       ['redeploy', 'current'],
+      ['stop', 'all'],
       ['prepare-database'],
       ['update-files', '0'.repeat(40)],
       ['new-deploy-key'],
@@ -1446,6 +1544,73 @@ describe("the operator's tools", () => {
       }
     });
 
+    it('stores the address and nothing that followed its "?", and says so when it left something out', () => {
+      const before = stored('database.env');
+      const address = 'postgresql://app:third-planted-pass@db.example.com:25060/app';
+      const protection = '?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt';
+      const leftOut =
+        /^DATABASE_URL: NOTE: the string held settings after its "\?" other than sslmode\. They were LEFT OUT: /m;
+      try {
+        // Each of these would have the service sign in as somebody else, or
+        // somewhere else, than the address says: the driver lets a setting
+        // after the "?" replace the one in the address.
+        for (const query of [
+          'sslmode=require&user=doadmin',
+          'user=doadmin&password=planted-other-pass&sslmode=require',
+          'sslmode=require&host=elsewhere.example.com&port=6543',
+          'sslmode=verify-full&sslrootcert=/tmp/planted-authority.crt',
+          'options=-c%20planted_setting%3Don',
+          'ssl=true',
+          'sslmode=require&SSLMODE=verify-full&application_name=planted-name',
+        ]) {
+          const result = script(arrangement, 'set-secret', ['DATABASE_URL'], {
+            input: `${address}?${query}\n`,
+            environment,
+          });
+          assert.equal(result.status, 0, `${query}: ${result.output}`);
+          assert.equal(stored('database.env'), `DATABASE_URL='${address}${protection}'\n`, query);
+          assert.match(result.output, leftOut, query);
+          assert.match(result.output, /^DATABASE_URL: stored\./m);
+          for (const value of [
+            'doadmin',
+            'planted-other-pass',
+            'elsewhere',
+            '6543',
+            'planted-authority',
+            'planted_setting',
+            'planted-name',
+            'third-planted-pass',
+            'db.example.com',
+          ]) {
+            assert.ok(!result.output.includes(value), `set-secret repeated a value (${query})`);
+          }
+        }
+        // With nothing after the "?" but sslmode, or no "?" at all, nothing
+        // was left out and nothing is said about it.
+        for (const pasted of [`${address}?sslmode=require`, address, `${address}?`]) {
+          const result = script(arrangement, 'set-secret', ['DATABASE_URL'], {
+            input: `${pasted}\n`,
+            environment,
+          });
+          assert.equal(result.status, 0, result.output);
+          assert.equal(stored('database.env'), `DATABASE_URL='${address}${protection}'\n`);
+          assert.doesNotMatch(result.output, /LEFT OUT/);
+        }
+        // The file is written whole: a line somebody added by hand is gone.
+        writeFileSync(path.join(etc, 'database.env'), `${before}NODE_OPTIONS=--planted\n`, {
+          mode: 0o600,
+        });
+        const whole = script(arrangement, 'set-secret', ['DATABASE_URL'], {
+          input: `${address}?sslmode=require\n`,
+          environment,
+        });
+        assert.equal(whole.status, 0, whole.output);
+        assert.equal(stored('database.env'), `DATABASE_URL='${address}${protection}'\n`);
+      } finally {
+        writeFileSync(path.join(etc, 'database.env'), before, { mode: 0o600 });
+      }
+    });
+
     it('keeps the signing key unless told to replace it, and never makes the same one twice', () => {
       const keyNow = () => /^SIGN_IN_CODE_KEY='(.+)'$/m.exec(stored('api.env'))[1];
       const first = keyNow();
@@ -1476,7 +1641,7 @@ describe("the operator's tools", () => {
     });
   });
 
-  it('keeps no history of what is typed, with the lines the start-up script gives every shell', async () => {
+  it('keeps no history of what is typed, in the shell or in psql, with the lines the start-up script gives every shell', async () => {
     // The start-up script has never run. Its lines for the shells are taken
     // out of it and given to a shell here, the way /etc/bash.bashrc gives
     // them to every shell on the server.
@@ -1485,25 +1650,100 @@ describe("the operator's tools", () => {
       startUp,
     )?.[1];
     assert.ok(lines, 'the start-up script has no lines about the history');
-    const settings = path.join(scratch, 'no-history.sh');
-    writeFileSync(settings, `${lines}\nPS1='at-the-prompt> '\n`);
-    const history = path.join(scratch, 'server-shell.history');
     const typed = 'echo planted-line-that-must-not-be-kept';
-    const session = await onTerminal(
-      `bash --noprofile --rcfile ${settings} -i`,
-      // A shell that would keep a history: it is told where, as a login does.
-      environmentOf(arrangement, { HISTFILE: history, HISTCONTROL: '' }),
-      [
-        { wait: /at-the-prompt> /, type: typed },
-        { wait: /at-the-prompt> /, type: 'exit' },
-      ],
+    const statement = "select 'planted-statement-that-must-not-be-kept';";
+    // How psql, typed by hand, reaches the arrangement's database as the
+    // service's user: the password in a file, never on a command line.
+    const passwords = path.join(scratch, 'history-pgpass');
+    writeFileSync(passwords, `postgres:5432:app:app:${running.databasePassword}\n`, {
+      mode: 0o600,
+    });
+    /** A shell that is given some lines when it starts, in which a command and a statement are typed. */
+    const session = async (name, given) => {
+      const settings = path.join(scratch, `${name}.sh`);
+      const home = path.join(scratch, `${name}-home`);
+      const history = path.join(scratch, `${name}.history`);
+      mkdirSync(home, { recursive: true });
+      writeFileSync(settings, `${given}\nPS1='at-the-prompt> '\n`);
+      const result = await onTerminal(
+        `bash --noprofile --rcfile ${settings} -i`,
+        // A shell that would keep a history: it is told where, as a login
+        // does. psql keeps its own in the home directory unless told otherwise.
+        environmentOf(arrangement, {
+          HISTFILE: history,
+          HISTCONTROL: '',
+          HOME: home,
+          PGHOST: 'postgres',
+          PGHOSTADDR: addressOf(arrangement, 'postgres'),
+          PGPORT: '5432',
+          PGDATABASE: 'app',
+          PGUSER: 'app',
+          PGPASSFILE: passwords,
+          PGSSLMODE: 'verify-full',
+          PGSSLROOTCERT: path.join(arrangement.etc, 'database-ca.crt'),
+        }),
+        [
+          { wait: /at-the-prompt> /, type: typed },
+          // (Without a pager: the terminal of this test is too plain for one.)
+          { wait: /at-the-prompt> /, type: 'psql --no-psqlrc --pset pager=off' },
+          { wait: /app=> /, type: statement },
+          { wait: /planted-statement-that-must-not-be-kept[\s\S]*app=> /, type: '\\q' },
+          { wait: /at-the-prompt> /, type: 'exit' },
+        ],
+      );
+      assert.equal(result.typed, 5, result.output);
+      assert.match(result.output, /^planted-line-that-must-not-be-kept$/m);
+      assert.match(result.output, /\(1 row\)/, 'psql did not run the statement');
+      const psqlHistory = path.join(home, '.psql_history');
+      return {
+        shell: existsSync(history) ? readFileSync(history, 'utf8') : null,
+        psql: existsSync(psqlHistory) ? readFileSync(psqlHistory, 'utf8') : null,
+        left: readdirSync(home),
+      };
+    };
+
+    const onTheServer = await session('server-shell', lines);
+    assert.equal(onTheServer.shell, null, 'the shell wrote a history');
+    assert.equal(onTheServer.psql, null, 'psql wrote a history');
+    assert.deepEqual(onTheServer.left, [], 'something was written to the home directory');
+    // The same shell without those lines writes both, so the search is a real one.
+    const kept = await session('plain-shell', '');
+    assert.ok(kept.shell?.includes(typed), 'a shell without the lines kept no history either');
+    assert.ok(
+      kept.psql?.includes('planted-statement-that-must-not-be-kept'),
+      'psql without the lines kept no history either',
     );
-    assert.equal(session.typed, 2, session.output);
-    assert.match(session.output, /^planted-line-that-must-not-be-kept$/m);
-    assert.ok(!existsSync(history), 'the shell wrote a history');
-    // The same shell without those lines does write one, so the search is a real one.
-    const kept = await inAShell('with-history', [atThePrompt(typed)]);
-    assert.ok(kept.history.includes(typed));
+  });
+
+  it('gives sudo rules that the system accepts, and that let nobody set a variable for a command', () => {
+    // The start-up script has never run. Its rules for sudo are taken out of
+    // it and given to the program that checks such a file, as the script
+    // does. (That `sudo NAME=value command` is then refused was tried by
+    // hand; nothing here changes this machine's own rules.)
+    const startUp = readFileSync(path.join(SERVER_SCRIPTS, 'start-up.sh'), 'utf8');
+    const rules = /cat > \/etc\/sudoers\.d\/pilot <<'SETTINGS'\n([\s\S]*?)\nSETTINGS\n/.exec(
+      startUp,
+    )?.[1];
+    assert.ok(rules, 'the start-up script has no rules for sudo');
+    const file = path.join(scratch, 'sudo-rules');
+    writeFileSync(file, `${rules}\n`, { mode: 0o440 });
+    const checked = run('visudo', ['--check', '--strict', '--file', file]);
+    assert.equal(checked.status, 0, checked.output);
+    // Read back by the program that reads such a file: what each user may do.
+    const read = run('cvtsudoers', ['--output-format', 'json', file]);
+    assert.equal(read.status, 0, read.output);
+    const may = Object.fromEntries(
+      JSON.parse(read.stdout).User_Specs.map((rule) => [
+        rule.User_List[0].username,
+        rule.Cmnd_Specs[0],
+      ]),
+    );
+    assert.deepEqual(Object.keys(may).sort(), ['admin', 'deploy']);
+    assert.deepEqual(may.admin.Options, [{ authenticate: false }, { setenv: false }]);
+    assert.deepEqual(may.admin.Commands, [{ command: 'ALL' }]);
+    assert.deepEqual(may.deploy.Options, [{ authenticate: false }]);
+    assert.deepEqual(may.deploy.Commands, [{ command: '/opt/pilot/bin/deploy.sh' }]);
+    assert.deepEqual(may.deploy.runasusers, [{ username: 'root' }]);
   });
 
   it("brings the server's files up to a commit on the main branch only, after showing what changes and asking", () => {
@@ -1664,6 +1904,22 @@ describe("the operator's tools", () => {
           (await request(running, { path: '/v1/health/ready' })).json.lastPurgeAt !== undefined
         );
       });
+      // Two lines such as the API writes when it stops on a fault it did not
+      // expect, put into the journal under the API's name. (Nothing makes
+      // the real API stop that way on request.) Without a journal there is
+      // nowhere to put them.
+      if (arrangement.journal) {
+        for (const event of ['uncaught_exception', 'unhandled_rejection']) {
+          const planted = run('systemd-cat', ['--identifier', `${arrangement.project}-api`], {
+            input: `{"level":"error","time":"${new Date().toISOString()}","event":"${event}","planted":true}\n`,
+          });
+          assert.equal(planted.status, 0, planted.output);
+        }
+        await until(
+          'the two planted lines to be in the journal',
+          () => apiEvents(arrangement).filter((entry) => entry.planted === true).length === 2,
+        );
+      }
       const result = script(arrangement, 'diagnose');
       assert.equal(result.status, 0, result.output);
       report = result.output;
@@ -1672,8 +1928,11 @@ describe("the operator's tools", () => {
     it('says what is deployed, how the containers are, and when the last purge was', () => {
       const pair = currentPair(arrangement);
       assert.match(report, new RegExp(`current:  api ${pair.api}\\n +web ${pair.web}`));
-      assert.match(report, /^api\s+running\s/m);
-      assert.match(report, /^web\s+running\s/m);
+      // A word over every column, and under them a word for each container.
+      assert.match(report, /^SERVICE +STATE +HEALTH +STATUS$/m);
+      assert.doesNotMatch(report, /no value/);
+      assert.match(report, /^api +running +healthy +Up /m);
+      assert.match(report, /^web +running +- +Up /m);
       assert.match(report, /^200 \{"status":"ready","lastPurgeAt":"\d{4}-/m);
       assert.match(report, /^Docker version \d+\./m);
       assert.match(report, /Filesystem\s+Size/);
@@ -1692,6 +1951,12 @@ describe("the operator's tools", () => {
       }
       assert.match(report, /"reason":"email_refused"/);
       assert.match(report, /"event":"caller_address_unusable"/);
+      // The count the weekly look reads: a number, over seven days.
+      const faults =
+        /^times the API stopped on a fault it did not expect, last 7 days: (\d+)$/m.exec(
+          report,
+        )?.[1];
+      assert.equal(faults, arrangement.journal ? '2' : '0');
       // The readiness checks, which are most of the log, are not most of the report.
       assert.doesNotMatch(report, /"route":"\/v1\/health\/ready","status":200/);
     });
@@ -2005,35 +2270,77 @@ describe('deploying and going back', () => {
     }
   });
 
-  it('does not deploy with a stored database address that was not written by set-secret', async () => {
+  it('does not deploy, run an operator command or prepare the database with a stored address that was not written by set-secret', async () => {
     const file = path.join(arrangement.etc, 'database.env');
     const written = readFileSync(file, 'utf8');
     const containers = [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')];
     const pair = currentPair(arrangement);
     const base = `postgres://app:${running.databasePassword}@postgres:5432/app`;
+    const ending = '?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt';
+    assert.equal(written, `DATABASE_URL='${base}${ending}'\n`);
+    const refusal =
+      'REFUSED: the stored database address is not as "pilot-set-secret" writes it. Nothing was run. Set it again with "sudo pilot-set-secret DATABASE_URL", never by hand.\n';
     try {
-      for (const edited of [
+      for (const [what, edited] of Object.entries({
         // Edited by hand: nothing about how the connection is protected ...
-        `DATABASE_URL='${base}'\n`,
+        'no ending': `DATABASE_URL='${base}'\n`,
         // ... or less than the full check, or the check with something after it,
-        `DATABASE_URL='${base}?sslmode=require'\n`,
-        `DATABASE_URL='${base}?sslmode=verify-full'\n`,
-        `DATABASE_URL='${base}?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt&sslmode=require'\n`,
-        `DATABASE_URL='${base}?xsslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt'\n`,
-        // ... or two addresses, of which the container would take the last.
-        `${written}DATABASE_URL='${base}'\n`,
-        '',
-      ]) {
+        'less than the full check': `DATABASE_URL='${base}?sslmode=require'\n`,
+        'the check without the authority': `DATABASE_URL='${base}?sslmode=verify-full'\n`,
+        'something after the ending': `DATABASE_URL='${base}${ending}&sslmode=require'\n`,
+        'a name that only ends like the check': `DATABASE_URL='${base}?xsslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt'\n`,
+        // ... or something before it, which the driver lets replace the user
+        // (or the password, the host, the port) of the address,
+        'another user after the "?"': `DATABASE_URL='${base}?user=doadmin&${ending.slice(1)}'\n`,
+        'another host after the "?"': `DATABASE_URL='${base}?host=elsewhere.example&${ending.slice(1)}'\n`,
+        // ... or a "#", after which nothing is part of the address at all,
+        'a "#" before the "?"': `DATABASE_URL='${base}#${ending}'\n`,
+        // ... or two addresses, of which a container would take the last,
+        'a second address': `${written}DATABASE_URL='${base}'\n`,
+        'a second address behind a space': `${written} DATABASE_URL='${base}'\n`,
+        'a second address behind "export"': `${written}export DATABASE_URL='${base}'\n`,
+        'a second address in front': ` DATABASE_URL='${base}'\n${written}`,
+        // ... or another variable, which would reach all three containers,
+        'another variable': `${written}NODE_OPTIONS=--require=/tmp/planted.js\n`,
+        'another line of any kind': `# a note\n${written}`,
+        // ... or the address written another way than set-secret writes it.
+        'no quotes': `DATABASE_URL=${base}${ending}\n`,
+        'a backslash': `DATABASE_URL='postgres://app:${running.databasePassword}\\x41@postgres:5432/app${ending}'\n`,
+        'nothing at all': '',
+      })) {
         writeFileSync(file, edited, { mode: 0o600 });
         const result = deploy(pair.api, pair.web, quick);
-        assert.equal(
-          result.output,
-          'deploy: failed (settings)\n',
-          edited.replaceAll(running.databasePassword, '…'),
-        );
+        assert.equal(result.output, 'deploy: failed (settings)\n', what);
         assert.match(readDeployLog(arrangement), /set it again with set-secret, never by hand/);
         assert.ok(!readDeployLog(arrangement).includes(running.databasePassword));
+
+        // An operator command: one fixed line, and nothing of what the
+        // command itself would have printed.
+        const operator = script(arrangement, 'operator', ['data:purge']);
+        assert.equal(operator.status, 1, what);
+        assert.equal(operator.output, refusal, what);
+
+        // And the script that prepares the database, before it asks for anything.
+        const helper = prepareDatabase(arrangement, {
+          input: `${running.administratorPassword}\n`,
+        });
+        assert.equal(helper.status, 1, what);
+        assert.match(
+          helper.output,
+          edited === ''
+            ? /^The database's connection string or its authority certificate is not set yet\./m
+            : /^The stored connection string is not in the form "pilot-set-secret" writes\./m,
+          what,
+        );
+        assert.match(helper.output, /Nothing was changed\.$/m, what);
+        assert.doesNotMatch(helper.output, /password|doadmin|planted/i, what);
       }
+      // A command that asks for an address does not ask, and does nothing.
+      const asking = script(arrangement, 'operator', ['account:suspend'], {
+        input: `${person.address}\n`,
+      });
+      assert.equal(asking.status, 1);
+      assert.equal(asking.output, refusal);
       // Nothing was restarted.
       assert.deepEqual(
         [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')],
@@ -2044,6 +2351,10 @@ describe('deploying and going back', () => {
     }
     assert.equal(deploy(pair.api, pair.web).output, 'deploy: ok\n');
     assert.equal((await accountWith(person.cookie)).status, 200);
+    // With the file as set-secret wrote it, the two others go on as before.
+    const purge = script(arrangement, 'operator', ['data:purge']);
+    assert.equal(purge.status, 0, purge.output);
+    assert.equal(prepareDatabase(arrangement).status, 0);
   });
 
   it('does not deploy a web image that hands the API a setting the server does not know', async () => {
@@ -2125,6 +2436,112 @@ describe('deploying and going back', () => {
     const result = deploy(first.api, first.web);
     assert.equal(result.output, 'deploy: failed (busy)\n');
     await sleep(3000);
+  });
+
+  describe('stopping the service', () => {
+    const stop = (...args) => script(arrangement, 'stop', args);
+    const state = (service) => inspect(containerOf(arrangement, service), '{{.State.Status}}');
+    /** Through the port of this machine that leads to the web server, as a visitor comes. */
+    const visit = (target) =>
+      request(running, { path: target, address: '127.0.0.1', port: arrangement.httpsPort });
+
+    it('stops nothing unless told "api" or "all", and nothing while a deploy is running', async () => {
+      for (const args of [[], ['web'], ['API'], ['--all'], ['api', 'all'], ['api; id']]) {
+        const refused = stop(...args);
+        assert.equal(refused.status, 2, args.join(' '));
+        assert.equal(refused.output, 'Usage: pilot-stop api | all\n', args.join(' '));
+      }
+      // A deploy holds the lock for as long as it runs.
+      const holder = run('sh', [
+        '-c',
+        `flock --nonblock "${arrangement.state}/lock" sleep 3 > /dev/null 2>&1 & sleep 0.5; echo started`,
+      ]);
+      assert.match(holder.output, /started/);
+      for (const what of ['api', 'all']) {
+        const busy = stop(what);
+        assert.equal(busy.status, 1, what);
+        assert.equal(
+          busy.output,
+          'A DEPLOY IS RUNNING at this moment, so nothing was stopped. Wait until it has finished (a minute or two), then type this again.\n',
+        );
+      }
+      await sleep(3000);
+      assert.deepEqual([state('api'), state('web')], ['running', 'running']);
+      assert.equal((await visit('/v1/health/ready')).status, 200);
+    });
+
+    it('stops the API alone: the web server still answers, and readiness through it fails', async () => {
+      const stopped = stop('api');
+      assert.equal(
+        stopped.output,
+        'STOPPED: the API. The web server still answers, and the app shows its cannot-connect screen. To start it again: sudo pilot-redeploy current\n',
+      );
+      assert.equal(stopped.status, 0);
+      assert.deepEqual([state('api'), state('web')], ['exited', 'running']);
+
+      // What the monitoring check asks, through the web server: no longer ready.
+      const ready = await visit('/v1/health/ready');
+      assert.equal(ready.status, 502);
+      // The member app's own page is still served.
+      const page = await visit('/');
+      assert.equal(page.status, 200);
+      assert.match(page.headers['content-type'], /^text\/html/);
+
+      // It stays stopped: Docker does not start it again by itself.
+      await sleep(3000);
+      assert.equal(state('api'), 'exited');
+      assert.equal(
+        inspect(containerOf(arrangement, 'api'), '{{.HostConfig.RestartPolicy.Name}}'),
+        'unless-stopped',
+      );
+      // Asked again, there is nothing to stop, and it says so.
+      const again = stop('api');
+      assert.equal(again.status, 0);
+      assert.equal(
+        again.output,
+        'ALREADY STOPPED: the API was not running. Nothing was changed.\n',
+      );
+    });
+
+    it('stops the web server too, and one command brings both back', async () => {
+      const stopped = stop('all');
+      assert.equal(
+        stopped.output,
+        'STOPPED: the API and the web server. Nothing answers at the domain. To start both again: sudo pilot-redeploy current\n',
+      );
+      assert.equal(stopped.status, 0);
+      assert.deepEqual([state('api'), state('web')], ['exited', 'exited']);
+      await assert.rejects(visit('/'), /ECONNREFUSED/);
+      const again = stop('all');
+      assert.equal(again.status, 0);
+      assert.equal(
+        again.output,
+        'ALREADY STOPPED: neither the API nor the web server was running. Nothing was changed.\n',
+      );
+      // It printed nothing else, and left the lock free for a deploy.
+      const pair = currentPair(arrangement);
+      const back = script(arrangement, 'redeploy', ['current']);
+      assert.equal(back.output, 'deploy: ok\n', readDeployLog(arrangement));
+      assert.deepEqual([state('api'), state('web')], ['running', 'running']);
+      assert.deepEqual(currentPair(arrangement), pair);
+      // The web server's container may have been given another address.
+      running.webAddress = addressOf(arrangement, 'web');
+      assert.equal((await visit('/v1/health/ready')).status, 200);
+      assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+      // Nobody was signed out by it.
+      assert.equal((await accountWith(person.cookie)).json.email, person.address);
+    });
+
+    it('stops both from running when only the API was', async () => {
+      assert.equal(stop('api').status, 0);
+      const stopped = stop('all');
+      assert.equal(stopped.status, 0);
+      assert.match(stopped.output, /^STOPPED: the API and the web server\./);
+      assert.deepEqual([state('api'), state('web')], ['exited', 'exited']);
+      assert.equal(script(arrangement, 'redeploy', ['current']).output, 'deploy: ok\n');
+      running.webAddress = addressOf(arrangement, 'web');
+      assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+    });
   });
 
   it('keeps the certificates across deploys', () => {

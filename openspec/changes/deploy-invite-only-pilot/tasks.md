@@ -65,7 +65,7 @@ and, if not, the CI job is the proof.
 - [ ] 6.3 Before anyone but the founder has an account, restore the database into a scratch copy by following the runbook, setting its trusted source before anything else; verify the copy holds the founder's test account, then destroy the copy
 - [ ] 6.4 Write the runbook: deploy; go back; create and revoke an invitation; suspend, restore and delete an account; find a request's log lines; restore the database, including re-applying later deletions; replace each secret and what each replacement breaks; rebuild the server; raise the base images monthly; change the domain; and three sections on handling members' data, answering a member's request for a copy or deletion, and what to do in the first hour of a suspected breach; verify the founder completes "create an invitation", "find a request's log lines" and "replace the email credential" from it without help
 - [x] 6.5 Record for the privacy notice change, in `design.md`, the table the privacy review specified: each place data lives, who runs it and where, what it holds, why, for how long, whether one person's data can be erased, and the date and source of each fact; verify the privacy-specialist persona confirms nothing is missing
-- [ ] 6.6 Update `CLAUDE.md` and the READMEs for what is deployed, where, and the commands that changed; verify the documented commands run as written
+- [x] 6.6 Update `CLAUDE.md` and the READMEs for what is deployed, where, and the commands that changed; verify the documented commands run as written
 
 ## 7. Checks that need a person
 

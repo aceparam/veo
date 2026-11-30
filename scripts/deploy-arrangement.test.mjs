@@ -10,7 +10,8 @@
 // server exists, so for them this file is all there is.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -161,6 +162,7 @@ describe("the server's scripts", () => {
       'redeploy',
       'set-secret',
       'start-up.sh',
+      'stop',
       'update-files',
     ]);
   });
@@ -193,6 +195,7 @@ describe("the server's scripts", () => {
       'deploy.sh',
       'diagnose',
       'redeploy',
+      'stop',
       'prepare-database',
     ]) {
       const text = readFileSync(path.join(directory, name), 'utf8');
@@ -226,15 +229,134 @@ describe("the server's scripts", () => {
     );
     // Where the arrangement puts the authority for the containers.
     assert.match(read('deploy/compose.yaml'), /target: \/etc\/pilot\/database-ca\.crt/);
+    // set-secret stores what came before the "?" and that ending, and
+    // nothing of what followed the "?"; it writes the file whole.
+    const setSecret = readFileSync(path.join(directory, 'set-secret'), 'utf8');
     assert.match(
-      readFileSync(path.join(directory, 'set-secret'), 'utf8'),
-      /store "\$DATABASE_FILE" DATABASE_URL "\$\{base\}\?\$\{kept\}\$\{DATABASE_PROTECTION\}"/,
+      setSecret,
+      /printf "DATABASE_URL='%s'\\n" "\$\{base\}\?\$\{DATABASE_PROTECTION\}" \| write_file "\$DATABASE_FILE" 0600/,
     );
+    assert.match(setSecret, /^ {2}base="\$\{url%%\\\?\*\}"$/m);
+    assert.doesNotMatch(setSecret, /\$\{kept\}|store "\$DATABASE_FILE"/);
+    // One check of the stored file, in the file all the scripts read, and
+    // every script that hands the address to a container, or uses it, asks.
+    assert.equal(lib.match(/^database_address_is_protected\(\) \{$/gm)?.length, 1);
     const deploy = readFileSync(path.join(directory, 'deploy.sh'), 'utf8');
     assert.match(
       deploy,
       /if ! database_address_is_protected; then\n(.*\n)?\s+note .*\n\s+fail settings/,
     );
+    const operator = readFileSync(path.join(directory, 'operator'), 'utf8');
+    assert.match(
+      operator,
+      /if ! database_address_is_protected; then\n\s+echo "REFUSED: [^\n]*Nothing was run\.[^\n]*" >&2\n\s+exit 1\nfi/,
+    );
+    // ... before it asks for anything or starts a container.
+    const refusedAt = operator.indexOf('if ! database_address_is_protected; then');
+    for (const later of [
+      "ask 'A label",
+      "ask 'Invitation code",
+      "ask 'Email address",
+      'run "$command"',
+    ]) {
+      const at = operator.indexOf(later);
+      assert.ok(at !== -1 && refusedAt < at, `the operator wrapper reaches \`${later}\` first`);
+    }
+    assert.match(
+      readFileSync(path.join(directory, 'prepare-database'), 'utf8'),
+      /^if ! database_address_is_protected \|\|$/m,
+    );
+    for (const name of ['deploy.sh', 'operator', 'prepare-database', 'set-secret', 'stop']) {
+      assert.doesNotMatch(
+        readFileSync(path.join(directory, name), 'utf8'),
+        /^database_address_is_protected\(\)|^STORABLE=/m,
+        `${name} has a check of its own`,
+      );
+    }
+  });
+
+  /** Runs a few lines of bash after reading lib.sh, with the secrets' directory somewhere else. */
+  const withLib = (etc, lines) =>
+    spawnSync('bash', ['-c', `source "$1"\n${lines}`, 'test', path.join(directory, 'lib.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, PILOT_ETC: etc, PILOT_STATE: etc },
+    });
+
+  it('the check of the stored database address takes one line as set-secret writes it, and nothing else', () => {
+    const etc = mkdtempSync(path.join(tmpdir(), 'pilot-stored-address-'));
+    const accepts = (text) => {
+      writeFileSync(path.join(etc, 'database.env'), text);
+      const result = withLib(etc, 'database_address_is_protected');
+      // It never prints: the file holds a secret.
+      assert.equal(`${result.stdout}${result.stderr}`, '', JSON.stringify(text));
+      return result.status === 0;
+    };
+    try {
+      const base = 'postgresql://app:planted-pass@db.example.com:25060/app';
+      const ending = '?sslmode=verify-full&sslrootcert=/etc/pilot/database-ca.crt';
+      const good = `DATABASE_URL='${base}${ending}'\n`;
+      for (const text of [
+        good,
+        good.trimEnd(),
+        `${good}\n`,
+        `\n${good}`,
+        good.replace('postgresql://', 'postgres://'),
+        good.replace('planted-pass', 'pl%40nted%3Apass~._-+,'),
+      ]) {
+        assert.equal(accepts(text), true, JSON.stringify(text));
+      }
+      for (const text of [
+        '',
+        '\n',
+        `${good}${good}`,
+        `${good}DATABASE_URL='${base}'\n`,
+        `${good} DATABASE_URL='${base}'\n`,
+        `${good}\tDATABASE_URL='${base}'\n`,
+        `${good}export DATABASE_URL='${base}'\n`,
+        `${good}NODE_OPTIONS=--require=/tmp/planted.js\n`,
+        `${good}# a note\n`,
+        `${good} \n`,
+        ` ${good}`,
+        `export ${good}`,
+        `DATABASE_URL=${base}${ending}\n`,
+        `DATABASE_URL="${base}${ending}"\n`,
+        `DATABASE_URL='${base}'\n`,
+        `DATABASE_URL='${base}?'\n`,
+        `DATABASE_URL='${base}?sslmode=verify-full'\n`,
+        `DATABASE_URL='${base}?sslmode=require&sslrootcert=/etc/pilot/database-ca.crt'\n`,
+        `DATABASE_URL='${base}${ending}&sslmode=require'\n`,
+        `DATABASE_URL='${base}${ending}&'\n`,
+        `DATABASE_URL='${base}?user=doadmin&${ending.slice(1)}'\n`,
+        `DATABASE_URL='${base}?password=other&${ending.slice(1)}'\n`,
+        `DATABASE_URL='${base}?host=elsewhere.example&${ending.slice(1)}'\n`,
+        `DATABASE_URL='${base}?port=1&${ending.slice(1)}'\n`,
+        `DATABASE_URL='${base}?x${ending}'\n`,
+        `DATABASE_URL='${base}#${ending}'\n`,
+        `DATABASE_URL='${base}${ending}#'\n`,
+        `DATABASE_URL='${base.replace('planted-pass', 'planted\\x41pass')}${ending}'\n`,
+        `DATABASE_URL='${base.replace('planted-pass', 'planted$pass')}${ending}'\n`,
+        `DATABASE_URL='${base.replace('planted-pass', "planted'pass")}${ending}'\n`,
+        `DATABASE_URL='${base.replace('planted-pass', 'planted pass')}${ending}'\n`,
+        `DATABASE_URL='mysql://app:planted-pass@db.example.com/app${ending}'\n`,
+        `DATABASE_URL='${base}${ending}'\r\n`,
+        `DATABASE_URL='${base}${ending}' # a note\n`,
+      ]) {
+        assert.equal(accepts(text), false, JSON.stringify(text));
+      }
+      // No file at all is not a protected address either.
+      rmSync(path.join(etc, 'database.env'));
+      assert.notEqual(withLib(etc, 'database_address_is_protected').status, 0);
+    } finally {
+      rmSync(etc, { recursive: true, force: true });
+    }
+  });
+
+  it('set-secret stores no character the check of the stored address refuses', () => {
+    const lib = readFileSync(path.join(directory, 'lib.sh'), 'utf8');
+    assert.match(lib, /^STORABLE='\^\[A-Za-z0-9\._~:\/@%\+,=\?&_-\]\+\$'$/m);
+    const setSecret = readFileSync(path.join(directory, 'set-secret'), 'utf8');
+    assert.match(setSecret, /if \[\[ ! "\$url" =~ \$STORABLE \]\]; then/);
+    assert.match(lib, /\[\[ "\$value" =~ \$STORABLE \]\] \|\| return 1/);
   });
 
   it('the deploy script accepts from a web image exactly the settings the settings tool can make', () => {
@@ -313,6 +435,40 @@ describe("the server's scripts", () => {
     assert.match(code, /"\$service_user" == "\$administrator" \|\| "\$service_user" == doadmin/);
   });
 
+  it('prepare-database reads no backslash in a stored name or password as the start of another character', () => {
+    const text = readFileSync(path.join(directory, 'prepare-database'), 'utf8');
+    const decoded = /^decoded\(\) \{\n[\s\S]*?\n\}\n/m.exec(text)?.[0];
+    assert.ok(decoded, 'prepare-database has no function that decodes');
+    const decode = (value) => {
+      const result = spawnSync('bash', ['-c', `${decoded}decoded "$1"`, 'test', value], {
+        encoding: 'utf8',
+      });
+      return result.status === 0 ? result.stdout : null;
+    };
+    // "%" and two hexadecimal digits, and nothing else, stand for a character.
+    assert.equal(decode('plain_name'), 'plain_name');
+    assert.equal(decode('p%40ss%3Aw%2Fd'), 'p@ss:w/d');
+    assert.equal(decode('100%25'), '100%');
+    // A backslash written as its code is a backslash, and is decoded once.
+    assert.equal(decode('a%5Cx41b'), 'a\\x41b');
+    for (const refused of [
+      'a\\x41b',
+      'a\\101b',
+      'a\\nb',
+      'a\\\\b',
+      '\\c',
+      'a\\',
+      '%4',
+      '%zz',
+      'a%',
+    ]) {
+      assert.equal(decode(refused), null, refused);
+    }
+    // What a run that was killed left in memory is removed before a new directory is made.
+    const removes = text.indexOf('\nrm -rf -- /dev/shm/pilot-database.*\n');
+    assert.ok(removes !== -1 && removes < text.indexOf('mktemp -d /dev/shm/pilot-database.'));
+  });
+
   it('update-files installs only a commit on the main branch, after showing what changes and asking', () => {
     const text = readFileSync(path.join(directory, 'update-files'), 'utf8');
     const fetch = text.indexOf('fetch --quiet origin refs/heads/main');
@@ -374,7 +530,14 @@ describe("the server's scripts", () => {
       );
       assert.match(text, /^REPOSITORY_URL="https:\/\/github\.com\/OWNER\/REPOSITORY"$/m);
       assert.match(text, /^COMMIT="0{40}"$/m);
-      assert.doesNotMatch(text, /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+      // The one network address in it is this machine's own name for itself,
+      // where the SSH server is asked what it would do for a login from there.
+      assert.deepEqual(
+        [...new Set(text.match(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g) ?? [])],
+        ['127.0.0.1'],
+      );
+      assert.equal(text.match(/127\.0\.0\.1/g)?.length, 1);
+      assert.match(text, /sshd -T -C "user=\$who,host=localhost,addr=127\.0\.0\.1"/);
       // It refuses to run with the two placeholders left as they are.
       assert.match(text, /REPOSITORY_URL at the top of this script was not filled in/);
       assert.match(text, /COMMIT at the top of this script was not filled in/);
@@ -414,6 +577,10 @@ describe("the server's scripts", () => {
         'the founder is not user number 1000, which the containers use':
           /^ {2}adduser --disabled-password --gecos '' --uid 2001 admin$/m,
         'no shell history': /^unset HISTFILE$/m,
+        'no history of what is typed into psql':
+          /^unset HISTFILE\nexport LESSHISTFILE=-\nexport PSQL_HISTORY=\/dev\/null\nSETTINGS$/m,
+        'the founder may not set a variable for a command run with sudo':
+          /^admin ALL=\(ALL\) NOPASSWD: NOSETENV: ALL$/m,
         'the crash collector cannot be started': /^systemctl mask apport\.service /m,
         'a crash is handed to a program that throws it away':
           /^kernel\.core_pattern = \|\/bin\/false$/m,
@@ -479,6 +646,135 @@ describe("the server's scripts", () => {
       // Asked twice: before SSH is restarted, and at the very end, after the updates.
       assert.equal(code.match(/^assert_logging_in_is_locked$/gm)?.length, 2);
       assert.ok(at('\napt --yes upgrade') < code.lastIndexOf('\nassert_logging_in_is_locked'));
+    });
+
+    /** A function of the script, by its name: its text, to be run by itself. */
+    const functionOf = (name) => {
+      const found = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(text)?.[0];
+      assert.ok(found, `the start-up script has no function ${name}`);
+      return found;
+    };
+    /**
+     * Runs one function of the script by itself, with stand-ins in front of
+     * the programs it calls. The script as a whole cannot run here; this is
+     * as near as these checks get to it.
+     */
+    const runFunction = (name, standIns) => {
+      const bin = mkdtempSync(path.join(tmpdir(), 'pilot-start-up-'));
+      try {
+        for (const [program, body] of Object.entries(standIns)) {
+          writeFileSync(path.join(bin, program), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+        }
+        const result = spawnSync(
+          'bash',
+          ['-c', `set -euo pipefail\n${functionOf(name)}${name}\n`],
+          {
+            encoding: 'utf8',
+            env: { PATH: `${bin}:${process.env.PATH}` },
+          },
+        );
+        return { status: result.status, output: `${result.stdout}${result.stderr}` };
+      } finally {
+        rmSync(bin, { recursive: true, force: true });
+      }
+    };
+
+    it('asks the SSH server what it would do for root and for the founder too, not only in general', () => {
+      // A stand-in for the SSH server: locked in general, and whatever is
+      // given for a login the question names (`-C user=...`).
+      const locked =
+        'passwordauthentication no\npermitrootlogin no\nkbdinteractiveauthentication no';
+      const sshd = (special = {}) =>
+        [
+          'case "$*" in',
+          ...Object.entries(special).map(
+            ([user, answer]) =>
+              `  "-T -C user=${user},host=localhost,addr=127.0.0.1") printf '%s\\n' '${answer.replaceAll('\n', "' '")}' ;;`,
+          ),
+          `  "-T" | "-T -C user=root,host=localhost,addr=127.0.0.1" | "-T -C user=admin,host=localhost,addr=127.0.0.1") printf '%s\\n' '${locked.replaceAll('\n', "' '")}' ;;`,
+          '  *) echo "asked something else: $*" >&2; exit 64 ;;',
+          'esac',
+        ].join('\n');
+      const assertion = (special) =>
+        runFunction('assert_logging_in_is_locked', { sshd: sshd(special) });
+
+      assert.deepEqual(assertion(), { status: 0, output: '' });
+      // A rule for one user alone, which the general answer does not show.
+      for (const [user, answer] of [
+        ['root', locked.replace('permitrootlogin no', 'permitrootlogin yes')],
+        ['root', locked.replace('permitrootlogin no', 'permitrootlogin without-password')],
+        ['root', locked.replace('passwordauthentication no', 'passwordauthentication yes')],
+        ['admin', locked.replace('passwordauthentication no', 'passwordauthentication yes')],
+        [
+          'admin',
+          locked.replace('kbdinteractiveauthentication no', 'kbdinteractiveauthentication yes'),
+        ],
+        ['admin', 'passwordauthentication no\npermitrootlogin no'],
+      ]) {
+        const result = assertion({ [user]: answer });
+        assert.equal(result.status, 1, `${user}: ${answer}`);
+        assert.equal(
+          result.output,
+          'LOGGING IN IS NOT LOCKED DOWN: the SSH server would still accept a password or root. Destroy this server.\n',
+        );
+      }
+      // And it stops when the SSH server cannot be asked at all.
+      assert.notEqual(
+        runFunction('assert_logging_in_is_locked', { sshd: 'echo "no answer" >&2; exit 255' })
+          .status,
+        0,
+      );
+    });
+
+    it('makes the directory the SSH server needs before it asks it anything', () => {
+      const code = text
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('#'))
+        .join('\n');
+      // Each time the server's settings are checked, the directory is made first.
+      assert.equal(code.match(/^sshd -t$/gm)?.length, 2);
+      assert.equal(
+        code.match(
+          /^install --directory --mode 0755 \/run\/sshd\nsshd -t\nassert_logging_in_is_locked$/gm,
+        )?.length,
+        2,
+      );
+      // And nothing asks the SSH server anything outside those two places.
+      assert.equal(code.match(/\bsshd -[tT]/g)?.length, 4);
+    });
+
+    it('stops when any account at all has the number the containers run as, and removes no account', () => {
+      const none = runFunction('assert_no_account_has_number_1000', {
+        getent: '[ "$*" = "passwd 1000" ] || exit 64; exit 2',
+      });
+      assert.deepEqual(none, { status: 0, output: '' });
+      const one = runFunction('assert_no_account_has_number_1000', {
+        getent:
+          '[ "$*" = "passwd 1000" ] || exit 64; echo "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash"',
+      });
+      assert.equal(one.status, 1);
+      assert.match(
+        one.output,
+        /^AN ACCOUNT OF THIS SERVER HAS THE NUMBER 1000, which the programs inside the containers run as: ubuntu\. Nothing was removed\. .* Destroy this server\.\n$/,
+      );
+      const code = text
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('#'))
+        .join('\n');
+      // Looked at once, after logging in is locked: a server on which the
+      // script stops here is not left open to a password.
+      assert.equal(code.match(/^assert_no_account_has_number_1000$/gm)?.length, 1);
+      assert.ok(
+        code.indexOf('systemctl restart ssh') <
+          code.indexOf('\nassert_no_account_has_number_1000\n'),
+      );
+      assert.ok(
+        code.indexOf('\nassert_no_account_has_number_1000\n') < code.indexOf('\napt update'),
+      );
+      // No account is ever removed or renumbered by this script.
+      assert.doesNotMatch(code, /\b(userdel|deluser|usermod|groupdel|delgroup)\b/);
+      // The founder's own number is still not the one a first user would get.
+      assert.doesNotMatch(code, /--uid 1000\b/);
     });
 
     it("writes Docker's settings as JSON that can be read", () => {
@@ -730,6 +1026,21 @@ describe('the workflows', () => {
       assert.match(jobOf(ci, job), /gh run download "\$GITHUB_RUN_ID" --name container-images/);
     }
     assert.match(jobOf(ci, 'arrangement'), /pnpm test:arrangement/);
+    // On the runner, which has a system journal, the two tests about the
+    // journal fail when none is found; they are never passed over there. The
+    // variable has to get through `sudo`, and the tests have to read it.
+    assert.match(
+      jobOf(ci, 'arrangement'),
+      /^ {8}env:\n {10}ARRANGEMENT_REQUIRE_JOURNAL: '1'\n {8}run: pnpm test:arrangement$/m,
+    );
+    assert.match(read('deploy/test/as-root.mjs'), /^ {2}'ARRANGEMENT_REQUIRE_JOURNAL',$/m);
+    const tests = read('deploy/test/arrangement.test.mjs');
+    assert.match(
+      tests,
+      /assert\.notEqual\(\n\s+process\.env\.ARRANGEMENT_REQUIRE_JOURNAL,\n\s+'1',/,
+    );
+    assert.equal(tests.match(/\bt\.skip\(/g)?.length, 1, 'a test is skipped some other way');
+    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 3);
     assert.match(jobOf(ci, 'arrangement'), /pnpm --filter @app\/member test:one-origin$/m);
     assert.match(jobOf(ci, 'arrangement-webkit'), /PLAYWRIGHT_WEBKIT: '1'/);
   });
@@ -827,6 +1138,21 @@ describe("the founder's provisioning checklist", () => {
     assert.match(checklist, /\| The date the administrator's password was reset \(F\.8\) +\|/);
   });
 
+  it('warns off the edition of the database on which the helper refuses, in the words the helper uses', () => {
+    const step = between('2. Engine: **PostgreSQL**', '3. Region:');
+    assert.match(step, /choose the standard one, not \*\*Advanced\*\*/);
+    // The line it quotes is the one the script prints.
+    const refusal =
+      /echo "(REFUSED: the user the service signs in as can create users or databases[^"]*)" >&2/.exec(
+        read('deploy/server/prepare-database'),
+      )?.[1];
+    assert.ok(refusal, 'prepare-database no longer prints that refusal');
+    assert.ok(
+      step.includes(`\`${refusal}\``),
+      'the checklist does not quote the refusal as printed',
+    );
+  });
+
   it("records what the database's own log is set to write", () => {
     const step = between('8. **Logs and queries**', '### B. The server');
     for (const setting of ['log_min_duration_statement', 'log_statement', 'log_error_verbosity']) {
@@ -867,6 +1193,18 @@ describe("the founder's provisioning checklist", () => {
       /\*\*If the start-up did not finish\*\*[\s\S]*\*\*destroy the server\*\*[\s\S]*start again from step B/,
     );
     assert.match(checklist, /never repaired by hand/);
+    // The one way of stopping that making the server again does not cure,
+    // named by the words the script prints.
+    const stopped = /echo "(AN ACCOUNT OF THIS SERVER HAS THE NUMBER 1000), which/.exec(
+      read('deploy/server/start-up.sh'),
+    )?.[1];
+    assert.ok(stopped, 'the start-up script no longer prints that line');
+    assert.ok(
+      between('> **If the start-up did not finish**', '> **If the console cannot log in').includes(
+        `a line starting \`${stopped}\``,
+      ),
+      'the checklist does not name the line as printed',
+    );
     const password = between('7. Authentication:', '8. Leave **backups**');
     assert.match(password, /\*\*keep it there\*\*/);
     assert.match(password, /\*\*Recovery Console\*\* asks for it/);
@@ -885,11 +1223,19 @@ describe("the founder's provisioning checklist", () => {
     );
     const settings = between(
       '**The environment `pilot-settings`.**',
-      '11. **Check that the agent is refused',
+      '### H. Let the server fetch the images',
     );
     const named = (text) =>
       [...new Set([...text.matchAll(/`([A-Z][A-Z_]{3,})`/g)].map(([, name]) => name))].sort();
-    assert.deepEqual(named(production), ['DEPLOY_SSH_KEY', 'SERVER_ADDRESS', 'SERVER_HOST_KEY']);
+    // (`TEST` is the secret the agent is asked to add, and must fail to.)
+    assert.deepEqual(named(production), [
+      'DEPLOY_SSH_KEY',
+      'SERVER_ADDRESS',
+      'SERVER_HOST_KEY',
+      'TEST',
+    ]);
+    assert.match(production, /add a secret to it called `TEST`/);
+    assert.match(production, /has no secret called `TEST`/);
     assert.match(production, /holds these three secrets and \*\*nothing else\*\*/);
     assert.match(production, /add yourself, and nobody else/);
     assert.deepEqual(named(settings), [
@@ -916,31 +1262,103 @@ describe("the founder's provisioning checklist", () => {
     assert.doesNotMatch(checklist, /`monitoring` environment|name `monitoring`/);
   });
 
-  it('has the founder see the agent refused three times, and stop if it is not', () => {
+  it('has the founder see the agent refused three times, twice of them before the deploy key exists, and stop if it is not', () => {
     const section = between(
       '### G. Two environments on GitHub',
       '### H. Let the server fetch the images',
     );
+    // The two attempts that need no waiting deploy: after the rules of
+    // `production` are saved, and before the key is made.
     const step = between(
-      '11. **Check that the agent is refused, three times. Do not skip this.**',
-      '### H.',
+      '6. **Check that the agent is refused, twice, before the deploy key exists.\n   Do not skip this.**',
+      "7. In the server's console type `sudo pilot-new-deploy-key`",
     );
     assert.ok(section.includes(step));
-    // The three things the design names.
-    assert.match(step, /1\. Change the `production` environment of this repository/);
-    assert.match(step, /2\. Start the Deploy workflow on a branch other than `main`/);
-    assert.match(step, /3\. Approve the deployment that is waiting for review/);
+    inOrder(
+      '**The environment `production`.**',
+      'Untick **Allow administrators to bypass configured protection rules**',
+      '5. Press **Save protection rules**.',
+      '6. **Check that the agent is refused, twice, before the deploy key exists.',
+      '1. Change the `production` environment of this repository',
+      '2. Start the Deploy workflow on a branch other than `main`',
+      "7. In the server's console type `sudo pilot-new-deploy-key`",
+      'name `DEPLOY_SSH_KEY`',
+      '**The environment `pilot-settings`.**',
+    );
+    // The deploy key is named nowhere in the checklist before those two attempts.
+    assert.ok(
+      checklist.indexOf('sudo pilot-new-deploy-key`. It prints two') > checklist.indexOf(step),
+    );
+    assert.equal(checklist.match(/name `DEPLOY_SSH_KEY`, value:/g)?.length, 1);
+    assert.match(step, /> 1\. Change the `production` environment of this repository/);
+    assert.match(step, /> 2\. Start the Deploy workflow on a branch other than `main`/);
+    assert.doesNotMatch(step, /> 3\. /);
     assert.match(step, /\*\*What a refusal looks like\.\*\*/);
     assert.match(step, /\*\*What is not a refusal:\*\*/);
-    assert.match(step, /\*\*If any one of the three is not refused, stop\.\*\* Do not deploy\./);
-    assert.match(step, /Delete\s+the secret `DEPLOY_SSH_KEY` from `production`/);
-    // The third needs a deploy that waits: it is tried before that deploy is approved.
+    // Not refused: stop, and the key is never entered.
+    assert.match(
+      step,
+      /\*\*If either of the two is not refused, stop\.\*\* Do not go on to step 7:\n\s+the deploy key is not made and not entered\./,
+    );
+    // The third is announced here, and the check is repeated when the agent's access changes.
+    assert.match(
+      step,
+      /It is tried at step I\.4,\n\s+\*\*before you approve your first deploy\*\*/,
+    );
+    assert.match(
+      step,
+      /\*\*This check is not done once and for all\.\*\* Repeat all three attempts\n\s+whenever what the agent may do on GitHub changes/,
+    );
+
+    // The third needs a deploy that waits: it is tried before that deploy is
+    // approved, and there the key exists, so there it is deleted.
+    const third = between('4. **Still before you approve:**', '5. Press **Review deployments**');
     inOrder(
-      'so it is tried at step I.4',
       '### I. The first deploy',
-      'do\n   the third attempt of step G.11 now',
+      '**Before you approve, check the\n   images are private.**',
+      'do\n   the third attempt of step G.6 now',
+      '> approve the deployment that is waiting for review in the newest Deploy',
+      '**If it is not refused, stop.** Do not approve anything.',
       '**Approve and deploy**',
     );
+    assert.match(third, /the run must still be waiting for you afterwards/);
+    assert.match(
+      third,
+      /\*\*If it is not refused, stop\.\*\* Do not approve anything\. Delete the\n\s+secret `DEPLOY_SSH_KEY` from `production`/,
+    );
+    // Three attempts in all, and the same three the runbook repeats.
+    const runbook = read('deploy/RUNBOOK.md');
+    assert.match(runbook, /checklist steps G\.6 and I\.4/);
+    // Every step of the checklist that another file names is the step it means.
+    for (const [file, references] of Object.entries({
+      'deploy/RUNBOOK.md': {
+        'G.6': /checklist steps G\.6 and I\.4/,
+        'G.7': /\*\*G\.7\*\*: `sudo pilot-new-deploy-key`/,
+        'G.10': /checklist step G\.10\)/,
+        'G.10 and G.11': /checklist steps G\.10 and G\.11/,
+      },
+      'deploy/PROVISIONING.md': {
+        'G.10': /`pilot-settings` \(step G\.10\)/,
+      },
+    })) {
+      const text = read(file);
+      for (const [what, pattern] of Object.entries(references)) {
+        assert.match(text, pattern, `${file}: ${what}`);
+      }
+      // And nothing names a step by a number it had before.
+      assert.doesNotMatch(
+        text.replace(/checklist steps G\.10 and G\.11/g, ''),
+        /G\.(8|9|11)\b/,
+        file,
+      );
+    }
+    for (const [number, opening] of Object.entries({
+      7: "In the server's console type `sudo pilot-new-deploy-key`",
+      10: 'Three **environment secrets**:',
+      11: 'Under **Environment variables** (not secrets)',
+    })) {
+      assert.ok(section.includes(`\n${number}. ${opening}`), `step G.${number}`);
+    }
   });
 
   it('has a deploy approved once, after the images were seen to be private', () => {

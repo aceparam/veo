@@ -15,11 +15,16 @@
 #               server. Here it is a container that, like the managed one,
 #               accepts encrypted connections only, with a certificate from
 #               an authority made for the run. And, like the managed one, it
-#               has an administrator (`doadmin`) who owns the database, and a
-#               user for the service (`app`) that was merely created: it owns
-#               nothing and may create nothing, so the migrations fail until
-#               deploy/server/prepare-database has run, exactly as on the
-#               server (test/ci/create-service-user.sh).
+#               has an administrator (`doadmin`) who owns the database and is
+#               NOT a superuser: it may create users and databases and no
+#               more, which is what the host's documentation says of its own.
+#               So the checks prove that such an administrator can give the
+#               two rights. The user for the service (`app`) was merely
+#               created: it owns nothing and may create nothing, so the
+#               migrations fail until deploy/server/prepare-database has run,
+#               exactly as on the server (test/ci/create-users.sh). The
+#               superuser the database image cannot do without (`postgres`)
+#               has a password nobody knows and is refused over the network.
 #   email       a stand-in for the email delivery service. The API is not
 #               told about it and cannot be: it sends to api.resend.com as
 #               always (design decision 6). Inside this network, and nowhere
@@ -70,20 +75,25 @@ services:
     image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
     restart: 'no'
     # Placeholder passwords, for a database that exists only during a run.
-    # The administrator owns the database `app`; the service's user `app` is
-    # made by the script below, with nothing but the right to sign in.
+    # The script below makes the administrator, hands it the database `app`,
+    # and makes the service's user `app` with nothing but the right to sign
+    # in.
     environment:
-      POSTGRES_USER: doadmin
-      POSTGRES_PASSWORD: ${CI_ADMINISTRATOR_PASSWORD:?}
+      POSTGRES_USER: postgres
       POSTGRES_DB: app
+      ADMINISTRATOR_PASSWORD: ${CI_ADMINISTRATOR_PASSWORD:?}
       SERVICE_USER_PASSWORD: ${CI_DATABASE_PASSWORD:?}
     # Postgres only reads a key that belongs to its own user, and the key in
     # CI_DIRECTORY belongs to whoever ran the checks, so it is copied first.
+    # The image insists on a password for its superuser: a random one, kept
+    # nowhere.
     entrypoint:
       - sh
       - -ec
       - |
         install -o postgres -g postgres -m 0600 /ci/postgres.key /etc/postgres-server.key
+        POSTGRES_PASSWORD="$$(head -c 24 /dev/urandom | base64)"
+        export POSTGRES_PASSWORD
         exec docker-entrypoint.sh postgres \
           -c ssl=on \
           -c ssl_cert_file=/ci/postgres.crt \
@@ -93,9 +103,9 @@ services:
       - ${CI_DIRECTORY:?}/postgres.crt:/ci/postgres.crt:ro
       - ${CI_DIRECTORY:?}/postgres.key:/ci/postgres.key:ro
       - ./test/ci/pg_hba.conf:/ci/pg_hba.conf:ro
-      - ./test/ci/create-service-user.sh:/docker-entrypoint-initdb.d/create-service-user.sh:ro
+      - ./test/ci/create-users.sh:/docker-entrypoint-initdb.d/create-users.sh:ro
     # Asked over the network, which the database does not listen on until it
-    # has been set up and the service's user exists.
+    # has been set up and both users exist.
     healthcheck:
       test:
         - CMD

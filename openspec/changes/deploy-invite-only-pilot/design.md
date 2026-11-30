@@ -246,9 +246,10 @@ with: the example signing key; no `TRUSTED_PROXY_HEADER`; a database
 address that does not ask for full verification of the database's
 certificate (`sslmode=verify-full`, required positively and not merely "not
 switched off"); or certificate checking switched off for the process. The
-deploy script separately refuses a stored database address that does not end
-in what `set-secret` writes, which covers the two containers that apply no
-guard of their own (migrations and operator commands). The image sets `HOST` to listen on all of the
+stored database address must be exactly the one line `set-secret` writes,
+with that protection as its whole query; the deploy, every operator command
+and the database helper refuse anything else, which covers the containers
+that apply no guard of their own (migrations and operator commands). The image sets `HOST` to listen on all of the
 container's addresses, so the development sender, which needs a loopback
 address, can never start in it; a test asserts that.
 
@@ -427,7 +428,8 @@ The security persona also asked for three counts from the last day (failed
 email sends, refused-for-rate requests, and requests with no usable caller
 address) and disk use to be watched. Those would need something on the
 server publishing them, which the architect's review removed. For the
-pilot they are in the `diagnose` script and a weekly look by the founder,
+pilot they are in the `diagnose` script, with a count of the times the API
+stopped itself on an error in the last week, and a weekly look by the founder,
 and the misconfigured-header case is checked once on the real service (task
 5.6). This difference between the two reviews is listed for the founder
 below.
@@ -747,7 +749,7 @@ three things to settle before a first deploy.
 | Persona | What it raised | Decision |
 |---|---|---|
 | security-engineer | Blocker: the service's database user cannot create its tables on a managed database, so the first deploy would stop at the migration, and CI could not see it because its service user owned everything. | Fixed. `pilot-prepare-database` gives two fixed rights once (decision 1). In CI the service's user is now a plain user on a database owned by another, and the arrangement's first deploy must fail at the migration until the helper has run. The helper uses `psql` on the server with the password in a root-only file in memory, where the review had suggested a one-off container; the second look below judges that. What the host's administrator may actually grant is unproven until step F of the checklist. |
-| security-engineer | Blocker: the checklist left out the check that the agent's credential is refused when it tries to approve a deployment, edit the environment, or deploy from a branch. | Fixed: checklist step G.11, with what a refusal looks like and "delete the deploy key" if any attempt succeeds. Needs the founder (task 5.4). |
+| security-engineer | Blocker: the checklist left out the check that the agent's credential is refused when it tries to approve a deployment, edit the environment, or deploy from a branch. | Fixed: checklist steps G.6 (two attempts, before the deploy key is entered) and I.4 (the third, while a deployment waits), with what a refusal looks like and "delete the deploy key" if any attempt succeeds. Needs the founder (task 5.4). |
 | security-engineer | Blocker: the job that builds the images, which checks out and runs the repository's code, sat inside the environment that holds the deploy key; and two approvals protected nothing the first did not. | Fixed: two environments and one approval (decision 7). A tool test reads every job of every workflow for the environment it names and the secrets it reads. |
 | security-engineer | The approval gates a click, not what is on `main`. The agent can write the workflow that holds the gate and the files that run as root on the server; the approval screen shows no diff; nothing protects `main`. Asked for a ruleset on `main`, CODEOWNERS for the deploy paths, and a runbook rule that a diff touching those paths gets a security review before a deploy is approved or `pilot-update-files` is run. | Partly. `pilot-update-files` now takes only commits on `main`, shows the files it would change and waits for a typed confirmation. The runbook rule is written (task 6.4). The ruleset and CODEOWNERS are **for the founder**, below: the agent's pushes appear under the founder's own GitHub login, so a required approval cannot tell the two apart today. |
 | security-engineer | An old run started again, or one left waiting while `main` moved, would deploy an earlier version under an ordinary-looking approval. | Fixed: the job that holds the key asks the repository for the head of `main` before it touches the key (decision 7; scenario added to the spec). Checked as text only; the workflow has never run. |
@@ -817,7 +819,7 @@ frame in every engine. In run 38, on the fixes, both jobs passed: the
 arrangement tests and the Chromium journey in one, and the journey in WebKit
 at iPhone size in the other, with nothing differing between the engines,
 which closes task 4.3. The step's exit was read, not its count of skipped
-tests; the next round makes the job fail if the runner skips one.
+tests; from the round after it, the job fails if the runner skips one.
 
 The security-engineer persona read the fixes a second time on 2026-11-29,
 again without running anything. Its verdict: every earlier finding is
@@ -826,21 +828,28 @@ founder's account; all new findings are low. It judged `psql` with a
 root-only password file as good for the password as the one-off container
 it had suggested, and better in practice, since it runs before any image
 is on the server. Three checklist steps are conditions of the first deploy:
-the three refusals (G.11), the reset of the administrator's password (F.8),
+the three refusals (G.6 and I.4), the reset of the administrator's password (F.8),
 and both packages private before the approval.
 
 | Persona | What it raised | Decision |
 |---|---|---|
-| security-engineer | On the host's "Advanced" database edition a new user may create databases, and the helper would then refuse and stop the sitting. | One line in the checklist: choose the standard edition. Next round. |
-| security-engineer | CI proves the two rights are enough for a plain user, not that the host's administrator, who is not a superuser, may give them. | CI's administrator becomes a plain owner of the database, as on the host, if that is cheap; otherwise recorded. What the host really allows is seen at step F. |
-| security-engineer | The check of the stored database address runs only at a deploy, so operator commands are not covered, and three hand-edits pass it. Decision 6 claimed more. | Next round: the check moves to where the operator wrapper also calls it, and requires exactly one line. Decision 6's wording follows. |
-| security-engineer | `admin` can pass the scripts' test-only settings through sudo; the comments say it cannot. | Next round: sudo refuses settings from `admin`. |
-| security-engineer | The helper's decoding acts on a backslash already in a hand-edited address; `set-secret` keeps query parameters, through which the driver lets a pasted string change who signs in. No exploit found for either. | Next round: refuse a backslash; `set-secret` stores the address and the protection ending only. |
-| security-engineer | The checklist enters the deploy key before it checks that the agent's credential is refused. | Next round: the two attempts that need no waiting deployment come first. |
-| security-engineer | "In memory and not on the disk" overclaims, since memory can reach the swap file; the start-up assertions could be stricter. | Next round: wording, and the stricter assertions. |
+| security-engineer | On the host's "Advanced" database edition a new user may create databases, and the helper would then refuse and stop the sitting. | Done: one line in the checklist, step A.2: choose the standard edition. |
+| security-engineer | CI proves the two rights are enough for a plain user, not that the host's administrator, who is not a superuser, may give them. | Done: CI's administrator is no superuser but an owner of the database who may create users and databases, as the host documents its own; the helper's two rights are given by it. What the host really allows is seen at step F. |
+| security-engineer | The check of the stored database address runs only at a deploy, so operator commands are not covered, and three hand-edits pass it. Decision 6 claimed more. | Done: one check, used by the deploy, by every operator command and by the helper. The file must be exactly the one line `set-secret` writes, with the protection ending as its whole query. |
+| security-engineer | `admin` can pass the scripts' test-only settings through sudo; the comments say it cannot. | Done: sudo refuses settings from `admin` (seen with the distribution's own sudo). It is not a wall: `admin` may run anything, so `sudo env …` still passes one. The comments now say so. |
+| security-engineer | The helper's decoding acts on a backslash already in a hand-edited address; `set-secret` keeps query parameters, through which the driver lets a pasted string change who signs in. No exploit found for either. | Done: a backslash is refused; `set-secret` stores the address and the protection ending only, and says when it left parameters out. |
+| security-engineer | The checklist enters the deploy key before it checks that the agent's credential is refused. | Done: the two attempts that need no waiting deployment come before the key is entered. |
+| security-engineer | "In memory and not on the disk" overclaims, since memory can reach the swap file; the start-up assertions could be stricter. | Done: the wording; the SSH server is also asked what it would do for root and for the founder's user; no account at all may have the number the containers run as. **That last check may stop the start-up on the host's image**, if the image comes with a first user of its own: nobody could establish whether it does. It stops with a line that says so and removes nothing; the script is then changed for that image. |
 | security-engineer | Because the API's settings are now an allowed list on the server, a new setting needs `pilot-update-files` before its deploy, which installs root-run files with less gating than a deploy. | Accepted; in the runbook, with the rule never to remove a name while the previous version still uses it. |
-| privacy-specialist | `psql`, now on the server, would keep a history file if run by hand; the web server's file matcher has one more logger that could name a path. | Next round: both switched off. |
+| privacy-specialist | `psql`, now on the server, would keep a history file if run by hand; the web server's file matcher has one more logger that could name a path. | Done: `psql` keeps no history (tried with a real `psql`); the logger is excluded, which Caddy accepts, though no line from it could be provoked to show the effect. |
 | privacy-specialist | The root-only deploy log keeps the database's own message when a migration fails, with no period. | Recorded in the table below; it is not printed by `pilot-diagnose`. |
+
+The round that made these changes was run again independently before it
+was committed: the tool tests (209), the image tests (42), the arrangement
+tests with a system journal (73, none skipped) and the one-origin journey
+all pass on the development machine. The start-up script still has never
+run; its sudo rules, its history lines and its SSH assertions were each
+tried in isolation with the distribution's own programs.
 
 Raised by the developer who wrote the runbook (task 6.4), from writing each
 procedure against the scripts and running those that need no real server:
@@ -860,7 +869,9 @@ procedure against the scripts and running those that need no real server:
   service opens beyond the pilot.
 - **Stopping the service had no command**, so the runbook had the founder
   type a container's name that nobody has confirmed. Decision: a
-  `pilot-stop` command, in the round that follows.
+  `pilot-stop` command, since built: it stops the API alone or everything,
+  never while a deploy is running, and what it stopped stays stopped until
+  the founder starts it again.
 - **The database's authority certificate takes effect at once**, unlike the
   two secret files, because the driver reads it for every new connection.
   Replacing it with another cluster's cuts the running service off. The
@@ -894,7 +905,7 @@ been observed on the real service.
 | **Server journal: API lines** | Founder's server, DigitalOcean Bangalore | Request identifier, method, route pattern, status, duration; failure names and codes; purge counts. No address, code or secret [code: `apps/api/src/modules/request-context/`, `errors/`, `last-resort/`] | To find a fault by request identifier | No line older than 30 days while the server is running (29-day setting, daily files; whole files go, so a line may go from about 28 days); never observed [config: `deploy/server/start-up.sh`] | Nothing personal to erase. No per-line deletion; expiry only |
 | **Server journal: web server lines** | Same | Start, stop and certificate events naming the host names. Every line passes a filter that deletes the fields a caller's network address, user agent and requested path travel in, and the loggers that put them in message text are left out [config: `deploy/Caddyfile`]. What stays from a caller is the host name it asked for, on a line about a certificate challenge. Proved in CI for a TLS connection offering the challenge protocol; the plain-HTTP challenge path is to be searched once after the first real deploy | Operation | Same | Same |
 | **Server journal: system lines** | Same | Logins and attempts with their source addresses (the founder through the host's console, the deploy workflow, scanners); each sudo command as it was typed. Used as written, no command carries an address, code or invitation label, because each is asked for at a prompt; one typed after a command by mistake is refused but stays in sudo's line [config: `deploy/server/start-up.sh`, `deploy/server/operator`] | Security of the server | Same. The journal has no second copy. The system's own login records also keep the time and source address of each console login, under the distribution's rotation and not the journal's [inferred, not checked on the image] | Same |
-| **Server disk otherwise** | Same; disk not encrypted at rest [vendor –]; no snapshots or backups [config: `deploy/PROVISIONING.md` B] | Certificate keys; the deploy log and its predecessor, which hold the database's own message when a migration fails; the start-up log; the server's copy of the repository; the settings that are not secret (the domain and the contact address); the secrets in `/etc/pilot` and again in the container runtime's records; the image token; a swap file, which can hold fragments of the API's memory. No shell history and no crash dumps, both never run; `psql`, if ever run by hand, would still keep a history file of its own, which the start-up script is to switch off [config: `deploy/server/start-up.sh`, `deploy/compose.yaml`, `deploy/server/deploy.sh`] | Operation | Until replaced or the server is destroyed; swap has no limit | No member records are stored here on purpose; swap fragments cannot be erased selectively |
+| **Server disk otherwise** | Same; disk not encrypted at rest [vendor –]; no snapshots or backups [config: `deploy/PROVISIONING.md` B] | Certificate keys; the deploy log and its predecessor, which hold the database's own message when a migration fails; the start-up log; the server's copy of the repository; the settings that are not secret (the domain and the contact address); the secrets in `/etc/pilot` and again in the container runtime's records; the image token; a swap file, which can hold fragments of the API's memory. No shell history, including that of `psql`, and no crash dumps, both never run [config: `deploy/server/start-up.sh`, `deploy/compose.yaml`, `deploy/server/deploy.sh`] | Operation | Until replaced or the server is destroyed; swap has no limit | No member records are stored here on purpose; swap fragments cannot be erased selectively |
 | **Email company** (Resend) | Resend, United States; 22 sub-processors, all listed in the United States, list dated 2026-11-05 [vendor ✓]; which of them see message text is not stated | Each email: recipient address, sender name, subject, full text with the code, contact address; our server's address and the time [code: `apps/api/src/modules/sign-in/resend.ts`]. A do-not-send list of bounced or reported addresses [vendor –] | To deliver sign-in and deletion codes | 30 days on the Free, Pro and Scale plans [vendor ✓: pricing page]; the do-not-send list until removed [vendor –] [founder 1.5]. Switching off the storing of message text needs a paid plan held a month, 3,000 emails sent and a USD 50 a month add-on [vendor ✓] | Sent emails: not by us; a support request [vendor –] [founder 1.9]. Do-not-send entries: yes, in the dashboard [vendor –]. Terms forbidding the vendor's own use [founder 1.9]. Tracking off, one user, send-only credential [founder 1.5] |
 | **Image registry** (GitHub) | GitHub, United States (region not checked) | Two private images per deploy. The web image holds the domain, the contact address and the pilot name. No member data [config: `deploy/web.Dockerfile`, `.github/workflows/deploy.yml`] | To deploy | Until deleted; no clean-up is set | Not applicable. Private by default; a public package cannot be made private again [vendor ✓] |
 | **GitHub: workflow logs, monitoring issues, environment secrets** | GitHub; public repository | Logs: image digests, one deploy result line, check results. Issues: check lines and times. Environment secrets: domain, contact address, server address, host key, deploy key. No member data, no secret of the running service [config: `.github/workflows/`; code: `deploy/monitor/check.mjs`] | Deploying and monitoring | Logs 90 days by default; 1 to 90 can be set [vendor ✓]. Issues until deleted | Not applicable |

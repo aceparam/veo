@@ -330,7 +330,12 @@ jobs:
       # The container arrangement, the operator wrapper, set-secret, diagnose,
       # the caller's-address rule, deploying and going back, and each
       # monitoring check failing when what it watches is broken.
+      # Two of these tests are about the system journal, and are skipped on a
+      # machine that has none. This runner has one. Should that ever stop
+      # being so, the two fail here instead of being passed over in silence.
       - name: Test the arrangement, the server's scripts and the monitoring checks
+        env:
+          ARRANGEMENT_REQUIRE_JOURNAL: '1'
         run: pnpm test:arrangement
 
       - name: Install Chromium

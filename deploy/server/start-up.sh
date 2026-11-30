@@ -7,10 +7,12 @@
 # thing to fill in: where this repository is, and which commit of it the
 # server's files are taken from. Neither is a secret.
 #
-# THIS SCRIPT HAS NEVER RUN ON A SERVER. It has been read and checked for
-# syntax, and nothing more: no machine where it could be tried has systemd.
-# The first server made with it is its test; deploy/PROVISIONING.md has the
-# list of what to look at afterwards.
+# THIS SCRIPT HAS NEVER RUN ON A SERVER. As a whole it has been read and
+# checked for syntax, and nothing more: no machine where it could be tried
+# has systemd. (A few of its lines are tried by themselves by the checks on
+# every change; deploy/README.md says which.) The first server made with it
+# is its test; deploy/PROVISIONING.md has the list of what to look at
+# afterwards.
 #
 # What it does, in order:
 #
@@ -67,14 +69,39 @@ apt() {
 }
 
 # Stops unless logging in with a password, and as root, is off: asked of the
-# SSH server itself, which says what it will really do with every file it reads.
+# SSH server itself, which says what it will really do with every file it
+# reads. Asked three times: in general, and for a login as `root` and as
+# `admin`, because a file can hold a rule for one user or one address alone
+# (a `Match` block), which the general answer does not show.
 assert_logging_in_is_locked() {
-  local effective
-  effective="$(sshd -T)"
-  if ! grep --quiet --line-regexp 'passwordauthentication no' <<< "$effective" ||
-    ! grep --quiet --line-regexp 'permitrootlogin no' <<< "$effective" ||
-    ! grep --quiet --line-regexp 'kbdinteractiveauthentication no' <<< "$effective"; then
-    echo "LOGGING IN IS NOT LOCKED DOWN: the SSH server would still accept a password or root. Destroy this server."
+  local effective who
+  for who in '' root admin; do
+    if [[ -z "$who" ]]; then
+      effective="$(sshd -T)"
+    else
+      effective="$(sshd -T -C "user=$who,host=localhost,addr=127.0.0.1")"
+    fi
+    if ! grep --quiet --line-regexp 'passwordauthentication no' <<< "$effective" ||
+      ! grep --quiet --line-regexp 'permitrootlogin no' <<< "$effective" ||
+      ! grep --quiet --line-regexp 'kbdinteractiveauthentication no' <<< "$effective"; then
+      echo "LOGGING IN IS NOT LOCKED DOWN: the SSH server would still accept a password or root. Destroy this server."
+      exit 1
+    fi
+  done
+}
+
+# Stops if any account at all has the number 1000. The programs inside the
+# containers run as user number 1000, and one that broke out of its container
+# would be that account on the server. This script gives the number to
+# nobody, but the image the server is made from may have: the system's own
+# first-start set-up makes its users before it runs this script, and on some
+# hosts it makes one called `ubuntu`, number 1000, that may use sudo. Nothing
+# is removed here: which account it is, is said, and the server is not used.
+assert_no_account_has_number_1000() {
+  local account
+  account="$(getent passwd 1000 || true)"
+  if [[ -n "$account" ]]; then
+    echo "AN ACCOUNT OF THIS SERVER HAS THE NUMBER 1000, which the programs inside the containers run as: ${account%%:*}. Nothing was removed. This script has to be changed for this image before a server made from it is used. Destroy this server."
     exit 1
   fi
 }
@@ -86,20 +113,20 @@ step "1. Logging in"
 # `admin` is given a number of its own. The programs inside the containers
 # run as user number 1000, which is the number a first user would get; one
 # that broke out of its container must not find itself to be the user that
-# may use sudo.
+# may use sudo. (Whether the image made an account with that number is looked
+# at below, once logging in is locked.)
 if ! id admin > /dev/null 2>&1; then
   adduser --disabled-password --gecos '' --uid 2001 admin
 fi
 if ! id deploy > /dev/null 2>&1; then
   adduser --system --group --shell /bin/bash --home /home/deploy deploy
 fi
-if [[ "$(id -u admin)" -eq 1000 || "$(id -u deploy)" -eq 1000 ]]; then
-  echo "A user of this server has the number 1000, which the containers use."
-  exit 1
-fi
 cat > /etc/sudoers.d/pilot <<'SETTINGS'
-# The founder, who logs in with a key and has no password to type.
-admin ALL=(ALL) NOPASSWD: ALL
+# The founder, who logs in through the host's console and has no password to
+# type. NOSETENV: `sudo NAME=value command` is refused, so the variables the
+# server's scripts read for the checks on every change (PILOT_ETC and the
+# like) are not set by a mistyped or pasted line.
+admin ALL=(ALL) NOPASSWD: NOSETENV: ALL
 # The deploy workflow: one script as root, and nothing else.
 deploy ALL=(root) NOPASSWD: /opt/pilot/bin/deploy.sh
 SETTINGS
@@ -136,10 +163,18 @@ Match User deploy
     PermitUserRC no
 SETTINGS
 chmod 0644 /etc/ssh/sshd_config.d/00-pilot.conf
+# The SSH server checks nothing without this directory, which on this
+# distribution exists only while its service is running, and the service may
+# never have started yet: it is started by the first connection.
+install --directory --mode 0755 /run/sshd
 sshd -t
 assert_logging_in_is_locked
 # (Restarted, not reloaded: on this distribution the service may not be running yet.)
 systemctl restart ssh
+
+# Now that nobody can log in with a password, whatever happens next: the one
+# thing in this step that the image, and not this script, decides.
+assert_no_account_has_number_1000
 
 # No shell keeps a history of what was typed, for any user. A secret or an
 # address that is pasted when no question is waiting for it lands at the
@@ -149,6 +184,7 @@ cat > /etc/pilot-no-history.sh <<'SETTINGS'
 # No history of what is typed is kept on this server (deploy/server/start-up.sh).
 unset HISTFILE
 export LESSHISTFILE=-
+export PSQL_HISTORY=/dev/null
 SETTINGS
 chmod 0644 /etc/pilot-no-history.sh
 if ! grep --quiet --fixed-strings '/etc/pilot-no-history.sh' /etc/bash.bashrc; then
@@ -316,6 +352,7 @@ git -C /opt/pilot/src checkout --quiet --detach "$COMMIT"
 step "11. Finished"
 # Looked at once more, now that the updates have been through: an update of
 # the SSH server must not have brought a password back.
+install --directory --mode 0755 /run/sshd
 sshd -t
 assert_logging_in_is_locked
 date --utc +%Y-%m-%dT%H:%M:%SZ > /var/lib/pilot/start-up-finished

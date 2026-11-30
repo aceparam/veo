@@ -143,6 +143,11 @@ Things to know about this console:
   journal for 30 days,** with everything typed after it. That is why an email
   address, an invitation code or a label is never typed after a command: the
   `pilot-` commands ask for it instead.
+- **`sudo` takes no setting typed in front of a command.** Something like
+  `sudo NAME=value pilot-diagnose` is answered
+  `sudo: sorry, you are not allowed to set the following environment variables: NAME`
+  and nothing runs. No step in this book has you type that. If somebody
+  helping, the assistant included, asks you to: the answer is no.
 - What you type here and what the console prints passes through the host's
   own console service on its way to your browser. That includes an invitation
   link while it is on the screen.
@@ -179,7 +184,7 @@ What it holds, and what good looks like:
 | `Containers`                                | `api` with `running` and `healthy`; `web` with `running`.                                                                                        | Either says `exited` or `restarting`, or "the API's container has been restarted by Docker" a number of times that is not 0.                                           |
 | `Readiness, asked inside the API container` | `200 {"status":"ready","lastPurgeAt":"<a time today>"}`                                                                                          | `503`, or `The API did not answer.` In the first seconds after a start `lastPurgeAt` is missing; that is normal for a minute.                                          |
 | `Memory and disk`                           | The line for `/` shows less than 80% under `Use%`.                                                                                               | 80% or more: say so, with this output.                                                                                                                                 |
-| `The API's log, last 24 hours`              | Four counts, all `0`, or a small number of "requests refused as too many (429)".                                                                 | Section 17 says what each count means.                                                                                                                                 |
+| `The API's log, last 24 hours`              | Five counts, all `0`, or a small number of "requests refused as too many (429)". The last of the five covers seven days.                         | Section 17 says what each count means.                                                                                                                                 |
 | `The API's last 50 log lines`               | Lines with `"event":"request"` and a `status` of 200, 202 or 400.                                                                                | A line with `"level":"error"`, or the events `uncaught_exception` or `unhandled_rejection`, which mean the API stopped on a fault it did not expect and started again. |
 | `The web server's last 20 log lines`        | Lines about starting and about certificates.                                                                                                     | A line with `"level":"error"`.                                                                                                                                         |
 
@@ -308,11 +313,11 @@ answer is simply to start a new run.
 | What the run shows                                                                           | What it means                                                                                                                                                                                                                                                        | Touched?                                                                                   | What to do                                                                                                                                                                                                                                           |
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The first job, "Only the head of main, and only when its checks passed", is red              | It says which: `A deploy is started on the main branch and on no other.`, or `The main branch has moved on since this run was started. Start a new one.`, or `The checks have not passed for this commit on main. Wait for them, or look at why they failed.`        | No                                                                                         | Wait for CI to be green on the newest commit, then start a new run on `main`.                                                                                                                                                                        |
-| The second job, "Build and publish the two images", is red                                   | A setting in `pilot-settings` is missing or unusable (it is named, without its value), or the images could not be built or published.                                                                                                                                | No                                                                                         | Correct the setting (checklist steps G.9 and G.10) and start a new run. For anything else, give the assistant the address of the run: its log is public and holds no secret.                                                                         |
+| The second job, "Build and publish the two images", is red                                   | A setting in `pilot-settings` is missing or unusable (it is named, without its value), or the images could not be built or published.                                                                                                                                | No                                                                                         | Correct the setting (checklist steps G.10 and G.11) and start a new run. For anything else, give the assistant the address of the run: its log is public and holds no secret.                                                                        |
 | `deploy: failed (not-the-head-of-main)`                                                      | `main` moved on since the run was started, or an old run was started again, or GitHub could not be asked.                                                                                                                                                            | No                                                                                         | Start a **new** run. Never re-run the old one.                                                                                                                                                                                                       |
 | `deploy: failed (no-answer)`                                                                 | The workflow got no line it knows from the server. The server could not be reached, or did not accept the key, or is not recognised (the host key), **or the connection dropped while the server carried on**: a deploy that has begun is finished whatever happens. | **Not known.** Look before doing anything.                                                 | `sudo pilot-diagnose`. Under "the last deploy, step by step": if the newest lines are from now and end in `done`, the deploy worked; do not retry. If they are old, the server never heard the request: see below the table.                         |
 | `deploy: failed (arguments)`                                                                 | The server was asked for something that is not two image identifiers.                                                                                                                                                                                                | No                                                                                         | This should not happen. Share the run's address with the assistant; do not retry.                                                                                                                                                                    |
-| `deploy: failed (busy)`                                                                      | Another deploy is running on the server at this moment, for example a `pilot-redeploy` you typed.                                                                                                                                                                    | No                                                                                         | Wait two minutes and start a new run.                                                                                                                                                                                                                |
+| `deploy: failed (busy)`                                                                      | Another deploy is running on the server at this moment, for example a `pilot-redeploy` you typed, or a `pilot-stop` is stopping the service.                                                                                                                         | No                                                                                         | Wait two minutes and start a new run.                                                                                                                                                                                                                |
 | `deploy: failed (not-root)`                                                                  | The deploy script was not run as root.                                                                                                                                                                                                                               | No                                                                                         | This should not happen on a server made by the start-up script. Share `sudo pilot-diagnose`.                                                                                                                                                         |
 | `deploy: failed (pull)`                                                                      | The server could not fetch the images. The image token has expired (90 days), or was never entered, or GitHub's registry could not be reached.                                                                                                                       | No                                                                                         | Renew the token (section 13.6) and start a new run.                                                                                                                                                                                                  |
 | `deploy: failed (settings)`                                                                  | A secret or the database's certificate is missing; or the stored connection string was not written by `pilot-set-secret` (somebody edited the file); or the server's files are older than this version needs.                                                        | No                                                                                         | `sudo ls -l /etc/pilot` must list three files (checklist step F.6). If a secret is missing or was edited: `sudo pilot-set-secret <NAME>` (section 13). If the comparison of section 3.1 showed `deploy/server/` or `deploy/compose.yaml`: section 6. |
@@ -344,7 +349,7 @@ itself.
 ### 3.5 Change a setting
 
 The settings that are not secret live on GitHub, in the environment
-`pilot-settings` (checklist steps G.9 and G.10): the reply days, the three
+`pilot-settings` (checklist steps G.10 and G.11): the reply days, the three
 document versions, the HTTPS-only period (`HSTS_MAX_AGE`), the contact
 address and the domain. They are compiled into the web image, so a changed
 setting takes effect with the next deploy.
@@ -410,42 +415,54 @@ sudo pilot-redeploy current
 
 Good: `deploy: ok`. Members stay signed in.
 
-**Stop.** There is no `pilot-` command that stops the service. Two plain
-commands do it; they store nothing and show nothing secret.
+**Stop.** One command, with one of two words after it.
 
 To stop the API only (the app then shows its cannot-connect screen, and the
 monitoring check opens an issue, which is the drill of section 11):
 
 ```bash
-sudo docker stop pilot-api-1
+sudo pilot-stop api
+```
+
+Good:
+
+```
+STOPPED: the API. The web server still answers, and the app shows its cannot-connect screen. To start it again: sudo pilot-redeploy current
 ```
 
 To close the service altogether (nothing answers at the domain):
 
 ```bash
-sudo docker stop pilot-web-1
+sudo pilot-stop all
 ```
 
-Each prints the name it stopped. A stopped container stays stopped, also
-after the server restarts itself. To open again, restart as above:
+Good:
+
+```
+STOPPED: the API and the web server. Nothing answers at the domain. To start both again: sudo pilot-redeploy current
+```
+
+It stores nothing and shows nothing secret. What was stopped stays stopped,
+also after the server restarts itself. To open again, restart as above:
 `sudo pilot-redeploy current` starts both.
 
-If either says `No such container`, the names are different on this server
-(**not yet confirmed on the real service**). This prints the names and
-nothing else:
+Other answers:
 
-```bash
-sudo docker ps --all --format '{{.Names}}'
-```
+| It says                                                                                                                           | What it means, and what to do                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ALREADY STOPPED: the API was not running. Nothing was changed.`                                                                  | It was stopped before. (After `sudo pilot-stop all`: `ALREADY STOPPED: neither the API nor the web server was running. Nothing was changed.`)        |
+| `A DEPLOY IS RUNNING at this moment, so nothing was stopped. Wait until it has finished (a minute or two), then type this again.` | A deploy, or a `pilot-redeploy`, is half way. It is not cut in two. Wait, and type the command again.                                                |
+| `Usage: pilot-stop api \| all`                                                                                                    | The word after the command was not `api` or `all`.                                                                                                   |
+| A line starting `COULD NOT STOP` or `COULD NOT ASK DOCKER`                                                                        | `sudo pilot-diagnose`, and share that. Nothing in this book closes the service another way: say that it must close, and that this command could not. |
 
 **Why never `docker run` or `docker compose` by hand.** On this server,
 whatever a container prints goes to the system's journal and stays 30 days,
 unless the arrangement says otherwise. The `pilot-` commands run their
 containers with that switched off. A command typed by hand would not: an
 invitation link it printed would sit in the journal for 30 days, and
-`docker compose config` prints all three secrets on the screen. The three
-`docker` commands in this book (`stop`, `ps` with `--format`, and `login` in
-section 13.6) are the only ones you ever type.
+`docker compose config` prints all three secrets on the screen. The one
+`docker` command in this book, `docker login` in section 13.6, is the only
+one you ever type.
 
 ## 6. Bring the server's own files up to a newer commit
 
@@ -503,6 +520,13 @@ Bad:
 Installing files changes nothing that is running. The running version keeps
 going until the next deploy or restart.
 
+**A new setting of the API is one of these changes.** The names the server
+accepts are in one of its files (`deploy/server/lib.sh`), so a version that
+carries a new setting needs `sudo pilot-update-files` before its deploy, and
+a setting's name is never taken off the server's list while the previous
+version still uses it, or going back (section 4) fails with
+`deploy: failed (settings)`.
+
 ## 7. GitHub: the two environments, and proof that only you can release
 
 The repository has two environments (checklist section G):
@@ -522,14 +546,19 @@ Rules that never change:
 - The server's address is entered in both, on purpose. When it changes,
   change both.
 
-**Repeat the three-refusals check (checklist step G.11) after any change to
-what the assistant may do on GitHub, to either environment, or to
-`.github/workflows/deploy.yml`.** The assistant can write to the repository;
-it must not be able to release. The check asks it to try three things and
-shows you what a refusal looks like. The third attempt needs a deploy that
-is waiting for review, so it is done at step 3 of section 3.2, before you
-approve. If any one of the three is not refused: do not deploy, delete the
-secret `DEPLOY_SSH_KEY` from `production`, and say what happened.
+**Repeat the three-refusals check (checklist steps G.6 and I.4) after any
+change to what the assistant may do on GitHub, to either environment, or to
+`.github/workflows/deploy.yml`.** "What the assistant may do" changes with
+another token or app for it, another permission or another tool. The
+assistant can write to the repository; it must not be able to release. The
+check asks it to try three things and shows you what a refusal looks like.
+The first two (it changes the `production` environment; it starts a deploy
+on a branch) can be asked at any time, in the words of checklist step G.6.
+The third (it approves a waiting deploy) needs a deploy that is waiting for
+review, so it is done at step 3 of section 3.2, before you approve, in the
+words of checklist step I.4. If any one of the three is not refused: do not
+deploy, delete the secret `DEPLOY_SSH_KEY` from `production`, and say what
+happened.
 
 ## 8. Invitations: create, send, revoke
 
@@ -577,7 +606,8 @@ Bad:
 | It says                                                                                                            | What to do                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `Nothing is deployed yet, so there is no service to run a command on.`                                             | Deploy first (section 3).                                                                                                           |
-| `--count must be a whole number from 1 to 50.`                                                                     | Type the command again with `--count` and a number.                                                                                 |
+| `--count must be a whole number from 1 to 50.`                                                                     | Type the command again with `--count` and a number from 1 to 50. `--count` cannot be left out.                                      |
+| A line starting `REFUSED: the stored database address is not as "pilot-set-secret" writes it.`                     | Nothing was run. Section 12, the rule about `/etc/pilot/database.env`.                                                              |
 | The list of commands, starting `Usage:`                                                                            | Something was typed after the command that it does not take. Type it exactly as above.                                              |
 | `invite:create prints invitation links, so it only runs with its output on a terminal: not into a file or a pipe.` | Type the command by itself, with nothing after it but `--count 1`.                                                                  |
 | `The command failed (<a short word or code>).` and a line about the database                                       | The database could not be reached or is not set up. `sudo pilot-diagnose`, and share that. The failure line itself holds no secret. |
@@ -667,6 +697,10 @@ Bad, for all four:
   You typed the address after the command. Nothing was done with it, but it
   is now in the journal's note of that command for 30 days. Type the command
   by itself.
+- A line starting
+  `REFUSED: the stored database address is not as "pilot-set-secret" writes it.`
+  Nothing was run and nothing was asked. Section 12, the rule about
+  `/etc/pilot/database.env`.
 - `The command failed (…).`: `sudo pilot-diagnose`, and share that.
 
 A suspended person is told nothing by the service: they are signed out, and
@@ -859,7 +893,7 @@ the check and not of the service: share the run's address with the assistant.
 A run can also fail before any check with a line such as
 `DOMAIN is not set to a bare domain.` or
 `SERVER_ADDRESS is not set to an IPv4 address.`: a
-secret of `pilot-settings` is missing or mistyped (checklist step G.9).
+secret of `pilot-settings` is missing or mistyped (checklist step G.10).
 
 ### 11.3 The drill
 
@@ -870,8 +904,10 @@ after any change to `.github/workflows/monitor.yml` or
 1. Stop the API (section 5):
 
    ```bash
-   sudo docker stop pilot-api-1
+   sudo pilot-stop api
    ```
+
+   Good: a line starting `STOPPED: the API.`
 
 2. On GitHub: **Actions** → **Monitor** → **Run workflow**, or wait for the
    next scheduled run.
@@ -904,10 +940,16 @@ Rules:
   and so does `pilot-prepare-database`.
 - **Never run the migrations as the administrator.** They run by themselves,
   as the service's user, at every deploy.
-- **Never edit `/etc/pilot/database.env` by hand.** The deploy then fails
-  with `deploy: failed (settings)`, because the stored connection string is
-  no longer in the form that checks the database's certificate. The only way
-  to change it is `sudo pilot-set-secret DATABASE_URL` (section 13.2).
+- **Never edit `/etc/pilot/database.env` by hand.** The file holds one line,
+  written by `pilot-set-secret`, and every command looks at it before it
+  does anything. With a file that is not exactly that, a deploy fails with
+  `deploy: failed (settings)`; `pilot-prepare-database` answers
+  `The stored connection string is not in the form "pilot-set-secret" writes.`;
+  and every `pilot-operator` command answers
+  `REFUSED: the stored database address is not as "pilot-set-secret" writes it. Nothing was run. Set it again with "sudo pilot-set-secret DATABASE_URL", never by hand.`
+  The running service is not touched by any of these. The only way to
+  change the file, and the way to put it right, is
+  `sudo pilot-set-secret DATABASE_URL` (section 13.2).
 - **Backups are used only to restore the whole database.** Never to look
   something up, and never to bring back one person's data.
 - **Destroying the database cluster destroys its backups with it.** There is
@@ -1084,12 +1126,10 @@ closed** until the steps below have put those right.
 2. **Close the service.** Nobody may sign in until the end of this procedure:
 
    ```bash
-   sudo docker stop pilot-web-1
+   sudo pilot-stop all
    ```
 
-   ```bash
-   sudo docker stop pilot-api-1
-   ```
+   Good: a line starting `STOPPED: the API and the web server.`
 
 3. In the host's control panel, restore as in 12.2 step 1, choosing **the
    latest moment** that is still before the damage. The later the moment,
@@ -1239,6 +1279,14 @@ quiet hour: the service is unreachable for the minutes between steps 1 and 4.
 
    Good:
    `DATABASE_URL: stored. The service will check the database's certificate against /etc/pilot/database-ca.crt.`
+
+   The command keeps the string up to its `?` (the address, the user, the
+   password, the database) and nothing of what follows the `?`; in its
+   place it writes the full check of the database's certificate. The host's
+   string is expected to hold nothing else there. If the answer also has a
+   line starting
+   `DATABASE_URL: NOTE: the string held settings after its "?" other than sslmode. They were LEFT OUT:`,
+   it did hold something else, which was not stored. Go on, and say so.
 
    If it says `STOP, AND DO NOT PASTE THE CONNECTION STRING`, the database's
    certificate is not on the server: do checklist steps F.1 and F.2, then
@@ -1463,7 +1511,7 @@ Steps. The letters are the checklist's sections; follow each there.
    delete the old key afterwards).
 8. **F.7**: `sudo pilot-prepare-database`. With the same database it answers
    `ALREADY PREPARED:` and asks for nothing.
-9. **G.6**: `sudo pilot-new-deploy-key`, and enter **both** things it prints
+9. **G.7**: `sudo pilot-new-deploy-key`, and enter **both** things it prints
    in `production`: `DEPLOY_SSH_KEY` and `SERVER_HOST_KEY`. A new server has
    a new host key.
 10. **H**: a new image token and `sudo docker login` (section 13.6). Delete
@@ -1613,26 +1661,20 @@ Put each in your calendar. Each takes a few minutes.
 
    Read the part "The API's log, last 24 hours", and the disk:
 
-   | Line                                               | Good             | Otherwise                                                                                                                                                                                                                                                                                             |
-   | -------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `emails that could not be handed over:`            | `0`              | Look in the 50 lines below for `"reason"`: `email_refused` (the credential or the sending domain is not accepted: section 13.3), `email_quota_exhausted` (the day's free allowance is used up, or requests came too fast), `email_timeout`, `email_network` (the email service could not be reached). |
-   | `requests refused as too many (429):`              | `0` or a few     | Many, on a day with few people: somebody is trying addresses or codes, or the next line is not 0.                                                                                                                                                                                                     |
-   | `requests with no usable caller address:`          | **`0`, always**  | The API is not being told who is calling, so everybody shares one hourly allowance and people will be refused. Say so at once.                                                                                                                                                                        |
-   | `purges that failed:`                              | `0`              | Section 11.2, `purge`.                                                                                                                                                                                                                                                                                |
-   | The line for `/` under "Memory and disk"           | `Use%` under 80% | Say so, with the output.                                                                                                                                                                                                                                                                              |
-   | "the API's container has been restarted by Docker" | `0 times`        | The API stopped by itself and was started again. Share the output.                                                                                                                                                                                                                                    |
+   | Line                                                               | Good             | Otherwise                                                                                                                                                                                                                                                                                             |
+   | ------------------------------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `emails that could not be handed over:`                            | `0`              | Look in the 50 lines below for `"reason"`: `email_refused` (the credential or the sending domain is not accepted: section 13.3), `email_quota_exhausted` (the day's free allowance is used up, or requests came too fast), `email_timeout`, `email_network` (the email service could not be reached). |
+   | `requests refused as too many (429):`                              | `0` or a few     | Many, on a day with few people: somebody is trying addresses or codes, or the next line is not 0.                                                                                                                                                                                                     |
+   | `requests with no usable caller address:`                          | **`0`, always**  | The API is not being told who is calling, so everybody shares one hourly allowance and people will be refused. Say so at once.                                                                                                                                                                        |
+   | `purges that failed:`                                              | `0`              | Section 11.2, `purge`.                                                                                                                                                                                                                                                                                |
+   | `times the API stopped on a fault it did not expect, last 7 days:` | `0`              | The API stopped on a fault that many times in the week, and started again by itself. Say so, and share the output.                                                                                                                                                                                    |
+   | The line for `/` under "Memory and disk"                           | `Use%` under 80% | Say so, with the output.                                                                                                                                                                                                                                                                              |
+   | "the API's container has been restarted by Docker"                 | `0 times`        | The API stopped by itself and was started again. Share the output.                                                                                                                                                                                                                                    |
 
-2. `pilot-diagnose` shows one day. For the week, count the times the API
-   stopped on a fault it did not expect:
+   The other counts are of one day. The one about faults is of the whole
+   week, so that this weekly look misses none.
 
-   ```bash
-   sudo journalctl -t pilot-api --since "-7 days" --output cat --no-pager | grep -c -E '"event":"(uncaught_exception|unhandled_rejection)"'
-   ```
-
-   Good: `0`. Otherwise the API restarted itself that many times: say so,
-   and share `sudo pilot-diagnose`.
-
-3. **The email service's do-not-send list** (it may be called
+2. **The email service's do-not-send list** (it may be called
    "Suppressions"; **not yet confirmed on the real service**). When an email
    to an address bounced or was reported as unwanted, the email service
    stops sending to that address and keeps it on a list **until somebody
@@ -1641,10 +1683,10 @@ Put each in your calendar. Each takes a few minutes.
    find out from the person (in your usual channel) whether their address is
    right; remove the entry. **And remove a person's entry whenever their
    account is deleted** (section 19).
-4. **The email service's account** still shows one user (you) and one
+3. **The email service's account** still shows one user (you) and one
    credential, with sending access for your domain only; tracking is off;
    no contact lists, webhooks or inbound mail exist.
-5. On GitHub: **Actions** → **Monitor**. The newest run is green and less
+4. On GitHub: **Actions** → **Monitor**. The newest run is green and less
    than an hour old, and no issue "The service is not well" is open.
 
 ### 17.3 Every month
@@ -1857,7 +1899,7 @@ Pick what fits. When in doubt, do more.
 | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Somebody signed in as a member, or a member's phone or mailbox is in the wrong hands | `sudo pilot-operator account:end-sessions` for that address; `account:suspend` if they could sign in again (section 9).                                                                                                                                                                                                           |
 | Several accounts, or you cannot tell which                                           | **There is no command that signs everybody out at once, and none that lists the accounts.** Run `account:end-sessions` once for each person you invited; you know who they are. If that is not fast enough or not sure enough, stop the API (next row).                                                                           |
-| It is still going on, or you do not understand it                                    | Stop the service: `sudo docker stop pilot-api-1`, and `sudo docker stop pilot-web-1` to close it altogether (section 5). A stopped service leaks nothing more. Members see "cannot connect".                                                                                                                                      |
+| It is still going on, or you do not understand it                                    | Stop the service: `sudo pilot-stop api`, or `sudo pilot-stop all` to close it altogether (section 5). A stopped service leaks nothing more. Members see "cannot connect".                                                                                                                                                         |
 | The email service's account or its credential                                        | In its dashboard: change the password, check two-step sign-in is on, delete every key and every user that is not yours, then make a new key (section 13.3, with the old one deleted first). Whoever was in there could read 30 days of sign-in emails and ask for codes: end the sessions of every account, as in the second row. |
 | The files on the server, or the server itself                                        | Everything on it counts as seen: replace the signing key (13.1), the database's password (13.2), the email credential (13.3), the image token (13.6) and the deploy key (13.4). If somebody may have been **inside** the server: stop it, and rebuild (section 14).                                                               |
 | A copy of the database                                                               | Replace the signing key at once (13.1) and the database's password (13.2). The copy holds members' email addresses; it does not hold codes or sign-ins in usable form.                                                                                                                                                            |
@@ -1912,7 +1954,9 @@ All are typed in the server's console with `sudo` in front.
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pilot-diagnose`                         | Prints what to share when asking for help. Never a setting or a secret. (Section 2)                                                             |
 | `pilot-redeploy previous`                | Goes back to the version before. (Section 4)                                                                                                    |
-| `pilot-redeploy current`                 | Starts the running version again; how a replaced secret takes effect. (Section 5)                                                               |
+| `pilot-redeploy current`                 | Starts the running version again; how a replaced secret takes effect, and how a stopped service is opened again. (Section 5)                    |
+| `pilot-stop api`                         | Stops the API; the web server still answers. It stays stopped until `pilot-redeploy current`. (Section 5)                                       |
+| `pilot-stop all`                         | Stops the API and the web server: nothing answers at the domain. (Section 5)                                                                    |
 | `pilot-operator invite:create --count N` | Creates invitations and prints their links once. `--label` asks for a label. (Section 8)                                                        |
 | `pilot-operator invite:revoke`           | Revokes an unused invitation; asks for its link or code. (Section 8.3)                                                                          |
 | `pilot-operator account:suspend`         | Suspends an account and signs it out; asks for the address. (Section 9)                                                                         |
@@ -1926,9 +1970,9 @@ All are typed in the server's console with `sudo` in front.
 | `pilot-update-files <commit>`            | Brings the server's own files up to a commit on `main`; lists what changes and asks for `INSTALL`. (Section 6)                                  |
 | `pilot-deploy`                           | The deploy itself. The workflow asks for it; you never type it. Use `pilot-redeploy`.                                                           |
 
-Besides these, the only commands in this book are `docker stop`,
-`docker ps --all --format '{{.Names}}'` and `docker login` (sections 5 and 13.6),
-`journalctl` (sections 10 and 17), `timedatectl`, `cat`, `ls` and `clear`.
+Besides these, the only commands in this book are `docker login` (section
+13.6), `journalctl` (sections 10 and 17), `timedatectl`, `cat`, `ls` and
+`clear`.
 
 ### The files on the server
 

@@ -8,8 +8,12 @@
 
 # Where things are on the server. The checks on every change point these
 # somewhere else, to run the same scripts against a throwaway arrangement;
-# nothing on the server sets them. (sudo does not pass them on, so the user
-# the deploy workflow logs in as cannot set them either.)
+# nothing on the server sets them. sudo takes no variable over from whoever
+# calls it, and the sudo rules (start-up.sh) let neither user put one in front
+# of a command: the user the deploy workflow logs in as may run one script,
+# and `admin` is refused `sudo PILOT_ETC=... pilot-...` (NOSETENV). That keeps
+# one from being set by mistake or by a pasted line. It is no wall against
+# `admin`, who may run any program as root.
 PILOT_ETC="${PILOT_ETC:-/etc/pilot}"       # secrets, readable by root alone
 PILOT_STATE="${PILOT_STATE:-/var/lib/pilot}" # what the scripts note down
 export PILOT_ETC PILOT_STATE
@@ -35,11 +39,18 @@ DIGEST_PATTERN='^sha256:[0-9a-f]{64}$'
 
 # How every stored database address ends: the database's certificate is
 # checked fully, against the authority's file as the service's containers see
-# it (design decision 1). set-secret writes this ending; deploy.sh refuses to
-# deploy with a stored address that does not have it; prepare-database
-# connects the same way.
+# it (design decision 1). set-secret writes this ending, as the whole of what
+# follows the "?"; deploy.sh, operator and prepare-database refuse a stored
+# address that is not written that way (database_address_is_protected below);
+# prepare-database connects the same way.
 DATABASE_AUTHORITY_IN_CONTAINERS=/etc/pilot/database-ca.crt
 DATABASE_PROTECTION="sslmode=verify-full&sslrootcert=$DATABASE_AUTHORITY_IN_CONTAINERS"
+
+# The characters a connection string is stored with. One that holds anything
+# else (a quote, a space, a `$`, a `#`, a backslash) is refused by set-secret,
+# because the file it is kept in gives those a meaning. Such a character can
+# be written as "%" and its code.
+STORABLE='^[A-Za-z0-9._~:/@%+,=?&_-]+$'
 
 # Every setting a web image may hand the API (see the top of compose.yaml),
 # and so every name deploy.sh accepts from one. A name that is not here stops
@@ -86,6 +97,40 @@ value_of() {
     fi
   done < "$file"
   printf '%s' "$value"
+}
+
+# Whether the file of the stored database address is exactly what set-secret
+# writes: one line and no other, `DATABASE_URL='<address>?<the ending above>'`,
+# in the characters set-secret stores. All three containers that are given
+# the address (the API, the migrations, an operator command) get it from this
+# one file, so this one look covers them all. What it refuses, and why:
+#
+# - a second line of any kind: another variable would reach the containers
+#   (NODE_OPTIONS, say), and of two addresses a container takes the last. That
+#   includes a line that only looks different to this script, such as one
+#   with a space or `export ` in front;
+# - anything after the "?" but the ending: the driver lets `user`, `password`,
+#   `host` and `port` there replace the ones in the address, and a second
+#   `sslmode` replace the first;
+# - a "#": everything after one is no part of the address at all, so the
+#   ending behind it would protect nothing.
+#
+# An empty line is not a line. Nothing is printed: the file holds a secret.
+database_address_is_protected() {
+  local line value found=0
+  [[ -r "$DATABASE_FILE" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    found=$((found + 1))
+    [[ "$found" -eq 1 ]] || return 1
+    [[ "$line" == "DATABASE_URL='"*"'" ]] || return 1
+    value="${line#DATABASE_URL=\'}"
+    value="${value%\'}"
+    [[ "$value" =~ $STORABLE ]] || return 1
+    [[ "$value" =~ ^postgres(ql)?://[^?]+\?(.*)$ ]] || return 1
+    [[ "${BASH_REMATCH[2]}" == "$DATABASE_PROTECTION" ]] || return 1
+  done < "$DATABASE_FILE"
+  [[ "$found" -eq 1 ]]
 }
 
 # Takes the spaces and tabs off both ends of a line that was typed or pasted,

@@ -46,11 +46,13 @@
 	# the whole request to its error log (logger "http.log.error"): the
 	# caller's network address, the address they asked for and every header,
 	# the user agent included. A handler that gives up half way through an
-	# answer does the same under its own name ("http.handlers"), and the
-	# standard library's server reports a failed connection with the caller's
-	# address ("http.stdlib"). So the one log names what it accepts, and
-	# everything that speaks about a single request or connection is left out:
-	# what remains is start-up, shutdown and certificates.
+	# answer does the same under its own name ("http.handlers"), a matcher
+	# that cannot look for a file says which address was asked for
+	# ("http.matchers"), and the standard library's server reports a failed
+	# connection with the caller's address ("http.stdlib"). So the one log
+	# names what it accepts, and everything that speaks about a single request
+	# or connection is left out: what remains is start-up, shutdown and
+	# certificates.
 	#
 	# That is still not enough. The part of Caddy that obtains certificates
 	# writes under loggers that must stay ("tls", "tls.obtain", "http"), and
@@ -81,7 +83,7 @@
 			}
 		}
 		level INFO
-		exclude http.log http.handlers http.stdlib tls.handshake
+		exclude http.log http.handlers http.matchers http.stdlib tls.handshake
 	}
 }
 

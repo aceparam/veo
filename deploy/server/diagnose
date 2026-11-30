@@ -8,9 +8,9 @@
 #
 # WHAT IT PRINTS: the versions of the system and of Docker, which version of
 # the service is deployed, the state of the containers, whether the API says
-# it is ready and when it last purged, memory and disk, three counts from the
-# API's log of the last day, and the last lines of the API's and the web
-# server's logs.
+# it is ready and when it last purged, memory and disk, four counts from the
+# API's log of the last day and one of the last seven, and the last lines of
+# the API's and the web server's logs.
 #
 # WHAT IT NEVER PRINTS: a setting or a secret. It does not print the
 # environment of a container, the files in /etc/pilot, or anything Docker
@@ -89,14 +89,15 @@ uses_journal() {
   [[ "$(docker inspect --format '{{.HostConfig.LogConfig.Type}}' "$api_container" 2> /dev/null)" == journald ]]
 }
 
-# The log of one of the two long-running containers: from the journal, which
-# also holds what earlier containers wrote, or else from the container itself.
+# The log of one of the two long-running containers for the last so many
+# hours: from the journal, which also holds what earlier containers wrote, or
+# else from the container itself.
 log_of() {
-  local service="$1" since="$2"
+  local service="$1" hours="$2"
   if uses_journal; then
-    journalctl --identifier "$COMPOSE_PROJECT_NAME-$service" --since "$since" --output cat --no-pager 2> /dev/null || true
+    journalctl --identifier "$COMPOSE_PROJECT_NAME-$service" --since "$hours hours ago" --output cat --no-pager 2> /dev/null || true
   else
-    compose logs --no-log-prefix --since 24h "$service" 2> /dev/null || true
+    compose logs --no-log-prefix --since "${hours}h" "$service" 2> /dev/null || true
   fi
 }
 
@@ -137,7 +138,13 @@ report() {
   fi
 
   heading 'Containers'
-  compose ps --all --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.Status}}' 2>&1 || true
+  # A heading of its own: asked for a table, Docker Compose prints no word
+  # over the column that says whether a container is healthy.
+  local service state health status
+  printf '%-10s %-12s %-10s %s\n' SERVICE STATE HEALTH STATUS
+  while IFS='|' read -r service state health status; do
+    printf '%-10s %-12s %-10s %s\n' "$service" "$state" "${health:--}" "$status"
+  done < <(compose ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.Status}}' 2>&1 || true)
   api_container="$(compose ps --all --quiet api 2> /dev/null | head -n 1 || true)"
   if [[ -n "$api_container" ]]; then
     echo "the API's container has been restarted by Docker $(docker inspect --format '{{.RestartCount}}' "$api_container" 2> /dev/null || echo '?') times"
@@ -158,18 +165,20 @@ report() {
     echo "(This machine keeps the log with the container, so it starts at the last deploy.)"
   fi
   local log
-  log="$(log_of api '24 hours ago')"
+  log="$(log_of api 24)"
   echo "lines: $(printf '%s\n' "$log" | grep -c . || true)"
   echo "emails that could not be handed over: $(printf '%s\n' "$log" | grep -F '"event":"background_task_failed"' | grep -c -F '"reason":"email_' || true)"
   echo "requests refused as too many (429): $(printf '%s\n' "$log" | grep -F '"event":"request"' | grep -c -E '"status":429[,}]' || true)"
   echo "requests with no usable caller address: $(printf '%s\n' "$log" | grep -c -F '"event":"caller_address_unusable"' || true)"
   echo "purges that failed: $(printf '%s\n' "$log" | grep -c -F '"event":"purge_failed"' || true)"
+  # A count and nothing else, over a week: the runbook's weekly look reads it.
+  echo "times the API stopped on a fault it did not expect, last 7 days: $(log_of api 168 | grep -c -E '"event":"(uncaught_exception|unhandled_rejection)"' || true)"
 
   heading "The API's last 50 log lines (readiness checks that passed are left out)"
   printf '%s\n' "$log" | grep -v -E '"route":"/v1/health/ready".*"status":200|"status":200.*"route":"/v1/health/ready"' | tail -n 50 || true
 
   heading "The web server's last 20 log lines"
-  log_of web '7 days ago' | tail -n 20 || true
+  log_of web 168 | tail -n 20 || true
 }
 
 collect_what_to_hide

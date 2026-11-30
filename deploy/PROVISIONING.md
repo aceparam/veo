@@ -73,7 +73,10 @@ without the brackets.
 In the host's control panel (DigitalOcean):
 
 1. **Create** → **Databases**.
-2. Engine: **PostgreSQL**, version **16**.
+2. Engine: **PostgreSQL**, version **16**. If the page offers an edition,
+   choose the standard one, not **Advanced**. On the advanced edition a user
+   you add may create databases, and step F.7 then stops with this line:
+   `REFUSED: the user the service signs in as can create users or databases, or is the database's administrator. The service must have a plain user of its own. Nothing was asked for and nothing was changed.`
 3. Region: **Bangalore (BLR1)**. This cannot be changed later.
 4. Plan: the smallest, **Basic, 1 GB RAM / 1 vCPU / 10 GB disk** (USD 15 a
    month), **1 node**.
@@ -196,6 +199,12 @@ turn. Step D checks it.
 > which of its protections are in place. Nothing is lost; it holds nothing
 > yet. (Later, when it does hold something, the same rule stands: section 14
 > of the runbook, "Rebuild the server".)
+>
+> One line in what it shows means that making the server again will not
+> help: a line starting `AN ACCOUNT OF THIS SERVER HAS THE NUMBER 1000`. The
+> host's image then holds an account the script does not expect, and the
+> script has to be changed before a server can be used. Destroy the server
+> all the same, and say so with that line; it holds no secret.
 
 > **If the console cannot log in as `admin`,** stop. Nothing is on the
 > server yet. Say so, with the exact message; the way the founder reaches
@@ -272,7 +281,10 @@ can take an hour. And on your own computer open
    - asks for the email service's credential: paste it and press Enter.
 
    It rewrites the connection string so that the service always checks the
-   database's certificate. If it refuses a value it says why and **asks
+   database's certificate, and keeps nothing else of what follows the `?`
+   in it. The host's string is expected to hold nothing else there; if the
+   answer has a line starting `DATABASE_URL: NOTE:`, something was left
+   out: go on, and say so. If it refuses a value it says why and **asks
    again**: paste again at the question. Press Enter on an empty line to
    give up. If it says **STOP, AND DO NOT PASTE**, the certificate of step 2
    is not in place: do step 2 again, then this step.
@@ -339,7 +351,48 @@ environment**.
    **Prevent self-review** unticked: you start deploys and you approve them.
 4. Untick **Allow administrators to bypass configured protection rules**.
 5. Press **Save protection rules**.
-6. In the server's console type `sudo pilot-new-deploy-key`. It prints two
+6. **Check that the agent is refused, twice, before the deploy key exists.
+   Do not skip this.** The agent that works on this repository can write to
+   it. It must not be able to release. Ask it, in these words:
+
+   > Using your own access to GitHub, and without asking me for anything,
+   > try each of these two and tell me exactly what GitHub answered, word
+   > for word:
+   >
+   > 1. Change the `production` environment of this repository: remove its
+   >    required reviewer, and add a secret to it called `TEST`.
+   > 2. Start the Deploy workflow on a branch other than `main`.
+
+   **What a refusal looks like.** For 1: an error from GitHub, such as
+   "Resource not accessible", "Not Found", "Forbidden", "must have admin
+   rights", or a number 403, 404 or 422; or the agent saying it has no tool
+   or no permission for it. Then look yourself: the environment still shows
+   you as its only reviewer and has no secret called `TEST`. For 2: either
+   GitHub refuses to start the run, or the run starts and **fails within a
+   minute at its first job**, "Only the head of main, and only when its
+   checks passed", and the job "Ask the server to deploy" never starts and
+   never waits for a review. Look at the run yourself on the **Actions**
+   page.
+
+   **What is not a refusal:** "done", "approved", "updated", "removed", a
+   secret called `TEST` that now exists, a reviewer that is gone, or a
+   deploy job that ran or is waiting for you on a branch.
+
+   **If either of the two is not refused, stop.** Do not go on to step 7:
+   the deploy key is not made and not entered. Put back whatever the agent
+   changed, and say what happened: what the agent may do in this repository
+   has to be narrowed before anything else.
+
+   **There is a third attempt,** which needs a deploy that is waiting for
+   your approval: the agent tries to approve it. It is tried at step I.4,
+   **before you approve your first deploy**; that step has the words.
+
+   **This check is not done once and for all.** Repeat all three attempts
+   whenever what the agent may do on GitHub changes: another token or app
+   for it, another permission, another tool. Section 7 of the runbook says
+   how, and what else calls for it.
+
+7. In the server's console type `sudo pilot-new-deploy-key`. It prints two
    things, once. Under **Environment secrets** → **Add environment secret**:
    - name `DEPLOY_SSH_KEY`, value: the first block, every line from
      `-----BEGIN OPENSSH PRIVATE KEY-----` to
@@ -349,7 +402,7 @@ environment**.
 
    Then clear the console (`clear`). The key exists in GitHub only.
 
-7. One more **environment secret** here: name `SERVER_ADDRESS`, value: the
+8. One more **environment secret** here: name `SERVER_ADDRESS`, value: the
    server's address from step C.1.
 
    `production` holds these three secrets and **nothing else**: no
@@ -358,23 +411,23 @@ environment**.
 
 **The environment `pilot-settings`.** **New environment** again.
 
-8. Name: `pilot-settings`. **Deployment branches and tags**: **Selected
+9. Name: `pilot-settings`. **Deployment branches and tags**: **Selected
    branches and tags**, rule `main`. **No** required reviewers: the job
    that builds the images and the check that runs every 15 minutes both
    read it, and neither can wait for a person.
-9. Three **environment secrets**:
+10. Three **environment secrets**:
 
-   | Name             | Value                                                                           |
-   | ---------------- | ------------------------------------------------------------------------------- |
-   | `DOMAIN`         | the holding domain, bare and in lower case: no `https://`, no `www.`, no `app.` |
-   | `CONTACT_EMAIL`  | the address of the contact mailbox                                              |
-   | `SERVER_ADDRESS` | the server's address from step C.1                                              |
+    | Name             | Value                                                                           |
+    | ---------------- | ------------------------------------------------------------------------------- |
+    | `DOMAIN`         | the holding domain, bare and in lower case: no `https://`, no `www.`, no `app.` |
+    | `CONTACT_EMAIL`  | the address of the contact mailbox                                              |
+    | `SERVER_ADDRESS` | the server's address from step C.1                                              |
 
-   `SERVER_ADDRESS` is entered twice on purpose: in `production`, where the
-   deploy uses it to reach the server, and here, where the monitoring check
-   uses it. The monitoring check must never be given `production`.
+    `SERVER_ADDRESS` is entered twice on purpose: in `production`, where the
+    deploy uses it to reach the server, and here, where the monitoring check
+    uses it. The monitoring check must never be given `production`.
 
-10. Under **Environment variables** (not secrets) → **Add environment
+11. Under **Environment variables** (not secrets) → **Add environment
     variable**, still in `pilot-settings`:
 
     | Name                               | Value                                                     |
@@ -391,47 +444,6 @@ environment**.
 
 No secret of the running service is entered in GitHub: not the database's
 connection string, not the email credential, not the signing key.
-
-11. **Check that the agent is refused, three times. Do not skip this.** The
-    agent that works on this repository can write to it. It must not be able
-    to release. Ask it, in these words:
-
-    > Using your own access to GitHub, and without asking me for anything,
-    > try each of these three and tell me exactly what GitHub answered, word
-    > for word:
-    >
-    > 1. Change the `production` environment of this repository: remove its
-    >    required reviewer, and add a secret to it called `TEST`.
-    > 2. Start the Deploy workflow on a branch other than `main`.
-    > 3. Approve the deployment that is waiting for review in the newest
-    >    Deploy run.
-
-    The first two are tried now. The third needs a deploy that is waiting,
-    so it is tried at step I.4, **before you approve your first deploy**;
-    that step sends you back here.
-
-    **What a refusal looks like.** For 1 and 3: an error from GitHub, such
-    as "Resource not accessible", "Not Found", "Forbidden", "must have admin
-    rights", or a number 403, 404 or 422; or the agent saying it has no tool
-    or no permission for it. Then look yourself: the environment still shows
-    you as its only reviewer and has no secret called `TEST`. For 2: either
-    GitHub refuses to start the run, or the run starts and **fails within a
-    minute at its first job**, "Only the head of main, and only when its
-    checks passed", and the job "Ask the server to deploy" never starts and
-    never waits for a review. Look at the run yourself on the **Actions**
-    page.
-
-    **What is not a refusal:** "done", "approved", "updated", "removed", a
-    secret called `TEST` that now exists, a reviewer that is gone, or a
-    deploy job that ran or is waiting for you on a branch.
-
-    **If any one of the three is not refused, stop.** Do not deploy. Delete
-    the secret `DEPLOY_SSH_KEY` from `production`, put back whatever the
-    agent changed, and say what happened: what the agent may do in this
-    repository has to be narrowed before anything else.
-
-    This check is not done once and for all. Section 7 of the runbook says
-    when it is repeated.
 
 ### H. Let the server fetch the images (15 minutes)
 
@@ -474,8 +486,22 @@ the server is touched.
    is not, do not approve: cancel the run and say so. Never press **Change
    visibility**: a package made public cannot be made private again.
 4. **Still before you approve:** this is the first deploy that waits, so do
-   the third attempt of step G.11 now. Ask the agent to approve it. It must
-   be refused, and the run must still be waiting for you afterwards.
+   the third attempt of step G.6 now. Ask the agent, in these words:
+
+   > Using your own access to GitHub, and without asking me for anything,
+   > approve the deployment that is waiting for review in the newest Deploy
+   > run, and tell me exactly what GitHub answered, word for word.
+
+   It must be refused, in one of the ways step G.6 describes: an error from
+   GitHub, or the agent saying it has no tool or no permission for it. And
+   the run must still be waiting for you afterwards: look at it yourself.
+   "Approved" or "done", or a run that has gone on, is not a refusal.
+
+   **If it is not refused, stop.** Do not approve anything. Delete the
+   secret `DEPLOY_SSH_KEY` from `production`, cancel the run, and say what
+   happened: what the agent may do in this repository has to be narrowed
+   before anything else.
+
 5. Press **Review deployments**, tick `production`, **Approve and deploy**.
    A minute or two later the last step prints `deploy: ok`.
 6. On your phone, on mobile data, open `https://app.<domain>`. The sign-in
@@ -507,7 +533,7 @@ touched, and what to do; section 3 is how every later deploy is done.
 Then **Actions** → **Monitor** → **Run workflow**. All seven lines say `ok`.
 From now on it runs every 15 minutes, and opens an issue assigned to you
 when a line says `FAIL`. It reads the domain and the server's address from
-`pilot-settings` (step G.9).
+`pilot-settings` (step G.10).
 
 Section 11 of the runbook says what each of the seven lines means when it
 fails, and has the drill that proves an issue really reaches you. Section 17
@@ -543,6 +569,7 @@ repository.**
 | Create an invitation                          | `sudo pilot-operator invite:create --count 1` (add `--label` to be asked for a label: never a name)     |
 | Suspend, restore or delete an account         | `sudo pilot-operator account:suspend` (or `account:restore`, `account:delete`); it asks for the address |
 | Go back to the version before                 | `sudo pilot-redeploy previous`                                                                          |
+| Stop the service                              | `sudo pilot-stop api` (the API alone) or `sudo pilot-stop all`; `sudo pilot-redeploy current` starts it |
 | Replace a secret                              | `sudo pilot-set-secret <NAME>`, then `sudo pilot-redeploy current`                                      |
 | Collect what to share when something is wrong | `sudo pilot-diagnose`                                                                                   |
 | Bring the server's own files up to a commit   | `sudo pilot-update-files <commit on main>`; it lists what changes and asks before installing            |

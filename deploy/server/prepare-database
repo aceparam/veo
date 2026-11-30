@@ -31,9 +31,12 @@
 #   nothing that is typed is read as an address or becomes part of a
 #   statement.
 # - The password is never an argument of a command and never part of an
-#   address. It is in a file only root can read, in memory and not on the
-#   disk, for as long as this script runs, and the file is removed when the
-#   script ends, however it ends.
+#   address. For as long as this script runs it is in a file only root can
+#   read, in a part of the file system that is kept in memory (/dev/shm). Like
+#   anything in memory, that can reach the server's swap file. The file is
+#   removed when the script ends; if the script is killed outright, the next
+#   run removes what it left. What makes none of this matter is the reset
+#   below: afterwards the password that was typed opens nothing.
 # - Every connection checks the database's certificate fully against
 #   /etc/pilot/database-ca.crt, as the service does.
 # - It refuses to go on if the service is set up to sign in as the
@@ -61,7 +64,8 @@ PLAIN_NAME='^[a-z_][a-z0-9_]{0,62}$'
 # For the checks on every change only, where the database is a container
 # whose name this machine cannot look up: the network address to connect to.
 # The certificate is still checked against the name in the stored connection
-# string. Nothing on the server sets this, and sudo does not pass it on.
+# string. Nothing on the server sets this; lib.sh says what sudo does with
+# such a variable.
 CONNECT_TO="${PILOT_DATABASE_ADDRESS:-}"
 
 usage() {
@@ -70,6 +74,9 @@ usage() {
 }
 
 require_root
+# What a run that was killed outright left behind (see "Talking to the
+# database" below). Nothing else makes a directory of this name.
+rm -rf -- /dev/shm/pilot-database.*
 administrator=doadmin
 case "$#" in
   0) ;;
@@ -91,8 +98,11 @@ fi
 # --- What the stored connection string says ---------------------------------------
 
 # Turns "%" and two hexadecimal digits into the character they stand for.
+# Refuses a text with a backslash in it: `printf '%b'` below would read one
+# as the start of a character of its own.
 decoded() {
   local text="$1"
+  if [[ "$text" == *\\* ]]; then return 1; fi
   if [[ "$text" =~ %([^0-9A-Fa-f]|.[^0-9A-Fa-f]|.?$) ]]; then return 1; fi
   printf '%b' "${text//%/\\x}"
 }
@@ -102,7 +112,10 @@ if [[ -z "$url" || ! -r "$DATABASE_AUTHORITY" ]]; then
   echo "The database's connection string or its authority certificate is not set yet. Run \"sudo pilot-set-secret\" first (see the provisioning checklist). Nothing was changed." >&2
   exit 1
 fi
-if [[ ! "$url" =~ ^postgres(ql)?://([^:/@?]+):([^:/@?]+)@([A-Za-z0-9.-]+)(:([0-9]{1,5}))?/([^/?]+)\?(.*&)?sslmode=verify-full(&.*)?$ ]]; then
+# The file as a whole first (one line, nothing after the "?" but the full
+# check of the certificate), then the parts of the address this script needs.
+if ! database_address_is_protected ||
+  [[ ! "$url" =~ ^postgres(ql)?://([^:/@?]+):([^:/@?]+)@([A-Za-z0-9.-]+)(:([0-9]{1,5}))?/([^/?]+)\?(.*&)?sslmode=verify-full(&.*)?$ ]]; then
   echo "The stored connection string is not in the form \"pilot-set-secret\" writes. Set it again with \"sudo pilot-set-secret DATABASE_URL\". Nothing was changed." >&2
   exit 1
 fi

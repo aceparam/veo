@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs an operator command on the running service (design decision 8).
 #
-#   pilot-operator invite:create [--count N] [--label]
+#   pilot-operator invite:create --count N [--label]     N is 1 to 50
 #   pilot-operator invite:revoke
 #   pilot-operator account:suspend | account:restore | account:end-sessions | account:delete
 #   pilot-operator data:purge
@@ -29,6 +29,11 @@
 # else that describes a person.
 #
 # `account:delete` cannot be undone, so this script asks before it runs it.
+#
+# NOTHING IS RUN, and nothing is asked for, while the file of the stored
+# database address is not what `pilot-set-secret` writes: a file edited by
+# hand could send a command to another database, or without the check of the
+# database's certificate (lib.sh says what is refused).
 set -euo pipefail
 
 # shellcheck source=deploy/server/lib.sh
@@ -37,7 +42,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() {
   cat >&2 <<'USAGE'
 Usage:
-  pilot-operator invite:create [--count N] [--label]
+  pilot-operator invite:create --count N [--label]     N is 1 to 50
   pilot-operator invite:revoke
   pilot-operator account:suspend
   pilot-operator account:restore
@@ -77,6 +82,13 @@ require_root
 command="$1"
 shift
 
+# What the command itself says about a count it does not take
+# (apps/api/src/modules/operator), said here before a container is started.
+bad_count() {
+  echo "--count must be a whole number from 1 to 50." >&2
+  exit 2
+}
+
 needs=''
 options=()
 wants_label=0
@@ -84,11 +96,14 @@ case "$command" in
   invite:create)
     # The only command with options. Neither is followed by anything that
     # could name a person: a count, and a label that is asked for below.
+    counted=0
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --count)
-          [[ $# -ge 2 && "$2" =~ ^[0-9]{1,2}$ ]] || usage
+          [[ $# -ge 2 ]] || usage
+          [[ "$2" =~ ^([1-9]|[1-4][0-9]|50)$ ]] || bad_count
           options+=("$1" "$2")
+          counted=1
           shift 2
           ;;
         --label)
@@ -98,6 +113,7 @@ case "$command" in
         *) usage ;;
       esac
     done
+    [[ "$counted" -eq 1 ]] || bad_count
     if [[ ! -t 1 ]]; then
       echo "invite:create prints invitation links, so it only runs with its output on a terminal: not into a file or a pipe." >&2
       exit 1
@@ -115,6 +131,10 @@ fi
 
 if ! load_pair "$CURRENT_FILE"; then
   echo "Nothing is deployed yet, so there is no service to run a command on." >&2
+  exit 1
+fi
+if ! database_address_is_protected; then
+  echo "REFUSED: the stored database address is not as \"pilot-set-secret\" writes it. Nothing was run. Set it again with \"sudo pilot-set-secret DATABASE_URL\", never by hand." >&2
   exit 1
 fi
 

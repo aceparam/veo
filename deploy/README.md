@@ -55,7 +55,7 @@ followed by anybody.
 | `test/arrangement.mjs`              | The arrangement from the command line: `up`, `describe`, `down` and a few more. `test/lib/arrangement.mjs` is what all of the above share.                                       |
 | `test/as-root.mjs`                  | Runs test files as root, which the server's scripts need; puts `sudo` in front when it is not root already.                                                                      |
 | `test/lib/certificates.mjs`         | Makes an authority and a certificate for one run, wherever a check gives the API a database or an email service whose certificate it must verify.                                |
-| `test/stub-email.mjs`               | The stand-in for the email delivery service. `test/ci/` holds the rules of the checks' database, and how its user for the service is made.                                       |
+| `test/stub-email.mjs`               | The stand-in for the email delivery service. `test/ci/` holds the rules of the checks' database, and how its two users are made.                                                 |
 
 The root `.dockerignore` belongs to both image builds. It lets nothing into a
 build unless the file or directory is named there.
@@ -229,7 +229,8 @@ instead. It accepts exactly two digests and hands them to `server/deploy.sh`
 as root:
 
 1. Refuses to go on if a secret or the database's authority is missing, or
-   the stored database address was not written by `set-secret` (`settings`).
+   the file of the stored database address is not exactly what `set-secret`
+   writes (`settings`).
 2. Pulls the two images, unless both are on the disk already (`pull`).
 3. Copies the API's settings out of the new web image, and refuses one that
    hands the API a name the server does not know (`settings`).
@@ -356,7 +357,8 @@ and 443, and `--name` keeps two arrangements apart.
 
 **The database is as a managed one is left by its host's control panel.** It
 accepts encrypted connections only. An administrator, `doadmin`, owns the
-database; the service's user, `app`, was merely created and may create
+database and is not a superuser: it may create users and databases, and no
+more. The service's user, `app`, was merely created and may create
 nothing. So `up` does what the founder does on the server: a deploy, which
 must stop with `deploy: failed (migration)`; then `server/prepare-database`,
 with the administrator's password; then the deploy that works. If the first
@@ -389,22 +391,23 @@ where each is explained to the person who types it.
 | `start-up.sh`      | given as "user data"     | Sets a new server up, once. First of all: key-only login for two users, no root, no history of what is typed. Then updates, Docker and psql, IPv6 off, swap, no crash dumps, the journal's 30 days, automatic security updates, these files. **Has never run.**                                                          |
 | `deploy.sh`        | `pilot-deploy`           | Deploys two images by digest: pull (unless both are on the disk), migrate, start, wait until ready; goes back to the previous pair by itself if the new one is not. Prints one line.                                                                                                                                     |
 | `redeploy`         | `pilot-redeploy`         | `previous` goes back to the version before; `current` starts the running one again, which is how a replaced secret takes effect. Neither needs the registry.                                                                                                                                                             |
-| `operator`         | `pilot-operator`         | Runs an operator command. It asks for the address, the invitation code or (with `--label`) an invitation's label, none of which is ever typed after the command, and asks again before deleting an account.                                                                                                              |
-| `set-secret`       | `pilot-set-secret`       | Makes the signing key without showing it, and takes the database's connection string and the email credential at prompts that do not show them. Asks again when it refuses a value. Writes two files only root can read.                                                                                                 |
+| `stop`             | `pilot-stop`             | `api` stops the API's container; `all` stops the web server's too. Finds them by the arrangement they belong to, takes the lock a deploy takes, reads no secret, prints one line. What it stopped stays stopped until `pilot-redeploy current`.                                                                          |
+| `operator`         | `pilot-operator`         | Runs an operator command. It asks for the address, the invitation code or (with `--label`) an invitation's label, none of which is ever typed after the command, and asks again before deleting an account. Runs nothing while the stored database address is not as `set-secret` writes it.                             |
+| `set-secret`       | `pilot-set-secret`       | Makes the signing key without showing it, and takes the database's connection string and the email credential at prompts that do not show them. Asks again when it refuses a value. Stores the connection string without anything that followed its `?`. Writes two files only root can read.                            |
 | `prepare-database` | `pilot-prepare-database` | Once, before the first deploy: signs in as the database's administrator, whose password it asks for and keeps nowhere, and gives the service's user the two rights it needs to create its tables. Asks for nothing when they are there. Also prints three settings of the database's own log, for the founder to record. |
-| `diagnose`         | `pilot-diagnose`         | Prints what somebody helping needs: versions, containers, readiness, disk, four counts from the API's log, recent log lines. Never a setting or a secret. It is the only thing from the server that is ever shared.                                                                                                      |
+| `diagnose`         | `pilot-diagnose`         | Prints what somebody helping needs: versions, containers, readiness, disk, five counts from the API's log (four of a day, one of a week), recent log lines. Never a setting or a secret. It is the only thing from the server that is ever shared.                                                                       |
 | `new-deploy-key`   | `pilot-new-deploy-key`   | Makes the key the deploy workflow logs in with, ties it to the deploy script alone, shows the private half once and removes it.                                                                                                                                                                                          |
 | `deploy-gate`      | what that key runs       | Accepts two digests and hands them to `deploy.sh`; refuses anything else.                                                                                                                                                                                                                                                |
 | `update-files`     | `pilot-update-files`     | Brings these files up to another commit, which must be on the main branch; lists what changes and asks before installing. A deploy changes the two images and nothing else, so a change to `compose.yaml` or to a script reaches the server this way.                                                                    |
 | `install.sh`       | run by the two above     | Copies `compose.yaml` and the scripts into place, and notes the commit they are from.                                                                                                                                                                                                                                    |
-| `lib.sh`           | read by the others       | Where things are on the server, the form of a digest, how a stored database address must end, and every setting a web image may hand the API.                                                                                                                                                                            |
+| `lib.sh`           | read by the others       | Where things are on the server, the form of a digest, how a stored database address must end and the check that the file holding it is as `set-secret` writes it, and every setting a web image may hand the API.                                                                                                        |
 
 What is kept where on the server:
 
 | Path                                 | Holds                                                                                                                    | Readable by |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ----------- |
 | `/etc/pilot/api.env`                 | `SIGN_IN_CODE_KEY`, `RESEND_API_KEY`                                                                                     | root        |
-| `/etc/pilot/database.env`            | `DATABASE_URL`, always with `sslmode=verify-full` and the authority below                                                | root        |
+| `/etc/pilot/database.env`            | `DATABASE_URL` and nothing else, always ending in `sslmode=verify-full` and the authority below                          | root        |
 | `/etc/pilot/database-ca.crt`         | The database host's certificate authority. Not a secret. The API reads it again at every new connection to the database. | anyone      |
 | `/var/lib/pilot/api-settings.env`    | The API's settings, copied out of the running web image at each deploy                                                   | root        |
 | `/var/lib/pilot/current`, `previous` | The pair of digests that is running, and the one before                                                                  | root        |
@@ -416,10 +419,15 @@ What is kept where on the server:
 `/etc/pilot` and `/var/lib/pilot` are directories only root can enter, so
 `sudo` is needed even to read a file in them that is not a secret.
 
-**What a deploy refuses before it changes anything** (`settings`): a stored
-database address that does not end the way `set-secret` writes it, with the
-full check of the database's certificate; and a web image whose settings for
-the API hold a name the server does not know. The names it knows are in
+**What a deploy refuses before it changes anything** (`settings`): a file of
+the stored database address that is not exactly what `set-secret` writes;
+and a web image whose settings for the API hold a name the server does not
+know. The first means one line, `DATABASE_URL='<address>?<the full check of
+the database's certificate>'`, and nothing else: no second line or variable,
+nothing else after the `?` (the driver lets `user`, `password`, `host` and
+`port` there replace the ones in the address), no `#`. `operator` and
+`prepare-database` refuse the same file, by the same function in
+`server/lib.sh`. The names it knows are in
 `server/lib.sh` and are the ones `tools/settings.mjs` can produce; a tool
 test fails when the two differ. **A change that adds a setting there, or
 changes `compose.yaml` or a script, must reach the server with
@@ -435,11 +443,18 @@ input; `invite:create` refuses to print a link anywhere but on a terminal.
 The tests search the shell's history, the list of running programs, the
 journal and everything Docker stores for them.
 
-**What no script does.** There is no command that stops the service, lists
-accounts, ends every member's sessions at once, produces a copy of one
-person's data, or revokes an invitation whose code is no longer at hand. The
-runbook says so where each would be wanted, and uses `docker stop` for the
-first.
+**What no script does.** There is no command that lists accounts, ends every
+member's sessions at once, produces a copy of one person's data, or revokes
+an invitation whose code is no longer at hand. The runbook says so where each
+would be wanted.
+
+**The variables the scripts read for the checks** (`PILOT_ETC`,
+`PILOT_STATE` and the like, at the top of `server/lib.sh`) point them at a
+throwaway arrangement, and nothing on the server sets them. `sudo` takes none
+over from its caller, and the sudo rules of `start-up.sh` refuse
+`sudo NAME=value command` to both users (`NOSETENV` for `admin`). That keeps
+one from being set by a pasted line; it is no wall against `admin`, who may
+run any program as root.
 
 ## Monitoring
 
@@ -521,12 +536,12 @@ daemon.
 
 What each needs on the machine that runs it:
 
-| Command                                     | Needs                                                                                                                                                                                                                                                                                   |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:tools`                           | Node, and `git`. No container.                                                                                                                                                                                                                                                          |
-| `pnpm test:images`                          | A container daemon, on Linux. The two images. `openssl`.                                                                                                                                                                                                                                |
-| `pnpm test:arrangement`                     | The same, and root (it puts `sudo` in front when it is not), `script` from util-linux, `git`, and `psql` (the distribution's `postgresql-client`, as on the server). Port 5010 of this machine, for the registry. A system journal for two of its tests, which are skipped without one. |
-| `pnpm --filter @app/member test:one-origin` | Everything `test:arrangement` needs, Playwright's Chromium, and ports 80 and 443 of this machine.                                                                                                                                                                                       |
+| Command                                     | Needs                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm test:tools`                           | Node, and `git`. No container.                                                                                                                                                                                                                                                                                                             |
+| `pnpm test:images`                          | A container daemon, on Linux. The two images. `openssl`.                                                                                                                                                                                                                                                                                   |
+| `pnpm test:arrangement`                     | The same, and root (it puts `sudo` in front when it is not), `script` from util-linux, `git`, `visudo` and `cvtsudoers` (both come with `sudo`), and `psql` (the distribution's `postgresql-client`, as on the server). Port 5010 of this machine, for the registry. A system journal for two of its tests, which are skipped without one. |
+| `pnpm --filter @app/member test:one-origin` | Everything `test:arrangement` needs, Playwright's Chromium, and ports 80 and 443 of this machine.                                                                                                                                                                                                                                          |
 
 **The two images** are `app-api:ci` and `app-web:ci` unless `API_IMAGE` and
 `WEB_IMAGE` name other tags:
@@ -546,8 +561,11 @@ values), or nobody can sign up in them.
 that the two long-running containers write to it, and that a log line
 outlives the API's container. They run where `/run/systemd/journal/socket`
 exists and `journalctl` works, and are skipped with a message elsewhere. With
-a journal `test:arrangement` runs 65 tests; without one, 63 and two skipped.
-`ARRANGEMENT_JOURNAL=off` skips them on purpose. On a machine that has
+a journal `test:arrangement` runs 73 tests; without one, 71 and two skipped.
+`ARRANGEMENT_JOURNAL=off` skips them on purpose.
+`ARRANGEMENT_REQUIRE_JOURNAL=1` makes them fail instead of being skipped
+when no journal is found; CI sets it, so that a runner without a journal
+cannot pass them over in silence. On a machine that has
 systemd's programs but does not run it, a journal can be started by hand for
 the length of a run:
 
@@ -569,7 +587,9 @@ What they prove:
 - the caller's-address rule in both directions;
 - operator commands leave no address or code in the history, the list of
   running programs, the journal or Docker's files;
-- `set-secret` and `diagnose`;
+- `set-secret`, `diagnose` and `stop`;
+- that a stored database address edited by hand stops a deploy, an operator
+  command and `prepare-database` alike;
 - that a service user who owns nothing cannot migrate, and can once
   `prepare-database` has run, which leaves the administrator's password
   nowhere;
@@ -584,7 +604,12 @@ Nothing below can be tried without the founder's accounts and a server. Each
 is unproven until `PROVISIONING.md` has been followed.
 
 - `server/start-up.sh` as a whole: it has been read and checked for syntax.
-  No machine where it could be tried has systemd.
+  No machine where it could be tried has systemd. A few of its lines are
+  tried by themselves: the lines about the history and the sudo rules (in
+  `test/arrangement.test.mjs`), and its two assertions, with stand-ins for
+  the programs they ask (in `scripts/deploy-arrangement.test.mjs`). Whether
+  the image the server is made from has an account numbered 1000, on which
+  the script stops, is not known.
 - The two workflows, `deploy.yml` and `monitor.yml`: the environments, the
   approval, the masking of secrets in logs, the schedule, the issue.
 - The login of the deploy key: the SSH server's forced command and `sudo`

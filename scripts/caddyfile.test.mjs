@@ -60,7 +60,14 @@ describe('what the web server writes down', () => {
 
   it('leaves out every logger that speaks about a single request or connection', () => {
     const exclude = lines.find((line) => line.startsWith('exclude ')) ?? '';
-    for (const logger of ['http.log', 'http.handlers', 'http.stdlib', 'tls.handshake']) {
+    for (const logger of [
+      'http.log',
+      'http.handlers',
+      // The file matcher reports a failed look for a file with the address asked for.
+      'http.matchers',
+      'http.stdlib',
+      'tls.handshake',
+    ]) {
       assert.ok(exclude.split(/\s+/).includes(logger), `${logger} is not excluded`);
     }
     assert.ok(!lines.some((line) => line.startsWith('include ')));

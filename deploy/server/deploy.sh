@@ -23,9 +23,9 @@
 #   arguments                       not two digests
 #   not-root, busy                  not run as root; another deploy is running
 #   pull                            an image could not be fetched
-#   settings                        the secrets are missing, the stored database address does
-#                                   not check the database's certificate (it was not written by
-#                                   set-secret), or the web image holds no usable settings for
+#   settings                        the secrets are missing, the file of the stored database
+#                                   address is not what set-secret writes (lib.sh says what
+#                                   that is), or the web image holds no usable settings for
 #                                   the API, or a setting this script does not know
 #   migration                       the migrations failed; nothing was changed
 #   not-ready-previous-restored     the new version did not become ready; the previous one runs again
@@ -89,22 +89,6 @@ extract_settings() {
     fi
   done < "$found"
   chmod 0644 "$found"
-}
-
-# Whether the stored database address is one that set-secret wrote: exactly
-# one, ending in the full check of the database's certificate. All three
-# containers that are given the address (the API, the migrations, an operator
-# command) get it from this one file, so this one look covers them all.
-database_address_is_protected() {
-  local line found=0
-  while IFS= read -r line; do
-    [[ "$line" == DATABASE_URL=* ]] || continue
-    found=$((found + 1))
-    # The ending is the last thing in the address, as a setting of its own.
-    [[ "$line" == "DATABASE_URL='postgres"*"://"*"?$DATABASE_PROTECTION'" ||
-      "$line" == "DATABASE_URL='postgres"*"://"*"?"*"&$DATABASE_PROTECTION'" ]] || return 1
-  done < "$DATABASE_FILE"
-  [[ "$found" -eq 1 ]]
 }
 
 # Whether both images of the pair that API_DIGEST and WEB_DIGEST name are on
@@ -172,7 +156,7 @@ main() {
     fail settings
   fi
   if ! database_address_is_protected; then
-    note "the stored database address does not end in the full check of the database's certificate; set it again with set-secret, never by hand"
+    note "the stored database address is not as set-secret writes it: one line, ending in the full check of the database's certificate and nothing else; set it again with set-secret, never by hand"
     fail settings
   fi
 
