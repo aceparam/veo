@@ -4,9 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createDevelopmentEmailSender,
-  deleteAccountEmail,
+  createEmailWording,
   DEVELOPMENT_EMAIL_EVENT,
-  signInEmail,
 } from '../src/modules/sign-in/index.ts';
 import { createTestApp, createTestEmailSender, TEST_CONTACT, webClient } from './support/app.ts';
 
@@ -14,6 +13,12 @@ const CODE = '048213';
 const TO = 'asha@example.com';
 const { t } = createTranslator('en');
 const productName = en['product.name'];
+// The emails as a service sends them that was given no name of its own, as
+// on a developer's machine: under the message catalogue's name.
+const { signInEmail, deleteAccountEmail } = createEmailWording();
+// And under a name a deployment gives in PRODUCT_NAME. It is made up.
+const SUPPLIED_NAME = 'Example Name';
+const supplied = createEmailWording(SUPPLIED_NAME);
 
 describe('the email carrying a code to sign in', () => {
   const email = signInEmail(TO, CODE, TEST_CONTACT);
@@ -141,72 +146,125 @@ describe('the email carrying a code to delete an account', () => {
 // characters of the body. Neither the code nor the product's name may be
 // there. Both emails are rendered as the service sends them, with a code.
 describe.each([
-  ['to sign in', signInEmail],
-  ['to delete an account', deleteAccountEmail],
-] as const)('what a lock screen shows of the email carrying a code %s', (_name, render) => {
-  const email = render(TO, CODE, TEST_CONTACT);
-  const LOCK_SCREEN = 150;
-  // As it is sent, and as a preview shows it: line breaks run together.
-  const asSent = email.text;
-  const asPreviewed = email.text.replace(/\s+/g, ' ');
-  // Words that say what the product is or what the code is for.
-  const telling = /communit|exit|retire|employ|alumni|colleague|member|verified|delet|account/;
+  ['to sign in', 'the catalogue\u2019s own name', signInEmail, en['product.name']],
+  ['to delete an account', 'the catalogue\u2019s own name', deleteAccountEmail, en['product.name']],
+  ['to sign in', 'a name the deployment gives', supplied.signInEmail, SUPPLIED_NAME],
+  [
+    'to delete an account',
+    'a name the deployment gives',
+    supplied.deleteAccountEmail,
+    SUPPLIED_NAME,
+  ],
+] as const)(
+  'what a lock screen shows of the email carrying a code %s, under %s',
+  (_name, _under, render, productName) => {
+    const email = render(TO, CODE, TEST_CONTACT);
+    const LOCK_SCREEN = 150;
+    // As it is sent, and as a preview shows it: line breaks run together.
+    const asSent = email.text;
+    const asPreviewed = email.text.replace(/\s+/g, ' ');
+    // Words that say what the product is or what the code is for.
+    const telling = /communit|exit|retire|employ|alumni|colleague|member|verified|delet|account/;
+
+    it.each([
+      ['as it is sent', asSent],
+      ['with its line breaks run together, as a preview shows it', asPreviewed],
+    ])(
+      'holds neither the code nor the product’s name in its first 150 characters, %s',
+      (_how, text) => {
+        const shown = text.slice(0, LOCK_SCREEN);
+        expect(shown).toHaveLength(LOCK_SCREEN);
+        expect(shown).not.toContain(CODE);
+        expect(shown.toLowerCase()).not.toContain(productName.toLowerCase());
+        // No digits that could be part of a code: the only number is the minutes.
+        expect(shown.match(/\d+/g)).toEqual(['10']);
+        expect(shown.toLowerCase()).not.toMatch(telling);
+      },
+    );
+
+    it('says at least 150 characters before the line with the code, however it is shown', () => {
+      const codeLine = /Your code for [^\n]* is \d{6}/;
+      expect(asSent.search(codeLine)).toBeGreaterThanOrEqual(LOCK_SCREEN);
+      expect(asPreviewed.search(codeLine)).toBeGreaterThanOrEqual(LOCK_SCREEN);
+      // The product is named on that line and nowhere earlier.
+      expect(asSent.toLowerCase().indexOf(productName.toLowerCase())).toBeGreaterThan(
+        asSent.search(codeLine),
+      );
+      expect(asSent.indexOf(CODE)).toBeGreaterThan(asSent.search(codeLine));
+    });
+
+    it('opens with the neutral line, then how long the code works, then never to share it, and only then the code', () => {
+      const paragraphs = asSent.split('\n\n');
+      expect(paragraphs[0]).toBe('Here is the code you asked for.');
+      expect(paragraphs[1]).toContain('10 minutes');
+      expect(paragraphs[2]).toMatch(/^Do not give this code to anyone, not even to .+ us\./);
+      expect(paragraphs[3]).toMatch(new RegExp(` ${CODE}$`));
+      // What follows the code is what followed it before.
+      expect(paragraphs[4]).toMatch(/^If you did not ask/);
+      expect(paragraphs[5]).toBe('Questions? Write to us at help@example.com.');
+      expect(paragraphs[6]).toBe('We reply within 3 working days.');
+      expect(paragraphs).toHaveLength(7);
+    });
+
+    it('is the same before the code whatever the code is, so the code cannot be there', () => {
+      const other = render(TO, '999999', TEST_CONTACT).text;
+      expect(other.slice(0, LOCK_SCREEN)).toBe(asSent.slice(0, LOCK_SCREEN));
+    });
+
+    it('still has a subject with neither the code nor the product’s name', () => {
+      expect(email.subject).not.toContain(CODE);
+      expect(email.subject).not.toMatch(/\d/);
+      expect(email.subject.toLowerCase()).not.toContain(productName.toLowerCase());
+      expect(render(TO, '999999', TEST_CONTACT).subject).toBe(email.subject);
+    });
+
+    it('holds exactly one six-digit number, the code: whatever reads the email can find it', () => {
+      expect(asSent.match(/\d{6,}/g)).toEqual([CODE]);
+      expect(asSent.match(/\b\d{6}\b/g)).toEqual([CODE]);
+    });
+  },
+);
+
+// Design decision 11 of deploy-invite-only-pilot, as the founder settled it:
+// a deployment runs under a name of its own, given to the service as the
+// setting PRODUCT_NAME, and the emails say that name and no other.
+describe('the emails of a service that was given a name of its own', () => {
+  it('is a different name from the catalogue\u2019s, or this group would prove nothing', () => {
+    expect(SUPPLIED_NAME.toLowerCase()).not.toContain(productName.toLowerCase());
+  });
 
   it.each([
-    ['as it is sent', asSent],
-    ['with its line breaks run together, as a preview shows it', asPreviewed],
-  ])(
-    'holds neither the code nor the product’s name in its first 150 characters, %s',
-    (_how, text) => {
-      const shown = text.slice(0, LOCK_SCREEN);
-      expect(shown).toHaveLength(LOCK_SCREEN);
-      expect(shown).not.toContain(CODE);
-      expect(shown.toLowerCase()).not.toContain(productName.toLowerCase());
-      // No digits that could be part of a code: the only number is the minutes.
-      expect(shown.match(/\d+/g)).toEqual(['10']);
-      expect(shown.toLowerCase()).not.toMatch(telling);
+    ['to sign in', supplied.signInEmail, `Your code for signing in to ${SUPPLIED_NAME} is ${CODE}`],
+    [
+      'to delete an account',
+      supplied.deleteAccountEmail,
+      `Your code for deleting your ${SUPPLIED_NAME} account is ${CODE}`,
+    ],
+  ] as const)(
+    'name it on the line with the code, %s, and never the catalogue\u2019s name',
+    (_name, render, line) => {
+      const email = render(TO, CODE, TEST_CONTACT);
+      expect(email.text.split('\n\n')[3]).toBe(line);
+      expect(`${email.subject}\n${email.text}`.toLowerCase()).not.toContain(
+        productName.toLowerCase(),
+      );
+      expect(email.subject).not.toContain(SUPPLIED_NAME);
     },
   );
 
-  it('says at least 150 characters before the line with the code, however it is shown', () => {
-    const codeLine = /Your code for [^\n]* is \d{6}/;
-    expect(asSent.search(codeLine)).toBeGreaterThanOrEqual(LOCK_SCREEN);
-    expect(asPreviewed.search(codeLine)).toBeGreaterThanOrEqual(LOCK_SCREEN);
-    // The product is named on that line and nowhere earlier.
-    expect(asSent.toLowerCase().indexOf(productName.toLowerCase())).toBeGreaterThan(
-      asSent.search(codeLine),
-    );
-    expect(asSent.indexOf(CODE)).toBeGreaterThan(asSent.search(codeLine));
+  it('are sent under that same name, and under the catalogue\u2019s when none was given', () => {
+    expect(supplied.senderName).toBe(SUPPLIED_NAME);
+    expect(createEmailWording().senderName).toBe(productName);
+    expect(createEmailWording(null).senderName).toBe(productName);
   });
 
-  it('opens with the neutral line, then how long the code works, then never to share it, and only then the code', () => {
-    const paragraphs = asSent.split('\n\n');
-    expect(paragraphs[0]).toBe('Here is the code you asked for.');
-    expect(paragraphs[1]).toContain('10 minutes');
-    expect(paragraphs[2]).toMatch(/^Do not give this code to anyone, not even to .+ us\./);
-    expect(paragraphs[3]).toMatch(new RegExp(` ${CODE}$`));
-    // What follows the code is what followed it before.
-    expect(paragraphs[4]).toMatch(/^If you did not ask/);
-    expect(paragraphs[5]).toBe('Questions? Write to us at help@example.com.');
-    expect(paragraphs[6]).toBe('We reply within 3 working days.');
-    expect(paragraphs).toHaveLength(7);
-  });
-
-  it('is the same before the code whatever the code is, so the code cannot be there', () => {
-    const other = render(TO, '999999', TEST_CONTACT).text;
-    expect(other.slice(0, LOCK_SCREEN)).toBe(asSent.slice(0, LOCK_SCREEN));
-  });
-
-  it('still has a subject with neither the code nor the product’s name', () => {
-    expect(email.subject).not.toContain(CODE);
-    expect(email.subject).not.toMatch(/\d/);
-    expect(email.subject.toLowerCase()).not.toContain(productName.toLowerCase());
-    expect(render(TO, '999999', TEST_CONTACT).subject).toBe(email.subject);
-  });
-
-  it('holds exactly one six-digit number, the code: whatever reads the email can find it', () => {
-    expect(asSent.match(/\d{6,}/g)).toEqual([CODE]);
-    expect(asSent.match(/\b\d{6}\b/g)).toEqual([CODE]);
+  it('differ from the default emails in the name alone', () => {
+    for (const kind of ['signInEmail', 'deleteAccountEmail'] as const) {
+      const named = supplied[kind](TO, CODE, TEST_CONTACT);
+      const byDefault = createEmailWording()[kind](TO, CODE, TEST_CONTACT);
+      expect(named.subject).toBe(byDefault.subject);
+      expect(named.text.replaceAll(SUPPLIED_NAME, productName)).toBe(byDefault.text);
+    }
   });
 });
 

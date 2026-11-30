@@ -10,7 +10,8 @@
 // not.
 //
 // It needs a container daemon, `openssl`, and the two images, built for the
-// domain "localhost" (the top of images.test.mjs gives the commands).
+// domain "localhost" and under the made-up name the checks look for (the top
+// of images.test.mjs gives the commands).
 // API_IMAGE and WEB_IMAGE name other tags than app-api:ci and app-web:ci.
 //
 // THE JOURNAL. On the server the API's log goes to the system journal. Where
@@ -44,6 +45,16 @@ export const MEMBER_NAME = 'app.localhost';
 export const SITE_NAME = 'localhost';
 export const WWW_NAME = 'www.localhost';
 export const MEMBER_ORIGIN = `https://${MEMBER_NAME}`;
+
+/**
+ * The name the web image under test is built to run under
+ * (`--build-arg "PRODUCT_NAME=Pilot Name"`; .github/workflows/ci.yml does
+ * so). It is made up, and plainly so. The checks look for it on a page of the
+ * site, on a screen of the member app and in an email, which is how they
+ * know that the setting reaches all three, and that the name in the message
+ * catalogue, a codename, is shown by none of them.
+ */
+export const PRODUCT_NAME = 'Pilot Name';
 
 /** The registry the images are pushed to and pulled from, so that they have digests. */
 const REGISTRY = 'localhost:5010';
@@ -524,6 +535,17 @@ export async function bringUp(arrangement, { apiImage = API_IMAGE, webImage = WE
       `The first deploy said "${deployed.output.trim()}".\n${readDeployLog(arrangement)}`,
     );
   }
+  // The checks look for one name on the pages and in the emails. An image
+  // built under another would fail them one by one, each for a reason that
+  // reads like a fault; say it once, here, without repeating either name.
+  const given = /^PRODUCT_NAME=(.*)$/m.exec(
+    readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'),
+  )?.[1];
+  if (given !== PRODUCT_NAME) {
+    throw new Error(
+      `The web image ${webImage} was not built under the name the checks look for. Build it with --build-arg "PRODUCT_NAME=<the name>", as the top of deploy/test/images.test.mjs shows.`,
+    );
+  }
   return describeRunning(arrangement);
 }
 
@@ -582,6 +604,8 @@ export async function describeRunning(arrangement) {
     project: arrangement.project,
     journal: arrangement.journal,
     memberOrigin: MEMBER_ORIGIN,
+    /** The name the web image was built under, which the pages and the emails say. */
+    productName: PRODUCT_NAME,
     httpPort: arrangement.httpPort,
     httpsPort: arrangement.httpsPort,
     /** The web server's own authority, for a client that checks certificates. */

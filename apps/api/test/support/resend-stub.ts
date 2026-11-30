@@ -16,9 +16,10 @@ export const TEST_SENDING_CREDENTIAL = 'test-only-sending-credential-opens-nothi
 export const TEST_FROM_ADDRESS = 'signin@example.com';
 
 /**
- * The name the tests send under when they build the sender themselves. The
- * running service takes the product's name from the message catalogue
- * instead.
+ * The name the tests send under: the one they build the sender with
+ * themselves, and the one they give a running service as `PRODUCT_NAME`, as
+ * a deployment does. It is made up. With a real sender the service refuses
+ * to start without one, and with the message catalogue's own.
  */
 export const TEST_FROM_NAME = 'Example Name';
 

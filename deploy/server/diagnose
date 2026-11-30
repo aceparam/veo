@@ -17,8 +17,11 @@
 # knows about how a container was started. The API's log lines hold no email
 # address, network address, code or secret by design. As a second guard,
 # everything printed passes through a filter that blanks out the secrets, the
-# database's host and password, the domain and the contact address, should
-# one of them ever turn up in a line.
+# database's host and password, the domain, the contact address and the name
+# the product runs under, should one of them ever turn up in a line. (The
+# name is no secret: every visitor reads it. But what this prints is pasted
+# into conversations, and from there the name could reach the public
+# repository, where it must not stand beside the codename.)
 #
 # Never paste the files in /etc/pilot anywhere, nor what `docker inspect`,
 # `docker compose config` or a file under /proc prints: each of those shows
@@ -40,8 +43,8 @@ hide() {
   if [[ "${#1}" -ge 6 ]]; then HIDDEN+=("$1"); fi
 }
 
-# The domain and the contact address are blanked out whatever their length:
-# a domain can be five characters long.
+# The domain, the contact address and the product's name are blanked out
+# whatever their length: a domain can be five characters long.
 hide_always() {
   if [[ -n "$1" ]]; then HIDDEN+=("$1"); fi
 }
@@ -62,6 +65,7 @@ collect_what_to_hide() {
     hide "${rest%%:*}"
   fi
   hide_always "$(value_of "$SETTINGS_FILE" CONTACT_EMAIL)"
+  hide_always "$(value_of "$SETTINGS_FILE" PRODUCT_NAME)"
   origin="$(value_of "$SETTINGS_FILE" MEMBER_APP_ORIGIN)"
   origin="${origin#https://app.}"
   hide_always "$origin"

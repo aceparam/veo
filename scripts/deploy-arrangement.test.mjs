@@ -16,6 +16,8 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { apiVariables, readSettings } from '../deploy/tools/settings.mjs';
+import { en } from '../packages/i18n/src/en.ts';
+import { productNameProblem } from '../packages/i18n/src/product-name.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
@@ -122,6 +124,7 @@ describe('the container arrangement the server runs', () => {
     const settings = apiVariables(
       readSettings({
         DOMAIN: 'example.com',
+        PRODUCT_NAME: 'Example Name',
         CONTACT_EMAIL: 'help@example.com',
         CONTACT_REPLY_DAYS: '3',
       }),
@@ -368,6 +371,7 @@ describe("the server's scripts", () => {
     const withDocuments = apiVariables(
       readSettings({
         DOMAIN: 'example.com',
+        PRODUCT_NAME: 'Example Name',
         CONTACT_EMAIL: 'help@example.com',
         CONTACT_REPLY_DAYS: '3',
         DOCUMENT_TERMS_VERSION: '1',
@@ -388,6 +392,59 @@ describe("the server's scripts", () => {
       readFileSync(path.join(directory, 'deploy.sh'), 'utf8'),
       /for name in "\$\{API_SETTING_NAMES\[@\]\}"; do/,
     );
+    assert.ok(names.includes('PRODUCT_NAME'), 'the server does not know the setting PRODUCT_NAME');
+  });
+
+  it('the deploy script takes the product name a web image hands over as words and nothing else, by the rule the build and the API use', () => {
+    // The two patterns a line of a web image's settings is held to: one for
+    // the name, the only value that may hold a space, and one for the rest.
+    const script = readFileSync(path.join(directory, 'deploy.sh'), 'utf8');
+    const forTheName =
+      /^ {4}if \[\[ "\$line" == PRODUCT_NAME=\* \]\]; then\n {6}\[\[ "\$line" =~ (.+) \]\] \|\| return 1\n {4}else\n {6}\[\[ "\$line" =~ (.+) \]\] \|\| return 1\n {4}fi$/m.exec(
+        script,
+      );
+    assert.ok(forTheName, 'deploy.sh no longer checks the lines of the settings this way');
+    const [, namePattern, otherPattern] = forTheName;
+    // No other value may hold a space, a quote, a `$` or a `#`.
+    assert.equal(otherPattern, '^[A-Z][A-Z0-9_]*=[A-Za-z0-9._~:/@%+,=-]*$');
+
+    // Tried with bash itself, as the server does, a line at a time.
+    const accepted = (line) =>
+      spawnSync('bash', ['-c', `[[ "$1" =~ ${namePattern} ]]`, 'bash', line]).status === 0;
+    const names = [
+      'Example',
+      'Example Name',
+      'Example-Name 2',
+      'A'.repeat(30),
+      '',
+      ' ',
+      ' Example',
+      'Example ',
+      'Example  Name',
+      'Example--Name',
+      '-Example',
+      'Example - Name',
+      'Example$HOME',
+      'Example `id`',
+      'Example #1',
+      "Example's",
+      'Example "Name"',
+      'Example\\Name',
+      'Example=Name',
+      'Example;Name',
+      'Ex\u00e4mple',
+      'Example\tName',
+    ];
+    for (const name of names) {
+      assert.equal(
+        accepted(`PRODUCT_NAME=${name}`),
+        productNameProblem(name) !== 'characters',
+        JSON.stringify(name),
+      );
+    }
+    // The pattern is for that one name only.
+    assert.equal(accepted('NODE_OPTIONS=Example Name'), false);
+    assert.equal(accepted('PRODUCT_NAME=Example Name\nNODE_OPTIONS=x'), false);
   });
 
   it('the deploy script finishes what it began when the login that asked for it is lost', () => {
@@ -503,6 +560,12 @@ describe("the server's scripts", () => {
       for (const use of uses) assert.match(use, /^(hide|url=|origin=)/, use);
     }
     assert.match(text, /report 2>&1 \| blank_out$/m);
+    // The three settings that are written nowhere in the repository are
+    // blanked out of everything it prints, whatever their length: the
+    // contact address, the domain and the name the product runs under.
+    assert.match(text, /^ {2}hide_always "\$\(value_of "\$SETTINGS_FILE" CONTACT_EMAIL\)"$/m);
+    assert.match(text, /^ {2}hide_always "\$\(value_of "\$SETTINGS_FILE" PRODUCT_NAME\)"$/m);
+    assert.match(text, /^ {2}hide_always "\$origin"$/m);
   });
 
   it('the deploy script says one line and keeps every detail on the server', () => {
@@ -563,9 +626,12 @@ describe("the server's scripts", () => {
         'a restart window': /Unattended-Upgrade::Automatic-Reboot-Time "21:30";/,
         'a swap file of 1 GB': /fallocate --length 1G \/swapfile/,
         'IPv6 off': /net\.ipv6\.conf\.all\.disable_ipv6 = 1/,
-        // 29, so that with a new file a day no line is older than 30 days.
-        'the journal kept 30 days at the most': /^MaxRetentionSec=29day$/m,
+        // 179, so that with a new file a day no line is older than 180 days.
+        'the journal kept 180 days at the most': /^MaxRetentionSec=179day$/m,
         'a journal file a day': /^MaxFileSec=1day$/m,
+        // Without it the journal keeps 100 files, which is 100 days.
+        'room for a file a day for all of those days': /^SystemMaxFiles=1000$/m,
+        'space for them': /^SystemMaxUse=8G$/m,
         'no second copy of the log': /^ForwardToSyslog=no$/m,
         'time kept by the network': /^timedatectl set-ntp true$/m,
         'Docker from the distribution': /^apt --yes install docker\.io docker-compose-v2 /m,
@@ -592,6 +658,15 @@ describe("the server's scripts", () => {
       })) {
         assert.match(text, pattern, what);
       }
+      // One period for the journal, and it is the founder's 180 days: the
+      // setting, with a day taken off for whole files, and what is said of it.
+      assert.deepEqual(text.match(/^MaxRetentionSec=.*$/gm), ['MaxRetentionSec=179day']);
+      assert.match(text, /nothing older than 180 days/);
+      assert.match(text, /No log line is kept longer than 180 days/);
+      assert.doesNotMatch(text, /\b(29|30)[ -]days?\b|29day|30day/);
+      // Enough files for the period: more than one a day, as the comment works out.
+      const files = Number(/^SystemMaxFiles=(\d+)$/m.exec(text)?.[1]);
+      assert.ok(files >= 2 * 180, 'the journal may keep too few files for 180 days');
       // No other package source, and nothing piped from the network into a shell.
       assert.doesNotMatch(
         text,
@@ -868,7 +943,11 @@ describe('the workflows', () => {
         { name: 'gate', environment: null, secrets: [] },
         // The settings, with no key and nobody to wait for. It checks out the
         // repository and runs its code, so it is never inside `production`.
-        { name: 'build', environment: 'pilot-settings', secrets: ['CONTACT_EMAIL', 'DOMAIN'] },
+        {
+          name: 'build',
+          environment: 'pilot-settings',
+          secrets: ['CONTACT_EMAIL', 'DOMAIN', 'PRODUCT_NAME'],
+        },
         {
           name: 'deploy',
           environment: 'production',
@@ -985,6 +1064,87 @@ describe('the workflows', () => {
     for (const workflow of [deploy, monitor, ci]) {
       assert.doesNotMatch(workflow, /secrets\.(DATABASE_URL|SIGN_IN_CODE_KEY|RESEND_API_KEY)/);
     }
+  });
+
+  // The name the product runs under is written nowhere in the repository,
+  // and must not reach a public log beside the codename. So it is a secret
+  // of the settings environment, which GitHub blanks in logs; one job reads
+  // it; and that job hands it on by its name alone.
+  it('hand the product name to the job that builds the images, from a secret, by name, and to nothing else', () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    assert.ok(workflows.length >= 4);
+
+    // Read from `secrets`, once, in the `build` job of the deploy workflow.
+    const readers = workflows.flatMap(({ file, text }) =>
+      jobsOf(text)
+        .filter((job) => /(secrets|vars)\.PRODUCT_NAME\b/.test(job.text))
+        .map((job) => `${file}: ${job.name}`),
+    );
+    assert.deepEqual(readers, ['deploy.yml: build']);
+    for (const { file, text } of workflows) {
+      assert.doesNotMatch(text, /vars\.PRODUCT_NAME/, `${file} reads the name from a variable`);
+      assert.doesNotMatch(text, /secrets\[|toJSON\(secrets\)|secrets: inherit/, file);
+    }
+    assert.equal(deploy.match(/\$\{\{ secrets\.PRODUCT_NAME \}\}/g)?.length, 1);
+
+    // In that job it is the environment of the one step that builds the web
+    // image, and a build argument given by name: never a value on a command
+    // line, never printed.
+    const build = jobOf(deploy, 'build');
+    const uses = build
+      .split('\n')
+      .filter((line) => /PRODUCT_NAME/.test(line) && !line.trim().startsWith('#'))
+      .map((line) => line.trim());
+    assert.deepEqual(uses, [
+      'PRODUCT_NAME: ${{ secrets.PRODUCT_NAME }}',
+      '--build-arg PRODUCT_NAME',
+    ]);
+    const step = build.slice(build.indexOf('- name: Build the web image'));
+    assert.match(step, /^ {10}PRODUCT_NAME: \$\{\{ secrets\.PRODUCT_NAME \}\}$/m);
+    assert.ok(
+      step.indexOf('PRODUCT_NAME: ${{') < step.indexOf('- name: Publish the images'),
+      'the name is not in the environment of the step that builds the web image',
+    );
+    assert.doesNotMatch(build, /\$\{?PRODUCT_NAME|echo[^\n]*PRODUCT/);
+    // The other jobs of that workflow, and the monitoring workflow, never see it.
+    for (const job of ['gate', 'deploy']) assert.doesNotMatch(jobOf(deploy, job), /PRODUCT_NAME/);
+    assert.doesNotMatch(monitor, /PRODUCT_NAME/);
+    assert.doesNotMatch(read('deploy/monitor/check.mjs'), /PRODUCT_NAME|productName/);
+
+    // Everywhere else the name is either absent, which means the message
+    // catalogue's own, or the made-up one the checks' images are built with.
+    for (const { file, text } of workflows) {
+      if (file === 'deploy.yml') continue;
+      const mentions = text
+        .split('\n')
+        .filter((line) => /PRODUCT_NAME/.test(line) && !line.trim().startsWith('#'))
+        .map((line) => line.trim());
+      assert.deepEqual(
+        mentions,
+        file === 'ci.yml' ? ['--build-arg "PRODUCT_NAME=Pilot Name"'] : [],
+        file,
+      );
+    }
+    assert.match(jobOf(ci, 'images'), /--build-arg "PRODUCT_NAME=Pilot Name"/);
+    // The made-up name is what the arrangement's tests look for, is a name a
+    // build accepts, and has nothing of the codename in it.
+    assert.match(
+      read('deploy/test/lib/arrangement.mjs'),
+      /^export const PRODUCT_NAME = 'Pilot Name';$/m,
+    );
+    assert.equal(
+      readSettings({
+        DOMAIN: 'localhost',
+        PRODUCT_NAME: 'Pilot Name',
+        CONTACT_EMAIL: 'help@example.com',
+        CONTACT_REPLY_DAYS: '2',
+      }).productName,
+      'Pilot Name',
+    );
+    assert.doesNotMatch('Pilot Name', new RegExp(en['product.name'], 'i'));
   });
 
   it('publish the images where the server arrangement looks for them', () => {
@@ -1180,10 +1340,19 @@ describe("the founder's provisioning checklist", () => {
     assert.match(checklist, /Never paste at the prompt that\nends in `\$`/);
   });
 
+  it('keeps the name the product runs under out of the repository, with the domain', () => {
+    const rule = between('2. **The real domain', '3. **Write down what you chose');
+    assert.match(rule, /2\. \*\*The real domain, the name the product runs under,/);
+    assert.match(rule, /never\s+written in the repository/);
+    assert.match(rule, /commit\s+message/);
+    // No name but made-up ones, and the codename as the codename, is in the checklist.
+    assert.doesNotMatch(checklist, new RegExp(`\\b${en['product.name']}\\b`));
+  });
+
   it('calls the domain not published, and not secret', () => {
     const rule = between('2. **The real domain', '3. **Write down what you chose');
     assert.match(rule, /\*\*not\s+published\*\*, which is less than secret/);
-    assert.match(rule, /any workflow run in this repository can fetch/);
+    assert.match(rule, /any workflow run in this repository can\s+fetch/);
     assert.match(checklist, /\*\*Require approval for all\nexternal contributors\*\*/);
   });
 
@@ -1246,8 +1415,21 @@ describe("the founder's provisioning checklist", () => {
       'DOCUMENT_TERMS_VERSION',
       'DOMAIN',
       'HSTS_MAX_AGE',
+      'PRODUCT_NAME',
       'SERVER_ADDRESS',
     ]);
+    // The name is a secret there, not a variable: GitHub shows a variable's
+    // value in a log, and blanks a secret's.
+    const secrets = settings.slice(
+      settings.indexOf('**environment secrets**'),
+      settings.indexOf('**Environment variables**'),
+    );
+    assert.match(secrets, /^ {4}\| `PRODUCT_NAME` +\|/m);
+    assert.doesNotMatch(
+      settings.slice(settings.indexOf('**Environment variables**')),
+      /PRODUCT_NAME/,
+    );
+    assert.match(settings, /typed here and\s+nowhere\s+else/);
     assert.match(settings, /rule `main`\. \*\*No\*\* required reviewers/);
     // Monitoring needs the server's address too, and is told where it lives.
     assert.match(settings, /`SERVER_ADDRESS` is entered twice on purpose/);
@@ -1354,7 +1536,7 @@ describe("the founder's provisioning checklist", () => {
     }
     for (const [number, opening] of Object.entries({
       7: "In the server's console type `sudo pilot-new-deploy-key`",
-      10: 'Three **environment secrets**:',
+      10: 'Four **environment secrets**:',
       11: 'Under **Environment variables** (not secrets)',
     })) {
       assert.ok(section.includes(`\n${number}. ${opening}`), `step G.${number}`);
@@ -1390,7 +1572,8 @@ describe("the founder's provisioning checklist", () => {
     for (const optional of ['MINIMUM_VERSION_ANDROID', 'MINIMUM_VERSION_IOS', 'FOUNDER_LOGIN']) {
       wanted.delete(optional);
     }
-    assert.ok(wanted.size >= 11, [...wanted].join(' '));
+    assert.ok(wanted.size >= 12, [...wanted].join(' '));
+    assert.ok(wanted.has('PRODUCT_NAME'));
     for (const name of wanted) assert.match(checklist, new RegExp(`\`${name}\``), name);
   });
 

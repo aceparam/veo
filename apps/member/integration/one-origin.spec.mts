@@ -1,4 +1,5 @@
 import { CLIENT_PLATFORM_HEADER, CLIENT_VERSION_HEADER } from '@app/contract';
+import { en } from '@app/i18n';
 import type { BrowserContext, Page, Request } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
@@ -10,6 +11,7 @@ import {
   directRequest,
   emailServiceBehaves,
   ONE_ORIGIN_CONTACT_EMAIL,
+  ONE_ORIGIN_FROM_ADDRESS,
   runningArrangement,
 } from '../scripts/lib/one-origin-stack.mts';
 import { REAL_UNKNOWN_PORT, serveEmptyPage, stopServer } from '../scripts/lib/real-api-stack.mts';
@@ -47,6 +49,11 @@ import {
 // DELETE with a body through the web server, the web server's security
 // headers in force without breaking the app, a session that outlives the API
 // container, and an email that is still delivered when the API is stopped.
+//
+// And the name the product runs under, which is a setting of the build: the
+// images under test are built under a made-up name, and a browser is shown
+// that name, and never the message catalogue's, on the public site, on the
+// member app's screens and in the emails.
 //
 // Specs: service-hosting "One address for the member app and the API", "Each
 // screen has an address that can be opened directly", "Encrypted connections
@@ -434,6 +441,116 @@ test.describe('the member web app on one origin, as it is deployed', () => {
       await expect(page.getByTestId('home-screen')).toBeVisible();
       await expect(page.getByText(t('member.home.signedInAs', { email: address }))).toBeVisible();
       expect((await emailNumber(stack, address, 2)).text).toMatch(/(?<!\d)\d{6}(?!\d)/);
+    });
+  });
+
+  // Founder's decision of 2026-11-30: the name is a build setting. One build
+  // of the web image decides it for the site, the member app and the API.
+  test('the site, the screens and the emails say the name the images were built under, and never the name in the catalogue', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const name = running.productName;
+    const catalogueName = en['product.name'];
+    const theCatalogueName = new RegExp(`(?<![A-Za-z0-9])${catalogueName}(?![A-Za-z0-9])`, 'i');
+    /** Everything a person can read on the page, with what assistive technology is told. */
+    const shown = async () =>
+      [
+        await page.title(),
+        await page.locator('body').innerText(),
+        ...(await page
+          .locator('[aria-label], [alt], [title], [placeholder]')
+          .evaluateAll((elements) =>
+            elements.flatMap((element) =>
+              ['aria-label', 'alt', 'title', 'placeholder'].map(
+                (attribute) => element.getAttribute(attribute) ?? '',
+              ),
+            ),
+          )),
+      ].join('\n');
+
+    await test.step('the name is made up, and the wording of this test was created with it', () => {
+      expect(name).toBe('Pilot Name');
+      expect(name.toLowerCase()).not.toContain(catalogueName.toLowerCase());
+      expect(t('product.name')).toBe(name);
+    });
+
+    await test.step('the public site says it', async () => {
+      await page.goto('https://localhost/');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+      await expect(page).toHaveTitle(name);
+      await expect(page.getByText(`${name} is a verified community`)).toBeVisible();
+      expect(await shown()).not.toMatch(theCatalogueName);
+      await page.goto('https://localhost/no-such-page');
+      await expect(page.getByRole('link', { name: `Go to the ${name} home page` })).toBeVisible();
+      expect(await shown()).not.toMatch(theCatalogueName);
+    });
+
+    await test.step('the sign-in screen and the invitation screen say it', async () => {
+      await page.goto('/');
+      await expect(page.getByTestId('sign-in-screen')).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 1, name: `Sign in to ${name}` }),
+      ).toBeVisible();
+      await expect(page).toHaveTitle(name);
+      expect(await shown()).not.toMatch(theCatalogueName);
+
+      await page.goto('/invitation');
+      await expect(page.getByTestId('invitation-screen')).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: `Join ${name}` })).toBeVisible();
+      expect(await shown()).not.toMatch(theCatalogueName);
+    });
+
+    const address = randomAddress();
+    await test.step('the sign-up screen, the email and the home screen say it', async () => {
+      const invitation = await createInvitationStep(stack);
+      // From another page: the link differs from the invitation screen's
+      // address only after the "#", which a browser does not load anew.
+      await page.goto('about:blank');
+      await page.goto(invitation.link);
+      await expect(page.getByTestId('sign-up-screen')).toBeVisible();
+      // The sentence a person agrees to names the product.
+      await expect(
+        page.getByText(`I agree that ${name} may use my email address`, { exact: false }),
+      ).toBeVisible();
+      expect(await shown()).not.toMatch(theCatalogueName);
+      await page.goto('about:blank');
+
+      await signUpStep(page, invitation, address);
+      const delivered = (await deliveredEmails(running)).filter(
+        (email) => email.to.length === 1 && email.to[0] === address,
+      );
+      expect(delivered).toHaveLength(1);
+      const [email] = delivered;
+      // The name the email comes from, and the name on the line with the code.
+      expect(email?.from).toBe(`${name} <${ONE_ORIGIN_FROM_ADDRESS}>`);
+      expect(email?.text).toContain(`Your code for signing in to ${name} is `);
+      expect(JSON.stringify(email)).not.toMatch(theCatalogueName);
+
+      await firstSignInStep(page, stack, address);
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      await expect(
+        page.getByText(`We are getting ${name} ready. Please check back soon.`),
+      ).toBeVisible();
+      expect(await shown()).not.toMatch(theCatalogueName);
+    });
+
+    await test.step('the account and delete-account screens say it where they name the product', async () => {
+      await page.goto('/account');
+      await expect(page.getByTestId('account-screen')).toBeVisible();
+      await expect(
+        page.getByText(`You agreed that ${name} may use your email address`, { exact: false }),
+      ).toBeVisible();
+      expect(await shown()).not.toMatch(theCatalogueName);
+
+      await page.goto('/delete-account');
+      await expect(page.getByTestId('delete-account-screen')).toBeVisible();
+      await expect(
+        page.getByText(`It cannot be seen in ${name} and cannot be used to sign in.`, {
+          exact: false,
+        }),
+      ).toBeVisible();
+      expect(await shown()).not.toMatch(theCatalogueName);
     });
   });
 

@@ -76,7 +76,7 @@ export class EmailSenderLineError extends Error {
   constructor(part: 'name' | 'address') {
     super(
       part === 'name'
-        ? 'The name email is sent under may hold only unaccented letters, digits and single spaces between words. It is the product name in the message catalogue.'
+        ? "The name email is sent under may hold only unaccented letters and digits, in words joined by single spaces or single hyphens. It is the product name: the setting PRODUCT_NAME, or the message catalogue's own."
         : 'The address email is sent from is not one plain email address.',
     );
     this.name = 'EmailSenderLineError';
@@ -84,8 +84,12 @@ export class EmailSenderLineError extends Error {
   }
 }
 
-/** Words of unaccented letters and digits, with one space between them. */
-const PLAIN_SENDER_NAME = /^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/;
+/**
+ * Words of unaccented letters and digits, joined by single spaces or single
+ * hyphens. It is the form `@app/i18n` allows a supplied product name
+ * (`productNameProblem`); a test holds the two together.
+ */
+const PLAIN_SENDER_NAME = /^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/;
 
 /**
  * The "from" line the delivery service is given: the name people see in
@@ -96,8 +100,10 @@ const PLAIN_SENDER_NAME = /^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/;
  * A name with a comma could become two senders there; one with an angle
  * bracket or a quotation mark, a different address; one with a line break, a
  * header of its own. So a name is not quoted or escaped here: anything but
- * unaccented letters, digits and single spaces is refused, and the sender is
- * not built. Such a name needs no quoting, whoever reads the line. Quoting
+ * unaccented letters and digits, in words joined by single spaces or single
+ * hyphens, is refused, and the sender is not built. Such a name needs no
+ * quoting, whoever reads the line: a hyphen, like a letter, is one of the
+ * characters an unquoted name is made of. Quoting
  * would rest on how the delivery service reads a quoted name, which is not
  * something this service can check. The address must pass the contract's
  * grammar for an address, unchanged, which allows none of those characters

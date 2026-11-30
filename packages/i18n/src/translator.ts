@@ -17,6 +17,16 @@ export interface Translator<L extends string = string> {
 /** A locale request: one language tag, a list in order of preference, or nothing. */
 export type LocaleRequest = string | readonly string[] | null | undefined;
 
+/** What a build can give the lookup besides the catalogues. */
+export interface TranslatorSettings {
+  /**
+   * The product's display name, where the build was given one (see
+   * `product-name.ts`). Nothing, or only spaces, means the catalogue's own
+   * `product.name` entry.
+   */
+  readonly productName?: string | null | undefined;
+}
+
 function hasCatalogue(all: Catalogues, locale: string): boolean {
   return Object.prototype.hasOwnProperty.call(all, locale);
 }
@@ -65,24 +75,37 @@ function fill(message: string, params: MessageParams): string {
  *
  * A message missing from the locale's catalogue is taken from English, and an
  * unsupported locale uses English throughout, so a screen never shows a key
- * or a blank. `{productName}` is filled from the catalogue's `product.name`
- * entry unless the caller supplies its own value.
+ * or a blank.
+ *
+ * The product's name is the one the lookup is created with
+ * (`settings.productName`), and otherwise the catalogue's `product.name`
+ * entry. It is what `t('product.name')` returns and what fills
+ * `{productName}` in every other message, unless the caller of `t` supplies
+ * its own value. Pass `undefined` for the catalogues to use the shipped ones.
  */
 export function createTranslator<C extends Catalogues>(
   requested: LocaleRequest,
   all: C,
+  settings?: TranslatorSettings,
 ): Translator<Extract<keyof C, string>>;
 export function createTranslator(
   requested?: LocaleRequest,
+  all?: undefined,
+  settings?: TranslatorSettings,
 ): Translator<keyof typeof shippedCatalogues>;
 export function createTranslator(
   requested?: LocaleRequest,
   all: Catalogues = shippedCatalogues,
+  settings: TranslatorSettings = {},
 ): Translator {
   const locale = resolveLocale(requested, all);
   const preferred = hasCatalogue(all, locale) ? all[locale] : undefined;
+  const suppliedName = settings.productName?.trim() || undefined;
 
-  const wording = (key: MessageKey): string => preferred?.[key] ?? all.en[key];
+  const wording = (key: MessageKey): string =>
+    key === 'product.name' && suppliedName !== undefined
+      ? suppliedName
+      : (preferred?.[key] ?? all.en[key]);
 
   return {
     locale,

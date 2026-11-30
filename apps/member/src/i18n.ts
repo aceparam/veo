@@ -1,7 +1,20 @@
 import { createTranslator } from '@app/i18n';
+import Constants from 'expo-constants';
 import { getLocales } from 'expo-localization';
 
 const deviceLanguages = getLocales().map((entry) => entry.languageTag);
+
+/**
+ * The product's name, where this build was given one: `app.config.ts` puts
+ * the build's PRODUCT_NAME setting into the configuration Expo compiles into
+ * the app. A build without the setting has none, and the wording then uses
+ * the catalogue's own name.
+ */
+function suppliedProductName(): string | undefined {
+  const extra: unknown = Constants.expoConfig?.extra;
+  const name = (extra as { readonly productName?: unknown } | null | undefined)?.productName;
+  return typeof name === 'string' ? name : undefined;
+}
 
 /**
  * Wording for the languages the person has chosen on their device or browser,
@@ -11,7 +24,9 @@ const deviceLanguages = getLocales().map((entry) => entry.languageTag);
  * Every word a screen shows comes from `t`. Screens contain no wording of
  * their own.
  */
-export const { locale, t } = createTranslator(deviceLanguages);
+export const { locale, t } = createTranslator(deviceLanguages, undefined, {
+  productName: suppliedProductName(),
+});
 
 /**
  * The regional form of the wording's language that the person has chosen, if

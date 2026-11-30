@@ -17,10 +17,11 @@
 // already root. The images are app-api:ci and app-web:ci unless API_IMAGE and
 // WEB_IMAGE name others; the top of images.test.mjs says how to build them.
 // The web image must be built with the three DOCUMENT_ versions, or nobody
-// can sign up.
+// can sign up, and under the name "Pilot Name", which these tests look for
+// on the pages and in the emails.
 //
-// WHAT IS NOT PROVED HERE. The journal's 30-day limit is a setting of the
-// server (deploy/server/start-up.sh), and nothing here waits 30 days. On a
+// WHAT IS NOT PROVED HERE. The journal's 180-day limit is a setting of the
+// server (deploy/server/start-up.sh), and nothing here waits 180 days. On a
 // machine without a system journal the two tests about it say so and are
 // skipped; with ARRANGEMENT_REQUIRE_JOURNAL=1, which CI sets, they fail
 // instead.
@@ -44,6 +45,8 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { en } from '../../packages/i18n/src/en.ts';
+import { readableTextOf } from '../tools/check-export.mjs';
 import {
   addressOf,
   API_REPOSITORY,
@@ -67,6 +70,7 @@ import {
   must,
   onTerminal,
   prepareDatabase,
+  PRODUCT_NAME,
   publish,
   readDeployLog,
   request,
@@ -95,6 +99,13 @@ const arrangement = describeArrangement({
 });
 const scratch = path.join(tmpdir(), `pilot-checks-${randomBytes(4).toString('hex')}`);
 let running;
+
+/**
+ * The address the checks' API sends from. An image built for the domain
+ * "localhost" would send from "signin@localhost", which the API does not
+ * take for an address, so deploy/compose.ci.yaml gives it this one.
+ */
+const SENDING_ADDRESS = 'signin@example.com';
 
 /** A new address for each use, under a domain reserved for examples: nobody's mailbox. */
 const randomAddress = () => `arrangement-${randomUUID()}@example.com`;
@@ -1971,6 +1982,7 @@ describe("the operator's tools", () => {
         'the contact address': 'help@example.com',
         'the sending address': 'signin@',
         'the domain': MEMBER_NAME,
+        'the name the product runs under': PRODUCT_NAME,
         'the name of a secret': 'SIGN_IN_CODE_KEY',
         'the name of a setting': 'CORS_ALLOWED_ORIGINS',
       };
@@ -1984,20 +1996,22 @@ describe("the operator's tools", () => {
       assert.match(report, /"identifier":"app\.\[hidden\]"/);
     });
 
-    it('blanks out the domain and the contact address however short they are', () => {
-      // A server whose domain has five characters and whose contact address
-      // has six: its settings, and a deploy log that names both.
+    it('blanks out the domain, the contact address and the name the product runs under, however short they are', () => {
+      // A server whose domain has five characters, whose contact address
+      // has six and whose name has two words of two letters: its settings,
+      // and a deploy log that names all three.
       const state = path.join(scratch, 'short-state');
       mkdirSync(state, { recursive: true });
       const pair = currentPair(arrangement);
       writeFileSync(path.join(state, 'current'), `${pair.api}\n${pair.web}\n`);
       writeFileSync(
         path.join(state, 'api-settings.env'),
-        'MEMBER_APP_ORIGIN=https://app.ab.io\nCONTACT_EMAIL=a@b.io\n',
+        'MEMBER_APP_ORIGIN=https://app.ab.io\nPRODUCT_NAME=Qx Zy\nCONTACT_EMAIL=a@b.io\n',
       );
       writeFileSync(
         path.join(state, 'deploy.log'),
-        '2026-11-29T10:00:00Z planted line naming ab.io and a@b.io and app.ab.io\n',
+        '2026-11-29T10:00:00Z planted line naming ab.io and a@b.io and app.ab.io\n' +
+          '2026-11-29T10:00:01Z planted line saying Sign in to Qx Zy today\n',
       );
       const result = script(arrangement, 'diagnose', [], { environment: { PILOT_STATE: state } });
       assert.equal(result.status, 0, result.output);
@@ -2005,8 +2019,129 @@ describe("the operator's tools", () => {
         result.output,
         /^2026-11-29T10:00:00Z planted line naming \[hidden\] and \[hidden\] and app\.\[hidden\]$/m,
       );
-      assert.doesNotMatch(result.output, /ab\.io|a@b/);
+      assert.match(
+        result.output,
+        /^2026-11-29T10:00:01Z planted line saying Sign in to \[hidden\] today$/m,
+      );
+      assert.doesNotMatch(result.output, /ab\.io|a@b|Qx Zy/);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The name the product runs under is a setting of the build (founder's
+// decision of 2026-11-30): one web image decides it for the public site, the
+// member app and, through the settings that image carries, the API's emails.
+// The images under test are built under a made-up name, so that these tests
+// can see the setting arrive in all three places, and see that the name in
+// the message catalogue, a codename, is shown by none of them.
+describe('the name the product runs under', () => {
+  const CATALOGUE_NAME = en['product.name'];
+  const theCatalogueName = new RegExp(`(?<![A-Za-z0-9])${CATALOGUE_NAME}(?![A-Za-z0-9])`, 'i');
+
+  it('is a made-up name with nothing of the catalogue\u2019s in it, or these tests would prove nothing', () => {
+    assert.equal(PRODUCT_NAME, 'Pilot Name');
+    assert.doesNotMatch(PRODUCT_NAME, new RegExp(CATALOGUE_NAME, 'i'));
+  });
+
+  it('is handed to the API by the web image, among the settings the server copied out of it', () => {
+    const settings = readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8');
+    assert.match(settings, new RegExp(`^PRODUCT_NAME=${PRODUCT_NAME}$`, 'm'));
+    // And the API's container was given it as it is, spaces and all.
+    const given = inspect(
+      containerOf(arrangement, 'api'),
+      '{{range .Config.Env}}{{println .}}{{end}}',
+    );
+    assert.match(given, new RegExp(`^PRODUCT_NAME=${PRODUCT_NAME}$`, 'm'));
+  });
+
+  it('is what the pages of the public site say, and the name in the catalogue is on none of them', async () => {
+    const landing = await request(running, { name: SITE_NAME, path: '/' });
+    assert.equal(landing.status, 200);
+    assert.match(landing.text, new RegExp(`<title>${PRODUCT_NAME}</title>`));
+    assert.match(landing.text, new RegExp(`<h1[^>]*>${PRODUCT_NAME}</h1>`));
+    const landingText = readableTextOf(landing.text);
+    assert.ok(
+      landingText.includes(`${PRODUCT_NAME} is a verified community`),
+      'the landing page does not describe the product under the name it was built with',
+    );
+    assert.doesNotMatch(landingText, theCatalogueName);
+
+    const notFound = await request(running, { name: SITE_NAME, path: '/no-such-page' });
+    assert.equal(notFound.status, 404);
+    const notFoundText = readableTextOf(notFound.text);
+    assert.ok(notFoundText.includes(`Go to the ${PRODUCT_NAME} home page`));
+    assert.doesNotMatch(notFoundText, theCatalogueName);
+    // Nothing the site sends holds the catalogue's name at all: its pages
+    // are rendered when the image is built, and carry no catalogue.
+    for (const page of [landing.text, notFound.text]) assert.doesNotMatch(page, theCatalogueName);
+  });
+
+  it('is the title of every page of the member app, and the name its scripts were built with', async () => {
+    for (const address of ['/', '/invitation', '/account', '/delete-account', '/no-such-screen']) {
+      const page = await request(running, { path: address });
+      assert.match(page.text, new RegExp(`<title[^>]*>${PRODUCT_NAME}</title>`), address);
+      assert.doesNotMatch(readableTextOf(page.text), theCatalogueName, address);
+    }
+    // The screens are drawn by the app's scripts, which carry the name in
+    // the configuration compiled into them. (A browser shows the screens
+    // themselves under this name in the one-origin test.)
+    const first = await request(running, { path: '/' });
+    const scripts = [...first.text.matchAll(/src="(\/_expo\/static\/js\/web\/[^"]+\.js)"/g)].map(
+      ([, address]) => address,
+    );
+    assert.ok(scripts.length >= 2, 'the first page names too few scripts');
+    const texts = await Promise.all(
+      scripts.map(async (address) => (await request(running, { path: address })).text),
+    );
+    // Written as JSON inside a script, with or without the quotes escaped.
+    const compiledIn = new RegExp(`productName\\\\?"\\s*:\\s*\\\\?"${PRODUCT_NAME}\\\\?"`);
+    assert.ok(
+      texts.some((text) => compiledIn.test(text)),
+      'no script of the member app holds the name it was built with',
+    );
+  });
+
+  it('is the name an email is sent under and the name in its text, for both emails, and the name in the catalogue is in neither', async () => {
+    const member = await signUp();
+    // The email that carried the code to sign up with.
+    const toSignIn = member.email;
+    assert.equal(toSignIn.from, `${PRODUCT_NAME} <${SENDING_ADDRESS}>`);
+    assert.ok(
+      toSignIn.text.includes(`Your code for signing in to ${PRODUCT_NAME} is `),
+      'the sign-in email does not name the product as the image was built',
+    );
+
+    // And the one that carries a code to delete the account with.
+    const asked = await request(running, {
+      method: 'POST',
+      path: '/v1/account/deletion-codes',
+      headers: { ...CLIENT, Origin: MEMBER_ORIGIN, Cookie: member.cookie },
+    });
+    assert.equal(asked.status, 202, asked.text);
+    const toDelete = await emailNumber(member.address, 2);
+    assert.equal(toDelete.from, `${PRODUCT_NAME} <${SENDING_ADDRESS}>`);
+    assert.ok(
+      toDelete.text.includes(`Your code for deleting your ${PRODUCT_NAME} account is `),
+      'the deletion email does not name the product as the image was built',
+    );
+
+    for (const email of [toSignIn, toDelete]) {
+      // Everything the delivery service was handed for this email.
+      assert.doesNotMatch(JSON.stringify(email), theCatalogueName);
+      // The name is not in the subject, nor in what a locked phone shows.
+      assert.ok(!email.subject.includes(PRODUCT_NAME));
+      assert.ok(!email.text.slice(0, 150).includes(PRODUCT_NAME));
+    }
+  });
+
+  it('is in no line the API or the web server wrote', () => {
+    for (const service of ['api', 'web']) {
+      assert.ok(
+        !logOf(arrangement, service).includes(PRODUCT_NAME),
+        `the log of ${service} holds the name the product runs under`,
+      );
+    }
   });
 });
 
@@ -2397,6 +2532,70 @@ describe('deploying and going back', () => {
       .map((line) => line.split('=')[0]);
     assert.ok(names.includes('TRUSTED_PROXY_HEADER') && names.includes('DOCUMENT_TERMS_URL'));
     assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+  });
+
+  it('does not deploy a web image whose product name is anything but words of letters and digits', async () => {
+    const pair = currentPair(arrangement);
+    const settings = readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8');
+    assert.match(settings, /^PRODUCT_NAME=Pilot Name$/m);
+    const withName = async (tag, name) =>
+      publish(
+        buildVariant(
+          `pilot-test-variant/web-${tag}:latest`,
+          `FROM ${WEB_REPOSITORY}@${pair.web}\nCOPY api-settings.env /etc/deployment/api-settings.env\n`,
+          { 'api-settings.env': settings.replace(/^PRODUCT_NAME=.*$/m, `PRODUCT_NAME=${name}`) },
+        ),
+        WEB_REPOSITORY,
+      );
+    const containers = [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')];
+    for (const [tag, name] of [
+      // What a file of settings could take for more than text.
+      ['name-with-a-command', 'Pilot $(id)'],
+      ['name-with-a-comment', 'Pilot Name #'],
+      ['name-with-two-spaces', 'Pilot  Name'],
+    ]) {
+      const result = deploy(pair.api, await withName(tag, name), quick);
+      assert.equal(result.output, 'deploy: failed (settings)\n', name);
+    }
+    assert.deepEqual(
+      [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')],
+      containers,
+    );
+    assert.deepEqual(currentPair(arrangement), pair);
+    assert.equal(readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'), settings);
+
+    // These two deploys replace the web server's container, which no test
+    // before this one does. The new one may have another address on the
+    // containers' network, and needs a moment before it answers.
+    const webServerIsBack = async () => {
+      running.webAddress = addressOf(arrangement, 'web');
+      await until('the new web server to answer', async () => {
+        try {
+          return (await request(running, { path: '/v1/health/ready' })).status === 200;
+        } catch {
+          return false;
+        }
+      });
+    };
+
+    // A name of other words is taken, hyphen included, and reaches the API.
+    const renamed = await withName('name-of-other-words', 'Other-Name 2');
+    assert.equal(deploy(pair.api, renamed, quick).output, 'deploy: ok\n');
+    await webServerIsBack();
+    assert.match(
+      readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'),
+      /^PRODUCT_NAME=Other-Name 2$/m,
+    );
+    const member = await signUp();
+    assert.equal(member.email.from, `Other-Name 2 <${SENDING_ADDRESS}>`);
+    assert.ok(member.email.text.includes('Your code for signing in to Other-Name 2 is '));
+    // Back to the image as it was built.
+    assert.equal(deploy(pair.api, pair.web, quick).output, 'deploy: ok\n');
+    await webServerIsBack();
+    assert.match(
+      readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'),
+      /^PRODUCT_NAME=Pilot Name$/m,
+    );
   });
 
   it('finishes a deploy when the login that asked for it is lost', async () => {

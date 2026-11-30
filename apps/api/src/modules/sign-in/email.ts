@@ -1,5 +1,5 @@
 import { SIGN_IN_CODE_LIFETIME_MINUTES } from '@app/contract';
-import type { MessageKey } from '@app/i18n';
+import type { MessageKey, Translator } from '@app/i18n';
 import { createTranslator } from '@app/i18n';
 
 /** An email as plain text. There is no HTML part, so no image and no link can be hidden in it. */
@@ -63,19 +63,6 @@ export function createDevelopmentEmailSender(
   };
 }
 
-// English is the only catalogue so far, and the service does not know a
-// person's language before they have an account.
-const { t } = createTranslator('en');
-
-/**
- * The name email is sent under: the product's display name, from the same
- * catalogue and the same lookup as the wording of the emails. It is written
- * nowhere else.
- */
-export function senderName(): string {
-  return t('product.name');
-}
-
 /**
  * The catalogue entries of one email, a paragraph each, in the order they
  * are sent.
@@ -118,6 +105,7 @@ const deleteAccountWording: CodeEmailWording = {
 };
 
 function codeEmail(
+  t: Translator['t'],
   wording: CodeEmailWording,
   to: string,
   code: string,
@@ -145,12 +133,35 @@ function codeEmail(
   };
 }
 
-/** The email carrying a code to sign in or to finish creating an account. */
-export function signInEmail(to: string, code: string, contact: EmailContact): EmailMessage {
-  return codeEmail(signInWording, to, code, contact);
+/**
+ * The emails the service sends, worded under one product name, and the name
+ * they are sent under. Both come from one lookup, so the sender's name and
+ * the name in the text cannot differ.
+ */
+export interface EmailWording {
+  /** The name email is sent under: the product's display name. */
+  readonly senderName: string;
+  /** The email carrying a code to sign in or to finish creating an account. */
+  readonly signInEmail: (to: string, code: string, contact: EmailContact) => EmailMessage;
+  /** The email carrying a code to confirm deleting an account, in its own wording. */
+  readonly deleteAccountEmail: (to: string, code: string, contact: EmailContact) => EmailMessage;
 }
 
-/** The email carrying a code to confirm deleting an account, in its own wording. */
-export function deleteAccountEmail(to: string, code: string, contact: EmailContact): EmailMessage {
-  return codeEmail(deleteAccountWording, to, code, contact);
+/**
+ * The emails under the product name the service was given in its
+ * configuration (`PRODUCT_NAME`), or, with none, under the message
+ * catalogue's own name. The running service calls this in one place per
+ * use, each time with the configuration's value.
+ *
+ * English is the only catalogue so far, and the service does not know a
+ * person's language before they have an account.
+ */
+export function createEmailWording(productName?: string | null): EmailWording {
+  const { t } = createTranslator('en', undefined, { productName });
+  return {
+    senderName: t('product.name'),
+    signInEmail: (to, code, contact) => codeEmail(t, signInWording, to, code, contact),
+    deleteAccountEmail: (to, code, contact) =>
+      codeEmail(t, deleteAccountWording, to, code, contact),
+  };
 }

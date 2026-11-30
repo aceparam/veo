@@ -1,6 +1,9 @@
 # Veo
 
-A website and its companion mobile app. "Veo" is a codename.
+A website and its companion mobile app. "Veo" is a codename: it is the name
+in the message catalogue, and what every build shows that is given no other.
+A deployment runs under a name of its own, which is a setting of its build
+and is written nowhere in this repository (`deploy/README.md`).
 
 This repository holds an API, a member app for Android, iOS and the web, a
 public site, the packages they share, and everything needed to put them on a

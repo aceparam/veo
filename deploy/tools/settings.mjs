@@ -1,6 +1,7 @@
-// The deployment's settings that are not secret: the domain, how people reach
-// the operator, how long browsers are told to use HTTPS only, the oldest app
-// versions still served and the versions of the documents a person agrees to.
+// The deployment's settings that are not secret: the domain, the name the
+// product runs under, how people reach the operator, how long browsers are
+// told to use HTTPS only, the oldest app versions still served and the
+// versions of the documents a person agrees to.
 // They are written once, in one file (deploy/settings.example.env shows its
 // form), and everything that needs one of them takes it from here, so that
 // the member app, the API and the web server cannot be given different
@@ -11,7 +12,16 @@
 //
 // With a file, the settings are read from it. Without one they are read from
 // the environment, which is how a workflow passes them from its own secrets.
-// The real domain and addresses are never written in this repository.
+// The real domain, name and addresses are never written in this repository.
+//
+// TO ADD A SETTING THAT IS COMPILED INTO THE PAGES, as the product's name is
+// (`PRODUCT_NAME`; the terms and privacy notice will bring more of the kind):
+// name it in SETTING_NAMES, check it in `readSettings` without ever repeating
+// its value, hand it to the exports in `wordingBuildVariables`, to the image
+// build in `imageBuildArguments` and, if the API says it too, to the API in
+// `apiVariables` and in the server's list (deploy/server/lib.sh). The tool
+// tests then name every other place that must follow: the example file, an
+// `ARG` line in deploy/web.Dockerfile, the `build` job of deploy.yml.
 //
 // `api-env` is everything the API is told that is not a secret. The web image
 // build writes it into the image (deploy/web.Dockerfile), and the server
@@ -20,6 +30,16 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
+
+// The rule for a product name, and the catalogue's own name, come from the
+// wording package itself, which the API reads them from too. Node runs its
+// TypeScript sources as they are.
+import {
+  isCatalogueProductName,
+  PRODUCT_NAME_RULE,
+  PRODUCT_NAME_SETTING,
+  productNameProblem,
+} from '../../packages/i18n/src/product-name.ts';
 
 /** A day. Browsers forget the instruction after this long, so a mistake costs little. */
 export const DEFAULT_HSTS_MAX_AGE = 86400;
@@ -55,6 +75,7 @@ export const DOCUMENT_VERSION_NAMES = [
 /** The names in the settings file. Nothing else is read from it. */
 export const SETTING_NAMES = [
   'DOMAIN',
+  PRODUCT_NAME_SETTING,
   'CONTACT_EMAIL',
   'CONTACT_REPLY_DAYS',
   'HSTS_MAX_AGE',
@@ -108,6 +129,23 @@ export function readSettings(environment) {
   } else if (/^(app|www)\./.test(domain)) {
     problems.push(
       'DOMAIN must be the bare domain: "app." and "www." are added to it, so it must not start with either',
+    );
+  }
+
+  // The name the deployment runs under. The message catalogue's own name is a
+  // codename and the default of every other build; a deployment must say its
+  // own. The value is never repeated: in the public repository's logs it
+  // would tie the name to the codename.
+  const productName = value(PRODUCT_NAME_SETTING);
+  if (productName === undefined) {
+    problems.push(
+      `${PRODUCT_NAME_SETTING} is not set: a deployment runs under a name of its own, never under the name in the message catalogue`,
+    );
+  } else if (productNameProblem(productName) !== null) {
+    problems.push(`${PRODUCT_NAME_SETTING} ${PRODUCT_NAME_RULE}`);
+  } else if (isCatalogueProductName(productName)) {
+    problems.push(
+      `${PRODUCT_NAME_SETTING} must not be, or contain as a word, the name in the message catalogue, which is a codename`,
     );
   }
 
@@ -173,6 +211,8 @@ export function readSettings(environment) {
     memberOrigin,
     /** Where the public site is served. */
     siteOrigin,
+    /** The name the product runs under here: on every page, and as the sender of its email. */
+    productName,
     contactEmail,
     contactReplyDays: Number(contactReplyDays),
     hstsMaxAge: Number(hstsMaxAge),
@@ -227,15 +267,27 @@ export function memberBuildVariables(settings) {
 }
 
 /**
+ * What both exports are built with besides their own variables: the values
+ * the wording is filled with. Each export reads them from the environment
+ * of its build (apps/site/src/wording.ts, apps/member/app.config.ts), and
+ * the API is given the same ones below, so the pages, the screens and the
+ * emails cannot say different things. None is an `EXPO_PUBLIC_` variable.
+ */
+export function wordingBuildVariables(settings) {
+  return { [PRODUCT_NAME_SETTING]: settings.productName };
+}
+
+/**
  * Everything the API is told that is not a secret, so that it agrees with the
  * member app and the web server. Its secrets (the database address, the
  * signing key, the email credential) are not settings and are not here: they
  * exist on the server only, and nothing here can be used to reach or read
  * anything.
  *
- * Every value is one that `readSettings` has checked to hold no space, quote,
- * `$` or `#`, so each can be written as `NAME=value` and read back unchanged
- * by anything that reads such lines.
+ * Every value is one that `readSettings` has checked to hold no quote, `$`
+ * or `#`, and no space except the single spaces between the words of the
+ * product's name, so each can be written as `NAME=value` and read back
+ * unchanged by anything that reads such lines.
  */
 export function apiVariables(settings) {
   const { documents } = settings;
@@ -245,6 +297,8 @@ export function apiVariables(settings) {
     CORS_ALLOWED_ORIGINS: settings.memberOrigin,
     MEMBER_APP_ORIGIN: settings.memberOrigin,
     MEMBER_APP_URL: settings.memberOrigin,
+    // The name emails are sent under and say: the one on the pages.
+    ...wordingBuildVariables(settings),
     CONTACT_EMAIL: settings.contactEmail,
     CONTACT_REPLY_DAYS: String(settings.contactReplyDays),
     TRUSTED_PROXY_HEADER: CALLER_ADDRESS_HEADER,
@@ -269,12 +323,15 @@ export function apiVariables(settings) {
 
 /**
  * What `docker build` is given for the web image: the settings themselves, by
- * name. A setting that was left out is left out here too.
+ * name. A setting that was left out is left out here too. The `build-args`
+ * command prints one to a line, and a line can hold a space (a name of two
+ * words), so read them a line at a time; deploy/README.md shows how.
  */
 export function imageBuildArguments(settings) {
   const { documents } = settings;
   return {
     DOMAIN: settings.domain,
+    ...wordingBuildVariables(settings),
     CONTACT_EMAIL: settings.contactEmail,
     CONTACT_REPLY_DAYS: String(settings.contactReplyDays),
     HSTS_MAX_AGE: String(settings.hstsMaxAge),

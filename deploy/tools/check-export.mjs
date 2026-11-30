@@ -1,5 +1,8 @@
 // What a finished static export is held to before it goes into the web image.
 // Used by export-member.mjs and export-site.mjs.
+//
+// No message here repeats a setting's value: the image build prints what
+// these say, and the deploy workflow's log is public.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -98,6 +101,54 @@ export function requireEveryPageNotIndexable(directory) {
   if (indexable.length > 0) {
     throw new ExportError(
       `These pages do not tell search engines to stay away: ${indexable.join(', ')}. The pilot must not be indexed.`,
+    );
+  }
+}
+
+/**
+ * What a person can read on a page: its title, its text, and the texts a
+ * browser or a screen reader takes from attributes. Scripts and styles are
+ * left out, and so is every address: a file name made of random letters
+ * can spell anything.
+ */
+export function readableTextOf(html) {
+  const spoken = [];
+  const markup = html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+  for (const [, , value] of markup.matchAll(
+    /\s(content|alt|title|aria-label|placeholder)="([^"]*)"/gi,
+  )) {
+    spoken.push(value);
+  }
+  spoken.push(markup.replace(/<[^>]*>/g, ' '));
+  return spoken.join(' ');
+}
+
+const asAWord = (name) =>
+  new RegExp(`(?<![A-Za-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'i');
+
+/**
+ * Fails unless the pages of the export say the name the deployment was given
+ * and none says the name in the message catalogue, which is a codename and
+ * what a page shows when the setting did not reach it. Neither name is in
+ * the message: this is printed where anyone can read it.
+ */
+export function requireProductName(directory, productName, catalogueName) {
+  const pages = filesIn(directory).filter((file) => file.endsWith('.html'));
+  if (pages.length === 0) throw new ExportError(`There is no page in ${directory}.`);
+  const texts = pages.map((page) => [
+    page,
+    readableTextOf(readFileSync(path.join(directory, page), 'utf8')),
+  ]);
+
+  const withTheDefault = texts.filter(([, text]) => asAWord(catalogueName).test(text));
+  if (withTheDefault.length > 0) {
+    throw new ExportError(
+      `These pages show the name in the message catalogue, not the one in PRODUCT_NAME: ${withTheDefault.map(([page]) => page).join(', ')}. The setting did not reach the build that made them. Nothing is shipped from it.`,
+    );
+  }
+  if (!texts.some(([, text]) => text.includes(productName))) {
+    throw new ExportError(
+      `No page in ${directory} shows the name in PRODUCT_NAME. The setting did not reach the build that made them. Nothing is shipped from it.`,
     );
   }
 }

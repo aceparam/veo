@@ -5,6 +5,7 @@ import {
   featureFlagsSchema,
   versionSchema,
 } from '@app/contract';
+import { isCatalogueProductName, PRODUCT_NAME_RULE, productNameProblem } from '@app/i18n';
 import { z } from 'zod';
 
 import { PLACEHOLDER_SIGN_IN_CODE_KEY, SIGN_IN_CODE_KEY_MIN_LENGTH } from '../secrets/index.ts';
@@ -66,6 +67,13 @@ export interface Configuration {
   /** Where the member web app is served, with no trailing slash. Invitation links start with it. */
   readonly memberAppUrl: string;
   readonly contact: Contact;
+  /**
+   * The product's display name as the deployment gave it: the name emails
+   * are sent under and the name in their text. `null` when none is
+   * configured, which is only allowed with the development sender: the
+   * message catalogue's own name, a codename, is then used.
+   */
+  readonly productName: string | null;
   /**
    * What a person is shown at sign-up, each at its current version, or `null`
    * when none is configured: sign-up is then unavailable.
@@ -253,6 +261,10 @@ const environmentSchema = z.object({
       error: 'must be a whole number of working days from 1 to 99',
     })
     .transform(Number),
+  PRODUCT_NAME: z
+    .string()
+    .refine((value) => productNameProblem(value) === null, { error: PRODUCT_NAME_RULE })
+    .optional(),
   DOCUMENT_TERMS_VERSION: documentVersion().optional(),
   DOCUMENT_TERMS_URL: documentAddress().optional(),
   DOCUMENT_PRIVACY_NOTICE_VERSION: documentVersion().optional(),
@@ -355,6 +367,19 @@ function problemsBetween(values: z.infer<typeof environmentSchema>): Configurati
   }
 
   if (realSender) {
+    // A service that sends real email is a deployment, and a deployment runs
+    // under its own name: never under the catalogue's, which is a codename.
+    if (values.PRODUCT_NAME === undefined) {
+      problems.push({
+        variable: 'PRODUCT_NAME',
+        problem: `is required when ${WITH_A_REAL_SENDER}: it is the name emails are sent under, and the name in the message catalogue is a codename`,
+      });
+    } else if (isCatalogueProductName(values.PRODUCT_NAME)) {
+      problems.push({
+        variable: 'PRODUCT_NAME',
+        problem: `must not be, or contain as a word, the name in the message catalogue, which is a codename, when ${WITH_A_REAL_SENDER}`,
+      });
+    }
     if (skipsCertificateCheck(values.DATABASE_URL)) {
       problems.push({
         variable: 'DATABASE_URL',
@@ -489,6 +514,7 @@ export function loadConfiguration(environment: Environment): Configuration {
     memberAppOrigin: values.MEMBER_APP_ORIGIN,
     memberAppUrl: values.MEMBER_APP_URL,
     contact: { email: values.CONTACT_EMAIL, replyDays: values.CONTACT_REPLY_DAYS },
+    productName: values.PRODUCT_NAME ?? null,
     documents: documentsOf(values),
   };
 }

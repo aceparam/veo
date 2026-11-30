@@ -11,10 +11,10 @@
 #   gate     no secret. Stops unless this run is for the head of main and the
 #            checks (ci.yml) passed for exactly that commit.
 #   build    builds the two images from that commit and publishes them to the
-#            registry, where they are private. It needs the domain and the
-#            contact address, which are compiled into the web image. It reads
-#            them from the environment `pilot-settings`, which holds no key
-#            and waits for nobody.
+#            registry, where they are private. It needs the domain, the name
+#            the product runs under and the contact address, which are
+#            compiled into the web image. It reads them from the environment
+#            `pilot-settings`, which holds no key and waits for nobody.
 #   deploy   asks the server, over SSH, to deploy the two images by their
 #            digests. It holds the deploy key and nothing else: it checks out
 #            nothing and runs no action, only the commands written below.
@@ -23,6 +23,7 @@
 #
 #   pilot-settings   used by `build` here and by monitor.yml. Limited to the
 #                    main branch, NO required reviewers. Secrets: DOMAIN,
+#                    PRODUCT_NAME (read by `build` here and by nothing else),
 #                    CONTACT_EMAIL, and SERVER_ADDRESS (for monitor.yml only).
 #                    Variables, which are not secret: CONTACT_REPLY_DAYS,
 #                    HSTS_MAX_AGE, MINIMUM_VERSION_ANDROID,
@@ -42,7 +43,10 @@
 #
 # WHAT REACHES THIS LOG, which anyone can read: the two digests, and one line
 # from the server, "deploy: ok" or "deploy: failed (<kind>)". Never a line of
-# a log, a setting, the domain or an address.
+# a log, a setting, the domain, the product's name or an address. The name
+# is a secret of the environment for that reason alone: every visitor sees
+# it, but this repository and its logs must not tie it to the codename, and
+# GitHub blanks a secret's value wherever a log would show it.
 #
 # No secret of the running service is in GitHub at all: those exist on the
 # server only.
@@ -140,10 +144,13 @@ jobs:
 
       # The settings are handed over by name: each value is taken from the
       # environment, so none is on a command line or in this log. A setting
-      # that is missing or unusable stops the build, named, without its value.
+      # that is missing or unusable stops the build, named, without its value:
+      # so does a product name that is the codename, or pages that do not
+      # show the name they were given.
       - name: Build the web image
         env:
           DOMAIN: ${{ secrets.DOMAIN }}
+          PRODUCT_NAME: ${{ secrets.PRODUCT_NAME }}
           CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
           CONTACT_REPLY_DAYS: ${{ vars.CONTACT_REPLY_DAYS }}
           HSTS_MAX_AGE: ${{ vars.HSTS_MAX_AGE || '86400' }}
@@ -155,6 +162,7 @@ jobs:
         run: >-
           docker build --quiet --file deploy/web.Dockerfile
           --build-arg DOMAIN
+          --build-arg PRODUCT_NAME
           --build-arg CONTACT_EMAIL
           --build-arg CONTACT_REPLY_DAYS
           --build-arg HSTS_MAX_AGE

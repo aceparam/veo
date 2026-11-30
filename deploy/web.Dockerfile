@@ -2,16 +2,18 @@
 # the static exports of the member web app and the public site. Build it from
 # the repository root, with the deployment's settings as build arguments:
 #
-#   docker build --file deploy/web.Dockerfile --tag app-web \
-#     $(node deploy/tools/settings.mjs build-args deploy/settings.env) .
+#   mapfile -t settings < <(node deploy/tools/settings.mjs build-args deploy/settings.env)
+#   docker build --file deploy/web.Dockerfile --tag app-web "${settings[@]}" .
 #
 # The exports are built here, inside the image build, from the settings and
-# from nothing on the machine that builds: the API address and the contact
-# details are compiled into the member app from the same settings the API is
-# given (deploy/tools/settings.mjs), and the public site is built as a preview,
-# so that no page of it is indexable. An image is therefore built for one
-# domain. The image CI tests is built for a ".localhost" domain from this same
-# file; the one that is deployed differs from it in those settings only.
+# from nothing on the machine that builds: the API address, the contact
+# details and the name the product runs under are compiled into the member
+# app from the same settings the API is given (deploy/tools/settings.mjs),
+# and the public site is built under that name and as a preview, so that no
+# page of it is indexable. An image is therefore built for one domain and one
+# name. The image CI tests is built for a ".localhost" domain and a made-up
+# name from this same file; the one that is deployed differs from it in those
+# settings only.
 #
 # Both base images are pinned by digest, and the Node version is the one in
 # .node-version; scripts/image-pinning.test.mjs fails if either stops being
@@ -48,9 +50,13 @@ COPY apps/member apps/member
 COPY apps/site apps/site
 COPY deploy/tools deploy/tools
 
-# The settings. The first three are required: export-member.mjs stops the
-# build, naming the one at fault, when one is missing or unusable.
+# The settings. The first four are required: export-member.mjs stops the
+# build, naming the one at fault and never its value, when one is missing or
+# unusable. PRODUCT_NAME is the name the product runs under: a build without
+# one, or with the message catalogue's own name, which is a codename, stops
+# here, and so does one whose pages turn out not to show it.
 ARG DOMAIN
+ARG PRODUCT_NAME
 ARG CONTACT_EMAIL
 ARG CONTACT_REPLY_DAYS
 

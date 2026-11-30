@@ -73,12 +73,18 @@ extract_settings() {
   compose run --rm --no-deps -T settings > "$found" 2>> "$LOG_FILE" < /dev/null || return 1
   [[ -s "$found" ]] || return 1
   # Lines of NAME=value and nothing else: no quote, space or `$` that
-  # whatever reads the file could take for more than text. And only names
+  # whatever reads the file could take for more than text. One value may
+  # hold spaces, the name the product runs under, and only as single spaces
+  # or single hyphens between words of letters and digits. And only names
   # that are settings of the API (lib.sh): the file becomes the environment
   # of the API's container, where other names mean other things.
   local name known
   while IFS= read -r line; do
-    [[ "$line" =~ ^[A-Z][A-Z0-9_]*=[A-Za-z0-9._~:/@%+,=-]*$ ]] || return 1
+    if [[ "$line" == PRODUCT_NAME=* ]]; then
+      [[ "$line" =~ ^PRODUCT_NAME=[A-Za-z0-9]+([\ -][A-Za-z0-9]+)*$ ]] || return 1
+    else
+      [[ "$line" =~ ^[A-Z][A-Z0-9_]*=[A-Za-z0-9._~:/@%+,=-]*$ ]] || return 1
+    fi
     known=0
     for name in "${API_SETTING_NAMES[@]}"; do
       [[ "${line%%=*}" == "$name" ]] && known=1

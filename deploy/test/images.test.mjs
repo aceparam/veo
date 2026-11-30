@@ -1,11 +1,12 @@
 // Tests of the two images as built (tasks 3.1 to 3.4 of
 // deploy-invite-only-pilot). They start real containers, so they need a
-// container daemon and the two images, built for the domain "localhost":
+// container daemon and the two images, built for the domain "localhost" and
+// under a made-up product name, which these tests look for:
 //
 //   docker build --file deploy/api.Dockerfile --tag app-api:ci .
 //   docker build --file deploy/web.Dockerfile --tag app-web:ci \
-//     --build-arg DOMAIN=localhost --build-arg CONTACT_EMAIL=help@example.com \
-//     --build-arg CONTACT_REPLY_DAYS=2 .
+//     --build-arg DOMAIN=localhost --build-arg "PRODUCT_NAME=Pilot Name" \
+//     --build-arg CONTACT_EMAIL=help@example.com --build-arg CONTACT_REPLY_DAYS=2 .
 //   pnpm test:images          (or: node --test deploy/test/images.test.mjs)
 //
 // API_IMAGE and WEB_IMAGE name other tags. `pnpm test` does not run this file.
@@ -29,6 +30,8 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import tls from 'node:tls';
 
+import { en } from '../../packages/i18n/src/en.ts';
+import { readableTextOf } from '../tools/check-export.mjs';
 import { makeAuthorityAndCertificate } from './lib/certificates.mjs';
 
 const API_IMAGE = process.env.API_IMAGE || 'app-api:ci';
@@ -41,6 +44,15 @@ const POSTGRES_IMAGE =
 const MEMBER = 'app.localhost';
 const SITE = 'localhost';
 const WWW = 'www.localhost';
+
+/**
+ * The name the web image under test is built to run under. It is made up. A
+ * deployment's real name is written nowhere in the repository.
+ */
+const PRODUCT_NAME = 'Pilot Name';
+/** The name in the message catalogue: a codename, which no deployed page or email may show. */
+const CATALOGUE_NAME = en['product.name'];
+const theCatalogueName = new RegExp(`(?<![A-Za-z0-9])${CATALOGUE_NAME}(?![A-Za-z0-9])`, 'i');
 
 const LONG_LIVED = 'public, max-age=31536000, immutable';
 const MEMBER_POLICY =
@@ -118,6 +130,7 @@ const deployedSettings = {
   CORS_ALLOWED_ORIGINS: `https://${MEMBER}`,
   MEMBER_APP_ORIGIN: `https://${MEMBER}`,
   MEMBER_APP_URL: `https://${MEMBER}`,
+  PRODUCT_NAME,
   MINIMUM_VERSION_ANDROID: '0.1.0',
   MINIMUM_VERSION_IOS: '0.1.0',
   CONTACT_EMAIL: 'help@example.com',
@@ -340,6 +353,72 @@ describe('the API image', () => {
     );
     assert.equal(status, 1, output);
     assert.match(output, /EMAIL_SENDER/);
+  });
+
+  // A deployment runs under a name of its own. The image can only run as a
+  // deployment (the development sender is refused in it, above), so it can
+  // never send email under the name in the message catalogue.
+  it('refuses to start without a product name, naming the setting', () => {
+    const without = { ...deployedSettings };
+    delete without.PRODUCT_NAME;
+    for (const nothing of [[], ['--env', 'PRODUCT_NAME='], ['--env', 'PRODUCT_NAME=   ']]) {
+      const { status, output } = dockerRun(
+        ...environmentOf({
+          ...without,
+          SIGN_IN_CODE_KEY: randomBytes(48).toString('base64url'),
+          RESEND_API_KEY: `re_${randomBytes(18).toString('hex')}`,
+        }),
+        ...nothing,
+        '--env',
+        `DATABASE_URL=${databaseUrl}`,
+        API_IMAGE,
+      );
+      assert.equal(status, 1, output);
+      assert.match(output, /The API cannot start/);
+      assert.match(output, /- PRODUCT_NAME is required when EMAIL_SENDER is not "development"/);
+      assert.doesNotMatch(output, /listening/);
+      assert.doesNotMatch(output, theCatalogueName);
+    }
+  });
+
+  it('refuses to start under the name in the message catalogue, in any letter case, naming the setting and not the name', () => {
+    for (const name of [
+      CATALOGUE_NAME,
+      CATALOGUE_NAME.toLowerCase(),
+      CATALOGUE_NAME.toUpperCase(),
+      `${CATALOGUE_NAME} Club`,
+    ]) {
+      const { status, output } = dockerRun(
+        ...settings,
+        '--env',
+        `PRODUCT_NAME=${name}`,
+        '--env',
+        `DATABASE_URL=${databaseUrl}`,
+        API_IMAGE,
+      );
+      assert.equal(status, 1, output);
+      assert.match(output, /- PRODUCT_NAME must not be, or contain as a word, the name in/);
+      assert.doesNotMatch(output, /listening/);
+      assert.doesNotMatch(output, theCatalogueName);
+      assert.doesNotMatch(output, /Club/);
+    }
+  });
+
+  it('refuses to start under a name that could not be written before an address, without repeating it', () => {
+    for (const name of ['Pilot, Name', 'Pilot <x@example.com>', 'Pilot_Name', 'P'.repeat(31)]) {
+      const { status, output } = dockerRun(
+        ...settings,
+        '--env',
+        `PRODUCT_NAME=${name}`,
+        '--env',
+        `DATABASE_URL=${databaseUrl}`,
+        API_IMAGE,
+      );
+      assert.equal(status, 1, output);
+      assert.match(output, /- PRODUCT_NAME may hold only unaccented letters and digits/);
+      assert.doesNotMatch(output, /listening/);
+      assert.ok(!output.includes(name), 'the refusal repeats the name');
+    }
   });
 
   it('refuses to start with the real sender and a database address that skips the certificate check', () => {
@@ -692,6 +771,42 @@ describe('the web image', () => {
         Number(scripts) >= 1,
         'no script of the member app holds the configured API address',
       );
+    });
+
+    it('is built under one name, which its pages show and which it hands the API', () => {
+      const handed = dockerRun(
+        '--entrypoint',
+        'cat',
+        WEB_IMAGE,
+        '/etc/deployment/api-settings.env',
+      ).output;
+      assert.match(
+        handed,
+        new RegExp(`^PRODUCT_NAME=${PRODUCT_NAME}$`, 'm'),
+        'this test needs an image built with --build-arg "PRODUCT_NAME=Pilot Name"',
+      );
+      // Every page of both exports, as a person reads it: the name it was
+      // built under is there, and the name in the message catalogue is not.
+      const pages = docker('exec', web, 'sh', '-c', 'find /srv -name "*.html"').split('\n');
+      assert.ok(pages.length >= 7, pages.join(' '));
+      for (const page of pages) {
+        const text = readableTextOf(docker('exec', web, 'cat', page));
+        assert.doesNotMatch(text, theCatalogueName, page);
+        assert.ok(text.includes(PRODUCT_NAME), `${page} does not say the name`);
+      }
+      // The public site is rendered when the image is built and carries no
+      // catalogue: nothing in it holds the catalogue's name at all.
+      const inTheSite = docker(
+        'exec',
+        web,
+        'sh',
+        '-c',
+        `grep -rliw '${CATALOGUE_NAME}' /srv/site | wc -l`,
+      );
+      assert.equal(inTheSite, '0');
+      // The name is not in the image's own description, which a registry shows.
+      const described = docker('image', 'inspect', '--format', '{{json .Config}}', WEB_IMAGE);
+      assert.ok(!described.includes(PRODUCT_NAME), "the image's description holds the name");
     });
 
     it('holds no address of a development machine, no robots.txt and no hidden surprise', () => {

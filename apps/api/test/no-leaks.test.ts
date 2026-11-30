@@ -1,6 +1,5 @@
 import type { RouteName } from '@app/contract';
 import { apiPaths } from '@app/contract';
-import { en } from '@app/i18n';
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -38,6 +37,7 @@ import {
   codeHandedOver,
   startResendStub,
   TEST_FROM_ADDRESS,
+  TEST_FROM_NAME,
   TEST_SENDING_CREDENTIAL,
   VENDOR_ANSWER_MARKER,
 } from './support/resend-stub.ts';
@@ -490,6 +490,7 @@ describe('the running service with the real email sender', () => {
       EMAIL_SENDER: 'resend',
       RESEND_API_KEY: TEST_SENDING_CREDENTIAL,
       EMAIL_FROM: TEST_FROM_ADDRESS,
+      PRODUCT_NAME: TEST_FROM_NAME,
       TRUSTED_PROXY_HEADER: 'X-Real-Client-Address',
       DATABASE_URL: encrypted.url,
     };
@@ -516,6 +517,9 @@ describe('the running service with the real email sender', () => {
       TEST_SENDING_CREDENTIAL,
       VENDOR_ANSWER_MARKER,
       TEST_FROM_ADDRESS,
+      // The name the service runs under is a setting like the others, and
+      // the service prints none of them.
+      TEST_FROM_NAME,
     ]);
     const request = (
       path: string,
@@ -570,7 +574,7 @@ describe('the running service with the real email sender', () => {
       ).toBe(202);
       await expect.poll(() => stub.requests.length).toBe(3);
       expect(stub.requests[2]?.json).toMatchObject({
-        from: `${en['product.name']} <${TEST_FROM_ADDRESS}>`,
+        from: `${TEST_FROM_NAME} <${TEST_FROM_ADDRESS}>`,
         to: [ASHA],
       });
       expect(stub.requests[2]?.headers.authorization).toBe(`Bearer ${TEST_SENDING_CREDENTIAL}`);

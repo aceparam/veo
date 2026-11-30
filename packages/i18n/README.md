@@ -14,28 +14,62 @@ is consumed as source: there is no build step.
 
 ## The product name
 
-The product's display name is written once, in the `product.name` entry of
-`src/en.ts`. Every other message refers to it with the `{productName}`
-placeholder, which the lookup fills in. The current name is a codename;
-renaming the product is a change to that one line. A unit test fails if the
-name is written into any other entry.
+The catalogue's `product.name` entry, in `src/en.ts`, is the product's
+display name where nothing else is said. It is a **codename**. Every other
+message refers to the name with the `{productName}` placeholder, which the
+lookup fills in. A unit test fails if the name is written into any other
+entry, and a tool test (`scripts/product-name.test.mjs`) if it is written
+anywhere else in the repository's code.
 
-The name is also the name emails are sent under: the API writes it before
-the sending address. For that it may hold only unaccented letters, digits
-and single spaces between words. With any other name the API's tests fail
-and its real email sender refuses to start; see "Sending email" in
-`apps/api/README.md`.
+A deployment runs under **another name, which is written nowhere in this
+repository**. It is a setting of the build, `PRODUCT_NAME`, and it reaches
+the wording in one way only: the lookup is created with it, as
+`createTranslator(languages, undefined, { productName })` (the first example
+below shows it).
+
+With a product name, `t('product.name')` returns that name and `{productName}`
+is filled with it in every message. With none (or only spaces), the
+catalogue's entry is used. Nothing replaces text after a message has been
+looked up, and no screen or email holds a name of its own. Each surface
+creates its one lookup this way:
+
+| Surface     | Where the lookup is created             | Where the name comes from                                                                                        |
+| ----------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Public site | `apps/site/src/wording.ts`              | `PRODUCT_NAME` in the environment of the build that renders the pages.                                           |
+| Member app  | `apps/member/src/i18n.ts`               | The configuration Expo compiles into the app, where `apps/member/app.config.ts` puts the build's `PRODUCT_NAME`. |
+| API         | `apps/api/src/modules/sign-in/email.ts` | `PRODUCT_NAME` in the service's configuration, which a deployment's web image hands it.                          |
+
+A developer's machine, the tests, the Pages preview and the Android debug
+build are given no name and show the catalogue's. `deploy/README.md` says
+how a deployment is given one, and what refuses a deployment without.
+
+**What a supplied name may be** is decided here, in `src/product-name.ts`,
+for the tool that builds a deployment and for the API alike:
+
+- `productNameProblem(name)`: `null` for unaccented letters and digits in
+  words joined by single spaces or single hyphens, of at most
+  `PRODUCT_NAME_MAX_LENGTH` (30) characters; otherwise `'characters'` or
+  `'too_long'`. The name is also the name emails are sent under, written
+  before the sending address without quoting, and none of these characters
+  needs quoting there. `PRODUCT_NAME_RULE` is the rule as a sentence.
+- `isCatalogueProductName(name)`: whether a name is the catalogue's own, in
+  any letter case, alone or as one of the words. A deployment's build and
+  its API refuse such a name: a deployment never runs under the codename.
+
+The catalogue's own name is held to the same form: the API's tests fail
+when it would not pass, since it is what a developer's service sends under.
 
 ## Entry points
 
 ### `@app/i18n`
 
-| Export                                                                                            | What it is                                                                                                                                                                                      |
-| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createTranslator(requested?, catalogues?)`                                                       | Returns `{ locale, t }`. `t(key, params?)` gives the wording for a key with `{name}` placeholders filled in. `locale` is the supported locale that was matched, for the declared page language. |
-| `resolveLocale(requested, catalogues?)`                                                           | Matches a language tag, or a list of them in order of preference, to a supported locale. `hi-IN` matches `hi`. No match gives `en`.                                                             |
-| `en`, `catalogues`, `fallbackLocale`                                                              | The English catalogue, all shipped catalogues, and `'en'`.                                                                                                                                      |
-| `MessageKey`, `Catalogue`, `Catalogues`, `Locale`, `MessageParams`, `Translator`, `LocaleRequest` | Types. `MessageKey` is the union of every key, so a mistyped key is a compile error.                                                                                                            |
+| Export                                                                                                                                        | What it is                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createTranslator(requested?, catalogues?, settings?)`                                                                                        | Returns `{ locale, t }`. `t(key, params?)` gives the wording for a key with `{name}` placeholders filled in. `locale` is the supported locale that was matched, for the declared page language. `settings.productName` is the name a build supplies; see above. |
+| `productNameProblem`, `isCatalogueProductName`, `PRODUCT_NAME_SETTING`, `PRODUCT_NAME_MAX_LENGTH`, `PRODUCT_NAME_RULE`                        | What a supplied product name may be, and the name of the setting it is read from.                                                                                                                                                                               |
+| `resolveLocale(requested, catalogues?)`                                                                                                       | Matches a language tag, or a list of them in order of preference, to a supported locale. `hi-IN` matches `hi`. No match gives `en`.                                                                                                                             |
+| `en`, `catalogues`, `fallbackLocale`                                                                                                          | The English catalogue, all shipped catalogues, and `'en'`.                                                                                                                                                                                                      |
+| `MessageKey`, `Catalogue`, `Catalogues`, `Locale`, `MessageParams`, `Translator`, `TranslatorSettings`, `LocaleRequest`, `ProductNameProblem` | Types. `MessageKey` is the union of every key, so a mistyped key is a compile error.                                                                                                                                                                            |
 
 ## Example
 
@@ -53,8 +87,17 @@ export const pageLanguage = locale;
 /** "Cannot connect" */
 export const title = t('member.cannotConnect.title');
 
-/** The product name is filled in from the catalogue. */
+/** The product name is filled in: the catalogue's, when the lookup was created with no other. */
 export const body = t('member.cannotConnect.body');
+
+/**
+ * A build that was given a name of its own creates the lookup with it. The
+ * name comes from the build's setting, never from a line of code: this one
+ * is an example.
+ */
+export function wordingFor(productName: string | undefined) {
+  return createTranslator('en', undefined, { productName });
+}
 ```
 
 Values the screen or the email supplies:
@@ -108,7 +151,7 @@ export function signInEmail(code: string, contactAddress: string, replyDays: num
 
 | Keys                      | Used for                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `product.name`            | The product's display name.                                                                                                                                                                                                                                                                                                                       |
+| `product.name`            | The product's display name where a build supplies no other: a codename.                                                                                                                                                                                                                                                                           |
 | `member.home.*`           | Member app home screen: the product name, a statement that the service is being prepared, the address the person is signed in with (`signedInAs`) and the way to their account (`account`).                                                                                                                                                       |
 | `member.loading.*`        | Member app start-up, announced to screen readers.                                                                                                                                                                                                                                                                                                 |
 | `member.cannotConnect.*`  | Member app when the service cannot be reached: title, explanation, retry button. A form that cannot reach the service says `member.cannotConnect.body` too.                                                                                                                                                                                       |
@@ -132,8 +175,9 @@ export function signInEmail(code: string, contactAddress: string, replyDays: num
 
 ### Values a message needs
 
-`{productName}` is filled in by the lookup. Every other placeholder is a value
-the screen or the email passes to `t`. A test fails if a message uses a
+`{productName}` is filled in by the lookup, with the name it was created
+with or the catalogue's. Every other placeholder is a value the screen or the
+email passes to `t`. A test fails if a message uses a
 placeholder that is not listed for it in `test/placeholders.ts`.
 
 | Placeholder        | In                                                                                                                  | What to pass                                                                                                          |
@@ -192,7 +236,8 @@ changes, raise the document versions in the API's settings
 ## Adding wording
 
 Add the key and its English text to `src/en.ts`. Keys are grouped by surface
-and screen. Use `{productName}` instead of writing the product name, and a
+and screen. Use `{productName}` instead of writing a product name, the
+catalogue's or any other, and a
 `{name}` placeholder for any value the screen supplies; list that placeholder
 in `test/placeholders.ts` and in the table above. For a sentence with a
 number, write one entry for 1 and one for any other number (`.one`, `.many`).

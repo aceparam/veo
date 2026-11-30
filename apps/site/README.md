@@ -66,8 +66,18 @@ while `dev` is running.
 
 Pages contain no wording of their own. Every string comes from the shared
 catalogue in `@app/i18n` (`site.landing.*` and `site.notFound.*`) through
-`src/wording.ts`, and the tests read the same catalogue, so changing a sentence
-or the product's name is a change to the catalogue only.
+`src/wording.ts`, and the tests read the same catalogue through the same
+file, so changing a sentence is a change to the catalogue only.
+
+The product's name in the catalogue is a codename. A build that is given
+the setting `PRODUCT_NAME` in its environment says that name instead:
+`src/wording.ts` creates the lookup with it while the pages are rendered,
+which is on the machine that builds and never in a browser. A deployment is
+built that way, by `deploy/tools/export-site.mjs`, which checks the name
+first and the pages afterwards; its real name is written nowhere in the
+repository (`deploy/README.md`, "The name the product runs under"). Every
+other build, the Pages preview included, is given no name and shows the
+catalogue's.
 
 The pages are built in the catalogue's default language, English, and
 `<html lang>` declares it. Because pages are rendered at build time they cannot

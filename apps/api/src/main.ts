@@ -40,6 +40,8 @@ function readConfiguration(): Configuration {
  * The email sender the configuration asks for. The one way building it can
  * fail is a product name or a sending address that cannot be written into a
  * "from" line; that stops the service with the reason, which repeats neither.
+ * The configuration refuses such a name in PRODUCT_NAME before this, so it
+ * is the catalogue's own name that would have to be at fault.
  */
 function buildEmailSender(configuration: Configuration): EmailSender {
   try {

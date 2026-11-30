@@ -9,15 +9,8 @@ import { parseInput, readJsonBody, sendError, sendTooManyRequests } from '../err
 import type { Logger } from '../logging/index.ts';
 import type { LimitSizes, RateLimiter } from '../rate-limits/index.ts';
 import { clearSessionCookie } from '../sessions/index.ts';
-import type { EmailContact, EmailSender } from '../sign-in/index.ts';
-import {
-  consumeCode,
-  deleteAccountEmail,
-  deliverCode,
-  discardCodesFor,
-  freshCode,
-  tryCode,
-} from '../sign-in/index.ts';
+import type { EmailContact, EmailSender, EmailWording } from '../sign-in/index.ts';
+import { consumeCode, deliverCode, discardCodesFor, freshCode, tryCode } from '../sign-in/index.ts';
 import type { SignedInHandler } from '../signed-in/index.ts';
 
 export interface DeletionCodeOptions {
@@ -29,6 +22,8 @@ export interface DeletionCodeOptions {
   /** The server secret that the stored form of a code is keyed with. */
   readonly key: string;
   readonly contact: EmailContact;
+  /** The emails, worded under the name the service runs as. */
+  readonly emails: EmailWording;
   /** Deletes what has been kept as long as it may be, as every request for a code does. */
   readonly purge: (now: Date) => Promise<unknown>;
   /** Replaces the time allowed for sending an email. For tests. */
@@ -65,7 +60,7 @@ export function createDeletionCodeHandler(options: DeletionCodeOptions): SignedI
         deliverCode(
           options,
           { email, purpose: 'delete_account', codeHmac: fresh.hmac.delete_account, now },
-          deleteAccountEmail(email, fresh.code, options.contact),
+          options.emails.deleteAccountEmail(email, fresh.code, options.contact),
         ),
     });
 

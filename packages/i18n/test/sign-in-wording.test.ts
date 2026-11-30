@@ -9,6 +9,11 @@ import { messagePlaceholders, placeholdersIn, sampleValues } from './placeholder
 // keys, so the lists below are the keys they can rely on.
 
 const { t } = createTranslator('en');
+// The same wording under a name a deployment might be given. It is made up:
+// the checks that a line holds "no product name" must hold for whatever name
+// a build supplies, not only for the catalogue's own.
+const ANOTHER_NAME = 'Example Name';
+const underAnotherName = createTranslator('en', undefined, { productName: ANOTHER_NAME });
 const keys = Object.keys(en) as MessageKey[];
 const say = (key: MessageKey) => t(key, sampleValues);
 
@@ -191,6 +196,7 @@ describe('the emails', () => {
       expect(en[key]).not.toMatch(/\d/);
       expect(t(key, { code: '012345' })).not.toContain('012345');
       expect(t(key)).not.toContain(en['product.name']);
+      expect(underAnotherName.t(key)).not.toContain(ANOTHER_NAME);
       expect(messagePlaceholders[key]).toBeUndefined();
     },
   );
@@ -204,6 +210,7 @@ describe('the emails', () => {
       expect(en[key]).not.toMatch(/\d/);
       expect(t(key, { code: '012345' })).not.toContain('012345');
       expect(t(key)).not.toContain(en['product.name']);
+      expect(underAnotherName.t(key)).not.toContain(ANOTHER_NAME);
       expect(messagePlaceholders[key]).toBeUndefined();
     },
   );
@@ -241,6 +248,11 @@ describe('the emails', () => {
         const said = t(key, { ...sampleValues, code: '012345' });
         expect(said, key).not.toContain('012345');
         expect(said.toLowerCase(), key).not.toContain(en['product.name'].toLowerCase());
+        // Nor the name a deployment runs under, which is not the catalogue's.
+        expect(
+          underAnotherName.t(key, { ...sampleValues, code: '012345' }).toLowerCase(),
+          key,
+        ).not.toContain(ANOTHER_NAME.toLowerCase());
         // No run of digits that could be taken for a code.
         expect(said, key).not.toMatch(/\d{3,}/);
       }

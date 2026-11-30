@@ -3,16 +3,31 @@
 //
 //   node deploy/tools/export-member.mjs <output directory>
 //
-// The settings (DOMAIN, CONTACT_EMAIL, CONTACT_REPLY_DAYS) are read from the
-// environment and checked by settings.mjs. From them come the variables the
-// app is built with, the same ones a developer sets in apps/member/.env. The
-// export is then checked: it must hold the configured API address, and no
-// address of a development machine.
+// The settings (DOMAIN, PRODUCT_NAME, CONTACT_EMAIL, CONTACT_REPLY_DAYS) are
+// read from the environment and checked by settings.mjs. From them come the
+// variables the app is built with, the same ones a developer sets in
+// apps/member/.env, and the product's name, which apps/member/app.config.ts
+// reads. The export is then checked: it must hold the configured API
+// address, show the configured name and not the message catalogue's own, and
+// hold no address of a development machine.
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { ExportError, filesContaining, requireNoDevelopmentAddress } from './check-export.mjs';
-import { memberBuildVariables, readSettings, SettingsError } from './settings.mjs';
+import { en } from '../../packages/i18n/src/en.ts';
+import {
+  ExportError,
+  filesContaining,
+  requireNoDevelopmentAddress,
+  requireProductName,
+} from './check-export.mjs';
+import {
+  memberBuildVariables,
+  readSettings,
+  SettingsError,
+  wordingBuildVariables,
+} from './settings.mjs';
 
 const MEMBER_DIRECTORY = path.join(import.meta.dirname, '..', '..', 'apps', 'member');
 
@@ -25,18 +40,36 @@ function main() {
   const directory = path.resolve(output);
   const settings = readSettings(process.env);
 
+  // The bundler keeps what it has compiled, and what it keeps does not know
+  // which name it was compiled with: a store filled by another build would
+  // hand this one that build's name, and this build would leave its own
+  // behind for the next. So this export has a store to itself, which is
+  // empty before and removed afterwards.
+  const store = mkdtempSync(path.join(tmpdir(), 'member-export-'));
   const expo = path.join(MEMBER_DIRECTORY, 'node_modules', 'expo', 'bin', 'cli');
-  const built = spawnSync(
-    process.execPath,
-    [expo, 'export', '--platform', 'web', '--output-dir', directory],
-    {
-      cwd: MEMBER_DIRECTORY,
-      // Given in the environment, these win over an apps/member/.env, so the
-      // export is the same whatever file a machine happens to have.
-      env: { ...process.env, ...memberBuildVariables(settings), EXPO_NO_TELEMETRY: '1', CI: '1' },
-      stdio: 'inherit',
-    },
-  );
+  let built;
+  try {
+    built = spawnSync(
+      process.execPath,
+      [expo, 'export', '--platform', 'web', '--output-dir', directory],
+      {
+        cwd: MEMBER_DIRECTORY,
+        // Given in the environment, these win over an apps/member/.env, so the
+        // export is the same whatever file a machine happens to have.
+        env: {
+          ...process.env,
+          ...memberBuildVariables(settings),
+          ...wordingBuildVariables(settings),
+          EXPO_METRO_CACHE_OUTPUT_DIR: store,
+          EXPO_NO_TELEMETRY: '1',
+          CI: '1',
+        },
+        stdio: 'inherit',
+      },
+    );
+  } finally {
+    rmSync(store, { recursive: true, force: true });
+  }
   if (built.error) throw built.error;
   if (built.status !== 0) {
     throw new ExportError(`The member export failed with exit status ${String(built.status)}.`);
@@ -47,8 +80,11 @@ function main() {
       'The member export does not hold the configured API address (https://app.DOMAIN). It would call somewhere else, or nowhere.',
     );
   }
+  requireProductName(directory, settings.productName, en['product.name']);
   requireNoDevelopmentAddress(directory);
-  console.log(`The member export is in ${directory}, built for the configured domain.`);
+  console.log(
+    `The member export is in ${directory}, built for the configured domain and under the configured name.`,
+  );
   return 0;
 }
 

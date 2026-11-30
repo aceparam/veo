@@ -5,19 +5,25 @@
 //
 // The site is built as plain files, served from the root of its own domain,
 // and as a preview in the sense of apps/site/README.md (SITE_PREVIEW=1): while
-// the product runs under a holding name, no page of it may be indexed. The
-// export is then checked for exactly that, for a robots.txt, which must not
-// exist, and for the address of a development machine.
+// the product runs under a holding name, no page of it may be indexed. That
+// name is the setting PRODUCT_NAME, read from the environment and checked by
+// settings.mjs with the rest; apps/site/src/wording.ts reads it while the
+// pages are rendered. The export is then checked: every page closed to
+// search engines, the configured name shown and not the message catalogue's
+// own, no robots.txt, and no address of a development machine.
 import { spawnSync } from 'node:child_process';
 import { cpSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
+import { en } from '../../packages/i18n/src/en.ts';
 import {
   ExportError,
   requireEveryPageNotIndexable,
   requireNoDevelopmentAddress,
   requireNoRobotsFile,
+  requireProductName,
 } from './check-export.mjs';
+import { readSettings, SettingsError, wordingBuildVariables } from './settings.mjs';
 
 const SITE_DIRECTORY = path.join(import.meta.dirname, '..', '..', 'apps', 'site');
 
@@ -28,12 +34,14 @@ function main() {
     return 2;
   }
   const directory = path.resolve(output);
+  const settings = readSettings(process.env);
 
   const next = path.join(SITE_DIRECTORY, 'node_modules', 'next', 'dist', 'bin', 'next');
   const built = spawnSync(process.execPath, [next, 'build'], {
     cwd: SITE_DIRECTORY,
     env: {
       ...process.env,
+      ...wordingBuildVariables(settings),
       SITE_STATIC_EXPORT: '1',
       SITE_PREVIEW: '1',
       // The root of the host, whatever the environment says.
@@ -52,16 +60,19 @@ function main() {
   cpSync(path.join(SITE_DIRECTORY, 'out'), directory, { recursive: true });
 
   requireEveryPageNotIndexable(directory);
+  requireProductName(directory, settings.productName, en['product.name']);
   requireNoRobotsFile(directory);
   requireNoDevelopmentAddress(directory);
-  console.log(`The site export is in ${directory}: a preview, with no page indexable.`);
+  console.log(
+    `The site export is in ${directory}: a preview, with no page indexable, under the configured name.`,
+  );
   return 0;
 }
 
 try {
   process.exitCode = main();
 } catch (error) {
-  if (!(error instanceof ExportError)) throw error;
+  if (!(error instanceof SettingsError) && !(error instanceof ExportError)) throw error;
   console.error(error.message);
   process.exitCode = 1;
 }

@@ -173,6 +173,45 @@ browser already refuses to call an `http` API from a page served over
 Everything in a variable whose name starts with `EXPO_PUBLIC_` is compiled
 into the app and can be read by anyone who has it. Never put a secret there.
 
+### The name the product runs under
+
+The screens say the product's name from the message catalogue, which is a
+codename, unless the build was given another: the setting `PRODUCT_NAME`. It
+is not an `EXPO_PUBLIC_` variable and is not in `.env.example`: a developer,
+the tests and the Android debug build never set it. A deployment does, and
+its real name is written nowhere in the repository
+(`deploy/README.md`, "The name the product runs under").
+
+`app.config.ts` reads `PRODUCT_NAME` from the environment of the build. With
+one, it becomes the app's display name and travels in the configuration's
+`extra.productName`, which Expo compiles into the app; `src/i18n.ts` reads it
+there (`expo-constants`) and creates the wording with it. Without one,
+nothing is added and the wording uses the catalogue's name. The app holds no
+rule for what a name may be: the tool that builds a deployment checks it
+before the export starts.
+
+Two things to know before building with it:
+
+- **The bundler does not notice that the name changed.** It keeps what it
+  compiled, and the configuration is not part of what it compares. A second
+  export on the same machine under another name, or under none, shows the
+  earlier name. `deploy/tools/export-member.mjs` gives each export an empty
+  store of its own for that reason and then checks which name the pages
+  show. An export made any other way needs `expo export --clear`, before it
+  and again before the next ordinary export.
+- **Android and iOS.** A native build made today shows the catalogue's name,
+  as its label and on its screens. The same two files would carry
+  `PRODUCT_NAME` into a native build if it were in the environment of that
+  build, but nobody has made such a build or run one on a device, and
+  nothing refuses a native build without it. That has to be built and
+  checked before any native build is distributed.
+
+The browser tests of the one-origin run (`pnpm test:one-origin`) create
+their own wording with the made-up name the web image under test is built
+with: `scripts/one-origin.mts` passes it to them as `TEST_PRODUCT_NAME`
+(`e2e/support/wording.ts`). Every other test run tests an export without a
+name.
+
 The app has no store listing yet, which is why the store addresses default to
 each store's front page. Set them when the listings exist.
 
@@ -562,8 +601,9 @@ anywhere.
   `useAnnounce()`, and never clear what the person typed. Send a form through
   `useSubmission()`, so it cannot be sent twice, and show `problemMessage()`
   for a failure that is not about a field.
-- Take wording from `t` in `src/i18n.ts`. Add new messages to `@app/i18n`. The
-  product name is never written in this app; a test fails if it is.
+- Take wording from `t` in `src/i18n.ts`. Add new messages to `@app/i18n`. No
+  product name is ever written in this app, the catalogue's or a
+  deployment's; a test fails if the catalogue's is.
 - Take colours from `src/theme/tokens.ts`. When two tokens are combined in a
   new way, add the pair to `contrastPairs`, where a test holds it to 4.5 to 1.
 - Call the API through `useApi()`, so that an `update_required` answer brings

@@ -4,14 +4,17 @@
  * Keys are grouped by surface and screen. A `{name}` placeholder is replaced
  * when the message is looked up; `{productName}` is always available.
  *
- * The product's display name is written here once, in `product.name`, and
- * nowhere else in the code. The current name is a codename: renaming the
- * product is a change to that one line.
+ * `product.name` is the product's display name where a build supplies no
+ * other, and it is written here once and nowhere else in the code. It is a
+ * codename. A deployment runs under another name, which is never written in
+ * this repository: its build is given the setting PRODUCT_NAME, and each
+ * surface creates its lookup with that name (`createTranslator`, and
+ * `product-name.ts` for what such a name may be).
  *
- * The name is also the name emails are sent under, written before the
- * sending address. For that it may hold only unaccented letters, digits and
- * single spaces between words: the API's real email sender refuses any other
- * name, and its tests say so first.
+ * A name is also the name emails are sent under, written before the sending
+ * address. For that it may hold only unaccented letters and digits, in words
+ * joined by single spaces or single hyphens: the API's real email sender
+ * refuses any other name, and its tests hold this entry to that too.
  */
 export const en = {
   'product.name': 'Veo',

@@ -41,6 +41,7 @@ How to read it:
 | Deploy a new version                                         | 3       |
 | Understand why a deploy failed                               | 3.4     |
 | Change a setting (reply days, document versions, HTTPS-only) | 3.5     |
+| Change the name the pilot runs under                         | 3.6     |
 | Go back to the previous version                              | 4       |
 | Restart the service, or stop it                              | 5       |
 | Bring the server's own files up to a newer commit            | 6       |
@@ -102,9 +103,11 @@ These are short on purpose. Each is explained in the section named.
     the vendors is published** (section 18).
 16. **Never paste anything about a member to the assistant:** not an address,
     not a message they wrote, not a line that names them (section 18).
-17. **Never write the real domain, the server's address or the contact
-    address in the repository,** an issue, a pull request or a commit message.
-    The repository is public.
+17. **Never write the real domain, the name the pilot runs under, the
+    server's address or the contact address in the repository,** an issue, a
+    pull request or a commit message. The repository is public. The name is
+    typed in one place, the secret `PRODUCT_NAME` of `pilot-settings`
+    (section 3.6).
 18. **Never give the environment `pilot-settings` a reviewer or the deploy
     key, and never put anything in `production` but its three secrets**
     (section 7).
@@ -140,7 +143,7 @@ Things to know about this console:
   the screen, so type `clear` after anything you would not want read over your
   shoulder.
 - **Every command typed with `sudo` in front is noted in the system's
-  journal for 30 days,** with everything typed after it. That is why an email
+  journal for 180 days,** with everything typed after it. That is why an email
   address, an invitation code or a label is never typed after a command: the
   `pilot-` commands ask for it instead.
 - **`sudo` takes no setting typed in front of a command.** Something like
@@ -351,16 +354,80 @@ itself.
 The settings that are not secret live on GitHub, in the environment
 `pilot-settings` (checklist steps G.10 and G.11): the reply days, the three
 document versions, the HTTPS-only period (`HSTS_MAX_AGE`), the contact
-address and the domain. They are compiled into the web image, so a changed
-setting takes effect with the next deploy.
+address, the name the pilot runs under (`PRODUCT_NAME`) and the domain. They
+are compiled into the web image, so a changed setting takes effect with the
+next deploy.
 
 1. On GitHub: **Settings** → **Environments** → `pilot-settings`. Change the
    value.
 2. Deploy (sections 3.1 to 3.3). A new run builds new images with the new
    value even when `main` has not changed.
 
-Changing the domain is more than a setting: section 16. No secret of the
-running service is ever entered on GitHub: section 13.
+If the step "Build the web image" fails after a change, open it: a line
+names the setting that is missing or not allowed, never its value. Correct
+the value and start a new run.
+
+Changing the name is more than a setting once anybody but you has an
+account: section 3.6. Changing the domain is more again: section 16. No
+secret of the running service is ever entered on GitHub: section 13.
+
+### 3.6 Change the name the pilot runs under
+
+The name is one setting, the secret `PRODUCT_NAME` of `pilot-settings`
+(checklist step G.10). One build puts it in three places, which therefore
+never differ: every page of the public site, every screen of the member
+app, and the sign-in emails, as the name they come from and in their text.
+It is **not written anywhere in the repository** and you never type it
+anywhere but in that one field: not in an issue, a pull request, a commit
+message or a file. If you tell the assistant the name, it must still not
+write it down.
+
+What the name may be: unaccented letters and digits, in words joined by
+single spaces or single hyphens, 30 characters at the most. Not the
+codename, alone or as one of the words.
+
+**Before anybody but you has an account,** changing it is a setting like the
+others:
+
+1. On GitHub: **Settings** → **Environments** → `pilot-settings` →
+   **Environment secrets** → `PRODUCT_NAME` → **Update**. GitHub never shows
+   a secret again, so type the whole name, as people should read it.
+2. Deploy (sections 3.1 to 3.3).
+3. Good: `https://<domain>` and `https://app.<domain>` both show the new
+   name. Ask for a sign-in code for your own account: the email comes from
+   the new name and names it on the line with the code.
+
+Bad:
+
+- The step "Build the web image" fails with a line starting
+  `- PRODUCT_NAME`. `is not set`: the secret is missing or empty.
+  `must not be, or contain as a word, the name in the message catalogue`:
+  you typed the codename. `may hold only unaccented letters and digits …`:
+  a character that is not allowed, two spaces together, or more than 30
+  characters. `These pages show the name in the message catalogue` or
+  `No page … shows the name in PRODUCT_NAME`: the build did not use the
+  setting; say so, and do not deploy.
+- The deploy ends `deploy: failed (settings)` straight after a change that
+  added a setting: the server's files are older than the version (section
+  6). Nothing that was running was touched.
+- A page or an email still shows the old name after `deploy: ok`: reload
+  the page once (a tab opened before a deploy keeps its old scripts). If it
+  stays, say so.
+
+**Once somebody else has an account,** a new name is something they are
+told about first, as with a new domain (section 16, step 1): the sign-in
+emails will arrive from a name they have not seen, and the box they ticked
+at sign-up, and the short notice above it, name the product. The planned
+terms and privacy notice treat a change of name as a notice to members and
+not as a new agreement; until that plan is built, ask before changing the
+name. The name and the domain are meant to be the same word, so they
+normally change together: section 16.
+
+**What the name does not change:** the address of the app, anybody's
+sign-in, the database, any secret. The server learns the name from the web
+image at each deploy and keeps it in `/var/lib/pilot/api-settings.env`;
+`sudo pilot-diagnose` blanks it out of what it prints, as it does the
+domain.
 
 ## 4. Go back to the previous version
 
@@ -456,10 +523,10 @@ Other answers:
 | A line starting `COULD NOT STOP` or `COULD NOT ASK DOCKER`                                                                        | `sudo pilot-diagnose`, and share that. Nothing in this book closes the service another way: say that it must close, and that this command could not. |
 
 **Why never `docker run` or `docker compose` by hand.** On this server,
-whatever a container prints goes to the system's journal and stays 30 days,
-unless the arrangement says otherwise. The `pilot-` commands run their
+whatever a container prints goes to the system's journal and stays 180
+days, unless the arrangement says otherwise. The `pilot-` commands run their
 containers with that switched off. A command typed by hand would not: an
-invitation link it printed would sit in the journal for 30 days, and
+invitation link it printed would sit in the journal for 180 days, and
 `docker compose config` prints all three secrets on the screen. The one
 `docker` command in this book, `docker login` in section 13.6, is the only
 one you ever type.
@@ -695,7 +762,7 @@ Bad, for all four:
 - `That is not an email address.` Nothing was changed.
 - `Nothing is typed after "account:suspend". You will be asked for what it acts on.`
   You typed the address after the command. Nothing was done with it, but it
-  is now in the journal's note of that command for 30 days. Type the command
+  is now in the journal's note of that command for 180 days. Type the command
   by itself.
 - A line starting
   `REFUSED: the stored database address is not as "pilot-set-secret" writes it.`
@@ -740,20 +807,28 @@ service's do-not-send list, your request list).
 
 ## 10. Find the log lines of one request
 
-Every answer the API gives carries a **request identifier**: 36 letters,
-digits and hyphens, such as `3f2a9c1e-7b4d-4e8a-9c55-0d1e2f3a4b5c` (a made-up
-one). The API writes the same identifier in its log lines for that request.
-The identifier names a request, not a person, and the lines hold no email
-address, network address, code or secret. They are kept for 30 days,
-including across deploys.
+**You find a request by when it happened.** A member who reports a problem
+can tell you the time and what they were doing; that is all you need, and
+all they have. No screen of the app shows a reference for a request: a
+screen says, for example, "Something went wrong. Please try again." and no
+more. So never ask a member for a number or a code from their screen.
 
-**What you can and cannot get from a member.** The identifier travels with
-every answer (in the header `X-Request-Id`, and as `requestId` inside an
-error), but **the app's screens do not show it**: a screen says, for
-example, "Something went wrong. Please try again." and no more. So a member
-cannot read an identifier out to you. There are two ways to find a request.
+The API writes one line for every request, with the time, the kind of
+request and how it ended. The lines hold no email address, network address,
+code or secret, so they name nobody. They are kept for 180 days, including
+across deploys: no line is older than that, and a line is not deleted before
+it is about 178 days old.
 
-### 10.1 By time (what you will usually do)
+Each line also carries a **request identifier**: 36 letters, digits and
+hyphens, such as `3f2a9c1e-7b4d-4e8a-9c55-0d1e2f3a4b5c` (a made-up one),
+which is the same in every line written for one request. It is how you get
+from the one line you found by its time to the others of the same request
+(10.2). It travels with every answer too, in the header `X-Request-Id` and
+as `requestId` inside an error, where only somebody with a browser's
+developer tools open can read it: that is you, on your own computer (10.3),
+and never a member.
+
+### 10.1 By time (how a request is found)
 
 1. Ask the member **when** it happened, to within a few minutes, and **what
    they were doing** (signing in, entering the code, deleting the account).
@@ -774,21 +849,22 @@ cannot read an identifier out to you. There are two ways to find a request.
    every 30 seconds.
 
 4. Good: a handful of lines, one request on each, oldest first. Find the one
-   whose `route` fits what the member was doing (the table below) and whose
-   `time` fits. Its `requestId` is the identifier; 10.2 then shows every line
-   of that request.
+   whose `route` fits what the member was doing (the table in 10.4) and
+   whose `time` fits. That line is usually all you need. Its `requestId` is
+   the identifier; 10.2 shows every other line of that request.
 
 Nothing printed: no request reached the API in those minutes. Widen the
 times. If still nothing, the request never arrived: the member's connection,
 or the web server answering by itself while the API was restarting (that
 answer has no identifier).
 
-### 10.2 By identifier
+### 10.2 Every line of the request you found
 
-When you have an identifier, from 10.1 or from your own browser (10.3):
+With the identifier from the line you found in 10.1, or from your own
+browser (10.3):
 
 ```bash
-sudo journalctl -t pilot-api --since "-30 days" --output cat --no-pager | grep -F "<request identifier>"
+sudo journalctl -t pilot-api --since "-180 days" --output cat --no-pager | grep -F "<request identifier>"
 ```
 
 Good: one line or a few, the last of them the request itself. They look like
@@ -800,12 +876,12 @@ this (a made-up example of a code that was not accepted):
 ```
 
 Nothing printed: the identifier was mistyped, or the request is older than
-30 days, or it was not this service.
+180 days, or it was not this service.
 
-### 10.3 Getting an identifier yourself
+### 10.3 Getting an identifier yourself, from your own browser
 
-When you can make the problem happen with your own account, on a computer
-(a phone's browser cannot show this):
+Only for a problem you can make happen with your own account, on a computer
+(a phone's browser cannot show this, and a member is never asked to do it):
 
 1. Open `https://app.<domain>` in a desktop browser and open its developer
    tools (F12, or the browser's menu → More tools → Developer tools). Choose
@@ -1471,7 +1547,7 @@ What is lost with the old server, and what it means:
 - The certificates: the web server obtains new ones at its first start. Do
   not rebuild several times in one week: the certificate authority limits
   how many certificates it gives for the same names.
-- The journal: the last 30 days of log lines are gone. If the rebuild
+- The journal: the last 180 days of log lines are gone. If the rebuild
   follows a suspected breach, save `sudo pilot-diagnose` output first
   (section 20).
 - The deploy key, the host key and the image sign-in: made again below.
@@ -1592,8 +1668,10 @@ exists.** The API's address is compiled into a build.
 5. Publish what the change of name requires of the terms and the privacy
    notice, if the name appears in them. That is a change of its own.
 6. On GitHub, in `pilot-settings`: change the secret `DOMAIN` to the new
-   bare domain. Nothing else there changes (the contact address is not at
-   the domain).
+   bare domain, and the secret `PRODUCT_NAME` to the new name if the name
+   changes with it, as it normally does (section 3.6 says what the name may
+   be). Nothing else there changes (the contact address is not at the
+   domain). Neither is written anywhere else.
 7. `sudo pilot-set-secret RESEND_API_KEY` with the new key (section 13.3,
    steps 2 and 3; the restart comes with the deploy).
 8. Deploy (section 3). The web server obtains certificates for the three
@@ -1697,16 +1775,28 @@ Put each in your calendar. Each takes a few minutes.
    less than an hour old.
 4. The contact mailbox: delete every thread whose matter closed more than
    90 days ago (section 18).
-5. **One month after the first deploy, and once more a month later:** the
-   journal keeps nothing older than 30 days. This prints its oldest line:
+5. **The journal keeps its lines for 180 days, and no longer.** Nobody has
+   watched that happen on a server, so look every month. These print the
+   journal's oldest line and the space it takes:
 
    ```bash
    sudo journalctl --no-pager --output short-iso | head -n 1
+   sudo journalctl --disk-usage
    ```
 
-   Good: the date at the start of the line is less than 30 days ago. Write
-   the date you looked in your table. Older than 30 days: say so; the limit
-   was worked out, not watched.
+   **During the first six months** after the server was made, the oldest
+   line must be from the day the server was made (your table has the date).
+   A later date means lines are being deleted early: say so, with both
+   answers. The space is expected to grow by about 10 MB a day, towards
+   about 2 GB; the journal is allowed 8 GB. More than 4 GB, or growth of
+   more than 50 MB a day, means something is writing far more than expected
+   (most likely strangers trying the SSH port): say so, because at 8 GB the
+   oldest lines are deleted whatever their age.
+
+   **From the seventh month on,** the date at the start of the oldest line
+   must be between 178 and 180 days ago. Write the date you looked in your
+   table. Older than 180 days, or much younger than 178: say so; the limits
+   were worked out and tried at a small scale, not watched on a server.
 
 ### 17.4 After each restart of the server
 
@@ -1816,7 +1906,7 @@ What exists about one person, and where:
 | Each email the service sent them, with its text                                                                                                | 30 days, at the email service         | They have these in their own mailbox. The dashboard is expected to list them by recipient, if they ask for the list (not yet confirmed on the real service). |
 | An entry on the email service's do-not-send list, if their address bounced                                                                     | Until removed                         | Look in the dashboard; say so, and remove it.                                                                                                                |
 | What they wrote to the contact mailbox                                                                                                         | Until 90 days after the matter closed | It is their own correspondence; send the thread back if asked.                                                                                               |
-| Log lines                                                                                                                                      | 30 days                               | They hold nothing that identifies a person; there is nothing to give.                                                                                        |
+| Log lines                                                                                                                                      | 180 days                              | They hold nothing that identifies a person; there is nothing to give.                                                                                        |
 | Copies of all of the above database records in the backups                                                                                     | About a week                          | Not readable one person at a time; say that they exist and for how long.                                                                                     |
 
 If a request needs more than this (the exact times of each sign-in, for
@@ -1986,7 +2076,7 @@ know what a command or a message means.
 | `/etc/pilot/database-ca.crt`       | The certificate that proves the database is the real one. Not a secret. Replaced only as checklist steps F.1 and F.2 say; the running service reads it at every new connection, so a wrong one cuts it off from the database at once. | anyone on the server |
 | `/var/lib/pilot/current`           | The two image identifiers of the version that is running.                                                                                                                                                                             | root                 |
 | `/var/lib/pilot/previous`          | The two image identifiers of the version before.                                                                                                                                                                                      | root                 |
-| `/var/lib/pilot/api-settings.env`  | The API's settings that are not secret, copied out of the web image at each deploy. Holds the domain.                                                                                                                                 | root                 |
+| `/var/lib/pilot/api-settings.env`  | The API's settings that are not secret, copied out of the web image at each deploy. Holds the domain and the name the pilot runs under.                                                                                               | root                 |
 | `/var/lib/pilot/deploy.log`        | What the last deploy did, in detail (`deploy.log.1`: the one before). `pilot-diagnose` prints its steps.                                                                                                                              | root                 |
 | `/var/lib/pilot/start-up-finished` | The time the start-up script finished. If it is missing, the server is not to be used.                                                                                                                                                | root                 |
 | `/opt/pilot/compose.yaml`          | The container arrangement, as installed.                                                                                                                                                                                              | anyone on the server |
@@ -2000,19 +2090,19 @@ know what a command or a message means.
 The web server's certificates and their keys are in a storage volume that
 Docker keeps (`pilot_caddy-data`), which outlives every deploy and is lost
 only with the server. The log lines are in the system's journal, under the
-names `pilot-api` and `pilot-web`.
+names `pilot-api` and `pilot-web`, for 180 days.
 
 ### On GitHub
 
-| Where                                | Holds                                                                                                                                                                     |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Environment `production`             | The secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else. Only `main`; you as the only reviewer; no bypass.                                    |
-| Environment `pilot-settings`         | The secrets `DOMAIN`, `CONTACT_EMAIL`, `SERVER_ADDRESS`; the variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE` and the three `DOCUMENT_` versions. Only `main`; no reviewer. |
-| Repository variable `MONITORING`     | `on` while the monitoring check runs. Anything else switches it off.                                                                                                      |
-| Workflow **Deploy**                  | Started by hand on `main`; builds the images, waits for your approval, asks the server to deploy. (Section 3)                                                             |
-| Workflow **Monitor**                 | Every 15 minutes; opens or updates the issue "The service is not well". (Section 11)                                                                                      |
-| Packages `pilot-api` and `pilot-web` | The images, under your account. **Private**, always.                                                                                                                      |
-| Your account, personal access tokens | The image token `pilot server, read images`: `read:packages` only, 90 days.                                                                                               |
+| Where                                | Holds                                                                                                                                                                                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Environment `production`             | The secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else. Only `main`; you as the only reviewer; no bypass.                                                                                                                 |
+| Environment `pilot-settings`         | The secrets `DOMAIN`, `PRODUCT_NAME` (the name the pilot runs under, typed here and nowhere else), `CONTACT_EMAIL`, `SERVER_ADDRESS`; the variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE` and the three `DOCUMENT_` versions. Only `main`; no reviewer. |
+| Repository variable `MONITORING`     | `on` while the monitoring check runs. Anything else switches it off.                                                                                                                                                                                   |
+| Workflow **Deploy**                  | Started by hand on `main`; builds the images, waits for your approval, asks the server to deploy. (Section 3)                                                                                                                                          |
+| Workflow **Monitor**                 | Every 15 minutes; opens or updates the issue "The service is not well". (Section 11)                                                                                                                                                                   |
+| Packages `pilot-api` and `pilot-web` | The images, under your account. **Private**, always: the web image holds the domain and the name.                                                                                                                                                      |
+| Your account, personal access tokens | The image token `pilot server, read images`: `read:packages` only, 90 days.                                                                                                                                                                            |
 
 ### At the vendors, and with you
 
@@ -2023,4 +2113,4 @@ names `pilot-api` and `pilot-web`.
 | The email service's dashboard  | The sending domain, one sending key, the emails of the last 30 days, the do-not-send list.                                                                   |
 | The contact mailbox            | What members wrote. Threads deleted 90 days after the matter closed.                                                                                         |
 | Your password manager or paper | The table of the checklist, the server's root password, your request list, your incident list, the vendors' terms and breach-notice addresses (task 1.9).    |
-| Nowhere in the repository      | The real domain, the server's address, the contact address, any secret, anything about a member.                                                             |
+| Nowhere in the repository      | The real domain, the name the pilot runs under, the server's address, the contact address, any secret, anything about a member.                              |

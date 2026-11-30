@@ -23,8 +23,9 @@
 # WHERE THE API'S SETTINGS COME FROM. Three files, and nothing is written in
 # this one:
 #
-#   ${PILOT_STATE}/api-settings.env   everything that is not a secret. The web
-#                                     image is built with it inside
+#   ${PILOT_STATE}/api-settings.env   everything that is not a secret, the
+#                                     name the product runs under among it.
+#                                     The web image is built with it inside
 #                                     (deploy/web.Dockerfile), from the same
 #                                     settings as the member app, and the
 #                                     deploy script copies it out of the web
@@ -123,7 +124,7 @@ services:
       start_period: 60s
       start_interval: 2s
     # The API's lines hold no email address, network address, code or secret.
-    # They go to the system journal, which keeps them for 30 days whatever
+    # They go to the system journal, which keeps them for 180 days whatever
     # happens to the container; with Docker's own log files they would be
     # deleted at every deploy (design decision 8). Find them with
     # `journalctl -t pilot-api`.
