@@ -345,8 +345,11 @@ going back past a marked migration means restoring a backup.
   alone: the database address, which is all the migrations are given, and
   the signing key with the email credential. GitHub holds no secret of the
   running service. The API's settings that are not secret travel inside
-  the web image and are copied out of it at each deploy, so one build
-  decides both. A `set-secret` script on the
+  the web image, so one build decides both. At each deploy they are read
+  out of it, each line checked against the server's list of setting names
+  and the rule for a value (the last line too; a file with a NUL byte or a
+  carriage return is refused whole), and written out again: the API is
+  given the checked lines, never the file the image printed. A `set-secret` script on the
   server generates the signing key itself without showing it, reads the
   database address and the email credential from a hidden prompt, and
   writes the file. No secret is in the start-up script, an image or a
@@ -383,7 +386,11 @@ going back past a marked migration means restoring a backup.
   goes before about 178. It may keep 1,000 files, since its default of 100
   would have meant about 100 days, and 8 GB, where ordinary use is
   estimated at about 2 GB; a flood of lines could still fill that and push
-  the oldest out early. (The period was 30 days until the founder's
+  the oldest out early. The easiest flood is ordinary HTTPS requests: one
+  API line for each request under `/v1`, and no rate limit at the web
+  server. The size limit means the disk cannot fill; what is lost is the
+  oldest lines of every kind. `pilot-diagnose` prints the journal's size
+  and the day of its oldest line, and the weekly look reads them. (The period was 30 days until the founder's
   decision of 2026-11-30.) An error that
   nothing caught is logged as a name and a code, never a message, and the
   process stops. No container and no process on the server may write a
@@ -921,7 +928,7 @@ been observed on the real service.
 | **Database's own log and query statistics** | DigitalOcean | Error lines, whose detail can print a value such as an address; slow-statement lines with their values if `log_min_duration_statement` is not `-1`; normalised statements. `pilot-prepare-database` prints the three settings that decide this and the founder records them [config: `deploy/server/prepare-database`; `deploy/PROVISIONING.md` A.8, F.7] | The host's operation | Not stated on the pages opened [founder 1.7, 5.2] | Not by us [founder 1.7] |
 | **Server journal: API lines** | Founder's server, DigitalOcean Bangalore | Request identifier, method, route pattern, status, duration; failure names and codes; purge counts. No address, code or secret [code: `apps/api/src/modules/request-context/`, `errors/`, `last-resort/`] | To find a fault by the time of the request | No line older than 180 days while the server is running (179-day setting, daily files, up to 1,000 files and 8 GB; whole files go, so a line may go from about 178 days, or earlier if a flood of lines fills the 8 GB); the limits were watched at a scale of seconds on a developer's machine, never on a server [config: `deploy/server/start-up.sh`] | Nothing personal to erase. No per-line deletion; expiry only |
 | **Server journal: web server lines** | Same | Start, stop and certificate events naming the host names. Every line passes a filter that deletes the fields a caller's network address, user agent and requested path travel in, and the loggers that put them in message text are left out [config: `deploy/Caddyfile`]. What stays from a caller is the host name it asked for, on a line about a certificate challenge. Proved in CI for a TLS connection offering the challenge protocol; the plain-HTTP challenge path is to be searched once after the first real deploy | Operation | Same | Same |
-| **Server journal: system lines** | Same | Logins and attempts with their source addresses (the founder through the host's console, the deploy workflow, scanners); each sudo command as it was typed. Used as written, no command carries an address, code or invitation label, because each is asked for at a prompt; one typed after a command by mistake is refused but stays in sudo's line [config: `deploy/server/start-up.sh`, `deploy/server/operator`] | Security of the server | Same, so the source addresses of everyone who tries the SSH port and each sudo command line now stay 180 days. The journal has no second copy. The system's own login records also keep the time and source address of each console login, under the distribution's rotation and not the journal's [inferred, not checked on the image] | Same |
+| **Server journal: system lines** | Same | Logins and attempts with their source addresses (the founder through the host's console, the deploy workflow, scanners); each sudo command as it was typed. Used as written, no command carries an address, code or invitation label, because each is asked for at a prompt; one typed after a command by mistake is refused but stays in sudo's line, for 180 days; a secret that lands there is replaced at once [config: `deploy/server/start-up.sh`, `deploy/server/operator`] | Security of the server | Same, so the source addresses of everyone who tries the SSH port and each sudo command line now stay 180 days. The journal has no second copy. The system's own login records also keep the time and source address of each console login, under the distribution's rotation and not the journal's [inferred, not checked on the image] | Same |
 | **Server disk otherwise** | Same; disk not encrypted at rest [vendor –]; no snapshots or backups [config: `deploy/PROVISIONING.md` B] | Certificate keys; the deploy log and its predecessor, which hold the database's own message when a migration fails; the start-up log; the server's copy of the repository; the settings that are not secret (the domain, the contact address and the pilot's name); the secrets in `/etc/pilot` and again in the container runtime's records; the image token; a swap file, which can hold fragments of the API's memory. No shell history, including that of `psql`, and no crash dumps, both never run [config: `deploy/server/start-up.sh`, `deploy/compose.yaml`, `deploy/server/deploy.sh`] | Operation | Until replaced or the server is destroyed; swap has no limit | No member records are stored here on purpose; swap fragments cannot be erased selectively |
 | **Email company** (Resend) | Resend, United States; 22 sub-processors, all listed in the United States, list dated 2026-11-05 [vendor ✓]; which of them see message text is not stated | Each email: recipient address, sender name, subject, full text with the code, contact address; our server's address and the time [code: `apps/api/src/modules/sign-in/resend.ts`]. A do-not-send list of bounced or reported addresses [vendor –] | To deliver sign-in and deletion codes | 30 days on the Free, Pro and Scale plans [vendor ✓: pricing page]; the do-not-send list until removed [vendor –] [founder 1.5]. Switching off the storing of message text needs a paid plan held a month, 3,000 emails sent and a USD 50 a month add-on [vendor ✓] | Sent emails: not by us; a support request [vendor –] [founder 1.9]. Do-not-send entries: yes, in the dashboard [vendor –]. Terms forbidding the vendor's own use [founder 1.9]. Tracking off, one user, send-only credential [founder 1.5] |
 | **Image registry** (GitHub) | GitHub, United States (region not checked) | Two private images per deploy. The web image holds the domain, the contact address and the pilot name. No member data [config: `deploy/web.Dockerfile`, `.github/workflows/deploy.yml`] | To deploy | Until deleted; no clean-up is set | Not applicable. Private by default; a public package cannot be made private again [vendor ✓] |
@@ -968,6 +975,21 @@ for 180 days; the name as a build setting), with what was decided:
 - **A build could show the wrong name from a warm cache**, because the
   bundler does not notice a changed app configuration. Each export for the
   image now starts from an empty cache and checks its own pages.
+
+The security-engineer persona reviewed that commit on 2026-11-30, as the
+project's rule for the deploy files requires, reading it and running two
+small local checks. Nothing in it blocks a first deploy with only the
+founder's account. The hyphen is safe in the sender's line; the name
+reaches no log; no other job or workflow can read it; no guard or test
+was weakened.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| security-engineer | Medium, and older than the commit: a last line with no line end in the settings a web image carries skipped the server's check altogether, so a tampered image could have set, for example, the option that opens a debugger in the API and gives up its secrets. A NUL byte was seen differently by the check and by the container runtime. | Fixed (decision 8): every line is checked and the checked lines are what is written. The same mistake was found and fixed in four other places that read a file line by line. Tested with eight refused images and one accepted. |
+| security-engineer | The note on a flood of log lines named the SSH port; the easier flood is ordinary requests to the API. Advised against tighter rate limits, a quieter SSH log or fewer SSH connections, each of which loses more than it saves. | The texts are corrected and the journal's size and oldest day are in `pilot-diagnose`. Accepted for the pilot. Owed before opening further: a separate store for the containers' lines, or a copy off the server, so that a flood cannot push out the login and sudo lines. |
+| security-engineer | `pilot-diagnose` hid the pilot's name only in the letter case it was typed in; an ordinary word as a name could not be hidden without leaving gaps. | Hidden as written, in lower case and in upper case. The founder is advised to choose a made-up word of five or more letters. |
+| security-engineer | The pilot can be traced to the repository whatever is done about the codename: any sentence of the catalogue on a public page finds the public repository by search. Only the direction from the repository to the pilot is protected. | Recorded. It is what "not published, not secret" already meant. |
+| security-engineer | For other reviewers: source addresses of whoever tries the SSH port are now kept 180 days; a period relied on as an obligation can be cut short by a flood, with no second copy; the codename is distributed, though not shown, in the served scripts. | Passed to the privacy, compliance and legal personas with the review of the notice's text. |
 
 Unresolved, visible until settled:
 

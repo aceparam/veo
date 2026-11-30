@@ -27,10 +27,11 @@
 #                                     name the product runs under among it.
 #                                     The web image is built with it inside
 #                                     (deploy/web.Dockerfile), from the same
-#                                     settings as the member app, and the
-#                                     deploy script copies it out of the web
-#                                     image it is about to start. So the API
-#                                     and the member app cannot disagree.
+#                                     settings as the member app. The deploy
+#                                     script reads it out of the web image it
+#                                     is about to start, checks every line and
+#                                     writes the checked lines here. So the
+#                                     API and the member app cannot disagree.
 #   ${PILOT_ETC}/database.env         DATABASE_URL. Root only.
 #   ${PILOT_ETC}/api.env              SIGN_IN_CODE_KEY and RESEND_API_KEY. Root only.
 #

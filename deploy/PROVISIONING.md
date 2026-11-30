@@ -434,12 +434,17 @@ environment**.
     spaces or single hyphens, and 30 characters at the most. It must not be
     the codename, alone or as one of the words: a build with the codename,
     with no name, or with a name of any other form stops, and says which of
-    these it was without repeating what you typed. **It is typed here and
-    nowhere else:** not in a file of the repository, not in an issue, a pull
-    request or a commit message. It is entered as a secret, although every
-    visitor will read it, because GitHub blanks a secret's value wherever a
-    log would show it, and this repository's logs are public. If you tell the
-    assistant the name, the assistant must still never write it down.
+    these it was without repeating what you typed. **Choose a made-up word
+    of five or more letters, not an ordinary English word.** The name is
+    blanked out of everything `sudo pilot-diagnose` prints and of GitHub's
+    logs wherever its letters stand, so an ordinary or very short word would
+    leave gaps all over ordinary text, which hides nothing and shows where
+    the name was. **It is typed here and nowhere else:** not in a file of
+    the repository, not in an issue, a pull request or a commit message. It
+    is entered as a secret, although every visitor will read it, because
+    GitHub blanks a secret's value wherever a log would show it, and this
+    repository's logs are public. If you tell the assistant the name, the
+    assistant must still never write it down.
 
     `SERVER_ADDRESS` is entered twice on purpose: in `production`, where the
     deploy uses it to reach the server, and here, where the monitoring check

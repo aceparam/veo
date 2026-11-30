@@ -312,11 +312,20 @@ step "7. The journal"
 #   measured. The widest guess is the strangers: with ten times as many it
 #   is about 4.2 GB. 8 GB leaves that twice over, and is reached at about 44
 #   MB a day, every day for six months: some 75,000 lines a day from the SSH
-#   server.
-#   WHAT IT DOES NOT COVER: a flood. The journal lets one program write
-#   10,000 lines in 30 seconds, which is gigabytes in a day; whoever hammers
-#   port 22 for long enough, or a program that logs in a loop, fills 8 GB,
-#   and the oldest lines go early, the API's among them.
+#   server, or some 40,000 requests a day to the API.
+#   WHAT IT DOES NOT COVER: a flood. The door for the easiest one is the
+#   ordinary one, HTTPS. Every request under /v1 makes the API write one
+#   line, whatever the answer is: a caller the API's own limits refuse still
+#   gets a line for each request, and the web server limits nobody. All that
+#   the containers write reaches the journal through Docker, and the journal
+#   lets one service write at least 10,000 lines in 30 seconds before it
+#   drops any, which is gigabytes in a day. Strangers trying port 22, or a
+#   program that logs in a loop, can do the same. THE LIMIT OF 8 GB MEANS THE
+#   DISK CANNOT FILL. What a flood costs is the oldest lines, which then go
+#   before their 180 days, all kinds alike: the API's, and the system's own
+#   notes of every login and of every command run with sudo.
+#   `pilot-diagnose` prints the space the journal takes and the day of its
+#   oldest line, and the runbook has both read every week.
 #   On the disk of 25 GB: the system about 5 GB (never measured on this
 #   image), swap 1 GB, three versions of the two images at the most about
 #   1.5 GB, the journal up to 8 GB; some 9 GB stay free. The journal also

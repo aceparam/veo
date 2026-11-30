@@ -1949,6 +1949,38 @@ describe("the operator's tools", () => {
       assert.match(report, /Filesystem\s+Size/);
     });
 
+    it('says how much space the system journal takes and the day of its oldest line, each as a number and nothing more', (t) => {
+      const size = /^the system journal takes up: (.+)$/m.exec(report)?.[1];
+      const oldest = /^the oldest line in the system journal is from: (.+)$/m.exec(report)?.[1];
+      // Under "Memory and disk", where the weekly look reads the disk.
+      assert.match(
+        report,
+        /\n== Memory and disk ==\n(?:(?!\n== ).)*\nthe system journal takes up: .+\nthe oldest line in the system journal is from: .+\n\n== /s,
+      );
+      if (!arrangement.journal) {
+        // Without a running journal there may be old files or none: a
+        // number in its form, or the fixed words.
+        assert.match(size, /^(\d+(\.\d+)?[BKMGT]|could not be read)$/);
+        assert.match(oldest, /^(\d{4}-\d{2}-\d{2}|could not be read)$/);
+        t.diagnostic('Without a journal the two lines about it are checked for their form only.');
+        return;
+      }
+      assert.match(size, /^\d+(\.\d+)?[BKMGT]$/);
+      assert.match(oldest, /^\d{4}-\d{2}-\d{2}$/);
+      // The day the journal itself gives for its first line, asked another way.
+      const [first] = must('journalctl', [
+        '--quiet',
+        '--no-pager',
+        '--output',
+        'json',
+        '--lines=+1',
+      ]).split('\n');
+      const firstDay = new Date(Number(JSON.parse(first).__REALTIME_TIMESTAMP) / 1000)
+        .toISOString()
+        .slice(0, 10);
+      assert.equal(oldest, firstDay);
+    });
+
     it('counts failed emails, refused requests and requests without a caller address in the last day', (t) => {
       assert.match(report, /^emails that could not be handed over: 1$/m);
       assert.match(report, /^requests with no usable caller address: 1$/m);
@@ -1996,7 +2028,7 @@ describe("the operator's tools", () => {
       assert.match(report, /"identifier":"app\.\[hidden\]"/);
     });
 
-    it('blanks out the domain, the contact address and the name the product runs under, however short they are', () => {
+    it('blanks out the domain, the contact address and the name the product runs under, however short they are, and the name in small letters and in capitals too', () => {
       // A server whose domain has five characters, whose contact address
       // has six and whose name has two words of two letters: its settings,
       // and a deploy log that names all three.
@@ -2011,7 +2043,11 @@ describe("the operator's tools", () => {
       writeFileSync(
         path.join(state, 'deploy.log'),
         '2026-11-29T10:00:00Z planted line naming ab.io and a@b.io and app.ab.io\n' +
-          '2026-11-29T10:00:01Z planted line saying Sign in to Qx Zy today\n',
+          '2026-11-29T10:00:01Z planted line saying Sign in to Qx Zy today\n' +
+          // The name all in small letters and all in capitals, as a
+          // program may write it; and one of its words alone, which stays.
+          '2026-11-29T10:00:02Z planted line saying sign in to qx zy, or SIGN IN TO QX ZY\n' +
+          '2026-11-29T10:00:03Z planted line with the word Zy alone\n',
       );
       const result = script(arrangement, 'diagnose', [], { environment: { PILOT_STATE: state } });
       assert.equal(result.status, 0, result.output);
@@ -2023,7 +2059,12 @@ describe("the operator's tools", () => {
         result.output,
         /^2026-11-29T10:00:01Z planted line saying Sign in to \[hidden\] today$/m,
       );
-      assert.doesNotMatch(result.output, /ab\.io|a@b|Qx Zy/);
+      assert.match(
+        result.output,
+        /^2026-11-29T10:00:02Z planted line saying sign in to \[hidden\], or SIGN IN TO \[hidden\]$/m,
+      );
+      assert.match(result.output, /^2026-11-29T10:00:03Z planted line with the word Zy alone$/m);
+      assert.doesNotMatch(result.output, /ab\.io|a@b|Qx Zy|qx zy|QX ZY/);
     });
   });
 });
@@ -2182,6 +2223,22 @@ describe('deploying and going back', () => {
     sql(
       "select count(*) from information_schema.columns where table_name = 'member' and column_name = 'arrangement_test_note'",
     );
+
+  /**
+   * After a deploy that replaced the web server's container: the new one may
+   * have another address on the containers' network, and needs a moment
+   * before it answers.
+   */
+  const webServerIsBack = async () => {
+    running.webAddress = addressOf(arrangement, 'web');
+    await until('the new web server to answer', async () => {
+      try {
+        return (await request(running, { path: '/v1/health/ready' })).status === 200;
+      } catch {
+        return false;
+      }
+    });
+  };
 
   let first;
   let person;
@@ -2441,6 +2498,9 @@ describe('deploying and going back', () => {
         // ... or the address written another way than set-secret writes it.
         'no quotes': `DATABASE_URL=${base}${ending}\n`,
         'a backslash': `DATABASE_URL='postgres://app:${running.databasePassword}\\x41@postgres:5432/app${ending}'\n`,
+        // ... or with a NUL byte in it, which the scripts' shell drops from
+        // the line it looks at: the file would read as the one set-secret wrote.
+        'a NUL byte': written.replace("'\n", "'\0\n"),
         'nothing at all': '',
       })) {
         writeFileSync(file, edited, { mode: 0o600 });
@@ -2565,19 +2625,7 @@ describe('deploying and going back', () => {
     assert.equal(readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'), settings);
 
     // These two deploys replace the web server's container, which no test
-    // before this one does. The new one may have another address on the
-    // containers' network, and needs a moment before it answers.
-    const webServerIsBack = async () => {
-      running.webAddress = addressOf(arrangement, 'web');
-      await until('the new web server to answer', async () => {
-        try {
-          return (await request(running, { path: '/v1/health/ready' })).status === 200;
-        } catch {
-          return false;
-        }
-      });
-    };
-
+    // before this one does.
     // A name of other words is taken, hyphen included, and reaches the API.
     const renamed = await withName('name-of-other-words', 'Other-Name 2');
     assert.equal(deploy(pair.api, renamed, quick).output, 'deploy: ok\n');
@@ -2596,6 +2644,99 @@ describe('deploying and going back', () => {
       readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'),
       /^PRODUCT_NAME=Pilot Name$/m,
     );
+  });
+
+  it("holds every line of a web image's settings to the rule, the last one too, and gives the API the lines it checked and no others", async () => {
+    const pair = currentPair(arrangement);
+    const file = path.join(arrangement.state, 'api-settings.env');
+    const settings = readFileSync(file, 'utf8');
+    assert.match(settings, /^EMAIL_SENDER=resend$/m);
+    assert.ok(settings.endsWith('\n') && !/[\r\0]|\n\n/.test(settings));
+    const withSettings = async (tag, text) =>
+      publish(
+        buildVariant(
+          `pilot-test-variant/web-${tag}:latest`,
+          `FROM ${WEB_REPOSITORY}@${pair.web}\nCOPY api-settings.env /etc/deployment/api-settings.env\n`,
+          { 'api-settings.env': text },
+        ),
+        WEB_REPOSITORY,
+      );
+    const environmentOfTheApi = () =>
+      inspect(containerOf(arrangement, 'api'), '{{range .Config.Env}}{{println .}}{{end}}')
+        .split('\n')
+        .filter((line) => line !== '')
+        .sort();
+    const containers = [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')];
+    const given = environmentOfTheApi();
+    assert.ok(given.includes('EMAIL_SENDER=resend'));
+    assert.ok(!given.some((line) => line.startsWith('NODE_OPTIONS=')));
+
+    const unknown = (name) => new RegExp(`a setting this server does not know: ${name}$`, 'm');
+    const bytes = /the web image's settings hold a NUL byte or a carriage return$/m;
+    for (const [tag, text, noted] of [
+      // Docker Compose reads a last line that no line end follows like any
+      // other line. This one would open a debugger in the API, and in every
+      // operator command, to the containers' network.
+      [
+        'last-line-node-options',
+        `${settings}NODE_OPTIONS=--inspect=0.0.0.0:9229`,
+        unknown('NODE_OPTIONS'),
+      ],
+      // A value that is plain text, under a name the server does not know.
+      ['last-line-unknown-name', `${settings}HOST=0.0.0.0`, unknown('HOST')],
+      // A known name, and a value that is more than text.
+      ['last-line-not-text', `${settings}CONTACT_REPLY_DAYS=2 # planted`, null],
+      // A NUL byte, which the script's shell drops from the line it looks at
+      // and Docker Compose does not: the line would read as the good one.
+      ['nul-byte', settings.replace('EMAIL_SENDER=resend', 'EMAIL_SENDER=res\0end'), bytes],
+      ['nul-byte-at-the-end', `${settings}NODE_OPTIONS=--inspect=0.0.0.0:9229\0`, bytes],
+      // Carriage returns, as an editor on another system leaves them.
+      ['carriage-returns', settings.replaceAll('\n', '\r\n'), bytes],
+      ['carriage-return-at-the-end', `${settings.trimEnd()}\r`, bytes],
+      // An empty line is not a setting.
+      ['empty-line', `${settings}\n`, null],
+    ]) {
+      const result = deploy(pair.api, await withSettings(tag, text), quick);
+      assert.equal(result.output, 'deploy: failed (settings)\n', tag);
+      const log = readDeployLog(arrangement);
+      if (noted) assert.match(log, noted, tag);
+      // A name at the most: never a value, and no step after the check.
+      assert.doesNotMatch(log, /--inspect|planted|migrating|starting/, tag);
+      // What the image printed is not kept.
+      assert.deepEqual(
+        readdirSync(arrangement.state).filter((name) => /printed|found/.test(name)),
+        [],
+        tag,
+      );
+    }
+    assert.deepEqual(
+      [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')],
+      containers,
+    );
+    assert.deepEqual(currentPair(arrangement), pair);
+    assert.equal(readFileSync(file, 'utf8'), settings);
+    assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+
+    // The same settings without a line end after the last line are settings
+    // like any other: the deploy goes through, the file the API is given
+    // holds each line that was checked, ended, and the API's container has
+    // exactly the variables it had from the image as it was built.
+    const unended = await withSettings('no-line-end-after-the-last-line', settings.trimEnd());
+    assert.notEqual(unended, pair.web);
+    assert.equal(
+      deploy(pair.api, unended, quick).output,
+      'deploy: ok\n',
+      readDeployLog(arrangement),
+    );
+    await webServerIsBack();
+    assert.equal(currentPair(arrangement).web, unended);
+    assert.equal(readFileSync(file, 'utf8'), settings);
+    assert.deepEqual(environmentOfTheApi(), given);
+    // Back to the image as it was built.
+    assert.equal(deploy(pair.api, pair.web, quick).output, 'deploy: ok\n');
+    await webServerIsBack();
+    assert.equal(readFileSync(file, 'utf8'), settings);
+    assert.deepEqual(environmentOfTheApi(), given);
   });
 
   it('finishes a deploy when the login that asked for it is lost', async () => {

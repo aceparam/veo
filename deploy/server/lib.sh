@@ -6,6 +6,16 @@
 # It runs nothing by itself. The scripts are installed in /opt/pilot/bin by
 # install.sh, and each is also on the PATH as pilot-<name>.
 
+# Letters are the 26 unaccented ones and a character is a byte, whatever
+# language the server or the person logged in is set to. The scripts decide
+# what a name, a digest, a setting or a stored address may be with patterns
+# such as [A-Za-z0-9]; under some settings of language those take in other
+# letters, and bytes that are no character at all are read differently. It
+# also means that everything a script prints is the same on every server:
+# the scripts' own lines are plain English, and a program they call (df,
+# free, docker) answers in English too.
+export LC_ALL=C
+
 # Where things are on the server. The checks on every change point these
 # somewhere else, to run the same scripts against a throwaway arrangement;
 # nothing on the server sets them. sudo takes no variable over from whoever
@@ -90,7 +100,9 @@ require_root() {
 value_of() {
   local file="$1" name="$2" line value=''
   [[ -r "$file" ]] || return 0
-  while IFS= read -r line; do
+  # (The last line counts when no line end follows it, as it does for Docker
+  # Compose: diagnose blanks out what this returns.)
+  while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ "$line" == "$name="* ]]; then
       value="${line#*=}"
       value="${value#\'}"
@@ -114,12 +126,16 @@ value_of() {
 #   `host` and `port` there replace the ones in the address, and a second
 #   `sslmode` replace the first;
 # - a "#": everything after one is no part of the address at all, so the
-#   ending behind it would protect nothing.
+#   ending behind it would protect nothing;
+# - a NUL byte anywhere: bash drops one from a line it reads, so the line
+#   looked at here would not be the line the file holds.
 #
-# An empty line is not a line. Nothing is printed: the file holds a secret.
+# An empty line is not a line, and the one line counts whether or not a line
+# end follows it. Nothing is printed: the file holds a secret.
 database_address_is_protected() {
   local line value found=0
   [[ -r "$DATABASE_FILE" ]] || return 1
+  [[ "$(tr -cd '\000' < "$DATABASE_FILE" | wc -c)" == 0 ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -n "$line" ]] || continue
     found=$((found + 1))

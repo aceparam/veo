@@ -145,7 +145,10 @@ Things to know about this console:
 - **Every command typed with `sudo` in front is noted in the system's
   journal for 180 days,** with everything typed after it. That is why an email
   address, an invitation code or a label is never typed after a command: the
-  `pilot-` commands ask for it instead.
+  `pilot-` commands ask for it instead. Nothing takes one line out of the
+  journal sooner. So **a secret that was typed or pasted after `sudo` counts
+  as seen: replace it now** (section 13). Never leave it for the line to
+  "expire".
 - **`sudo` takes no setting typed in front of a command.** Something like
   `sudo NAME=value pilot-diagnose` is answered
   `sudo: sorry, you are not allowed to set the following environment variables: NAME`
@@ -186,14 +189,16 @@ What it holds, and what good looks like:
 | `Deployed version`                          | `current:` with two long identifiers that start `sha256:`, `previous:` the same or `none`, and "the last deploy, step by step" ending in `done`. | It says `Nothing is deployed yet.`, or the last step is not `done` (section 3.4).                                                                                      |
 | `Containers`                                | `api` with `running` and `healthy`; `web` with `running`.                                                                                        | Either says `exited` or `restarting`, or "the API's container has been restarted by Docker" a number of times that is not 0.                                           |
 | `Readiness, asked inside the API container` | `200 {"status":"ready","lastPurgeAt":"<a time today>"}`                                                                                          | `503`, or `The API did not answer.` In the first seconds after a start `lastPurgeAt` is missing; that is normal for a minute.                                          |
-| `Memory and disk`                           | The line for `/` shows less than 80% under `Use%`.                                                                                               | 80% or more: say so, with this output.                                                                                                                                 |
+| `Memory and disk`                           | The line for `/` shows less than 80% under `Use%`. Two lines about the system journal: the space it takes and the day of its oldest line.        | 80% or more: say so, with this output. Section 17.2 says what the two lines about the journal should show.                                                             |
 | `The API's log, last 24 hours`              | Five counts, all `0`, or a small number of "requests refused as too many (429)". The last of the five covers seven days.                         | Section 17 says what each count means.                                                                                                                                 |
 | `The API's last 50 log lines`               | Lines with `"event":"request"` and a `status` of 200, 202 or 400.                                                                                | A line with `"level":"error"`, or the events `uncaught_exception` or `unhandled_rejection`, which mean the API stopped on a fault it did not expect and started again. |
 | `The web server's last 20 log lines`        | Lines about starting and about certificates.                                                                                                     | A line with `"level":"error"`.                                                                                                                                         |
 
 Where the output says `[hidden]`, the command blanked out a value on purpose:
-a secret, the database's name on the network, the domain or the contact
-address, should one ever turn up in a line.
+a secret, the database's name on the network, the domain, the contact
+address or the name the pilot runs under, should one ever turn up in a line.
+The name is blanked out as you entered it, all in small letters and all in
+capitals, and only whole: one word of a name of two is left alone.
 
 ## 3. Deploy a new version
 
@@ -384,7 +389,11 @@ write it down.
 
 What the name may be: unaccented letters and digits, in words joined by
 single spaces or single hyphens, 30 characters at the most. Not the
-codename, alone or as one of the words.
+codename, alone or as one of the words. **Choose a made-up word of five or
+more letters, not an ordinary English word:** `sudo pilot-diagnose` and
+GitHub's logs blank the name out wherever those letters stand, and an
+ordinary or very short word would leave gaps all over ordinary text, which
+hides nothing and shows where the name was.
 
 **Before anybody but you has an account,** changing it is a setting like the
 others:
@@ -762,8 +771,9 @@ Bad, for all four:
 - `That is not an email address.` Nothing was changed.
 - `Nothing is typed after "account:suspend". You will be asked for what it acts on.`
   You typed the address after the command. Nothing was done with it, but it
-  is now in the journal's note of that command for 180 days. Type the command
-  by itself.
+  is now in the journal's note of that command, and stays there for 180
+  days: nothing takes one line out sooner. Type the command by itself. (Had
+  it been a secret: replace it now, section 13.)
 - A line starting
   `REFUSED: the stored database address is not as "pilot-set-secret" writes it.`
   Nothing was run and nothing was asked. Section 12, the rule about
@@ -1293,6 +1303,11 @@ The rules for typing one, every time:
   press Enter on an empty line. Do not close the console or press Ctrl+C
   while a paste may still be on its way: what arrives after the command has
   ended lands at the `$` prompt, on the screen.
+- **A secret that landed anywhere else is replaced now,** by this section:
+  typed or pasted after a command, at the `$` prompt, or into a
+  conversation. It counts as seen. It is never left to "expire": the
+  system's note of a command typed with `sudo` stays in the journal for 180
+  days, and nothing takes one line out sooner.
 - A replaced secret takes effect only when the service is restarted:
   `sudo pilot-redeploy current`.
 
@@ -1737,20 +1752,36 @@ Put each in your calendar. Each takes a few minutes.
    sudo pilot-diagnose
    ```
 
-   Read the part "The API's log, last 24 hours", and the disk:
+   Read the part "The API's log, last 24 hours", and the disk and the two
+   lines about the system journal under "Memory and disk":
 
-   | Line                                                               | Good             | Otherwise                                                                                                                                                                                                                                                                                             |
-   | ------------------------------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `emails that could not be handed over:`                            | `0`              | Look in the 50 lines below for `"reason"`: `email_refused` (the credential or the sending domain is not accepted: section 13.3), `email_quota_exhausted` (the day's free allowance is used up, or requests came too fast), `email_timeout`, `email_network` (the email service could not be reached). |
-   | `requests refused as too many (429):`                              | `0` or a few     | Many, on a day with few people: somebody is trying addresses or codes, or the next line is not 0.                                                                                                                                                                                                     |
-   | `requests with no usable caller address:`                          | **`0`, always**  | The API is not being told who is calling, so everybody shares one hourly allowance and people will be refused. Say so at once.                                                                                                                                                                        |
-   | `purges that failed:`                                              | `0`              | Section 11.2, `purge`.                                                                                                                                                                                                                                                                                |
-   | `times the API stopped on a fault it did not expect, last 7 days:` | `0`              | The API stopped on a fault that many times in the week, and started again by itself. Say so, and share the output.                                                                                                                                                                                    |
-   | The line for `/` under "Memory and disk"                           | `Use%` under 80% | Say so, with the output.                                                                                                                                                                                                                                                                              |
-   | "the API's container has been restarted by Docker"                 | `0 times`        | The API stopped by itself and was started again. Share the output.                                                                                                                                                                                                                                    |
+   | Line                                                               | Good                                                                                                                                                                        | Otherwise                                                                                                                                                                                                                                                                                             |
+   | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `emails that could not be handed over:`                            | `0`                                                                                                                                                                         | Look in the 50 lines below for `"reason"`: `email_refused` (the credential or the sending domain is not accepted: section 13.3), `email_quota_exhausted` (the day's free allowance is used up, or requests came too fast), `email_timeout`, `email_network` (the email service could not be reached). |
+   | `requests refused as too many (429):`                              | `0` or a few                                                                                                                                                                | Many, on a day with few people: somebody is trying addresses or codes, or the next line is not 0.                                                                                                                                                                                                     |
+   | `requests with no usable caller address:`                          | **`0`, always**                                                                                                                                                             | The API is not being told who is calling, so everybody shares one hourly allowance and people will be refused. Say so at once.                                                                                                                                                                        |
+   | `purges that failed:`                                              | `0`                                                                                                                                                                         | Section 11.2, `purge`.                                                                                                                                                                                                                                                                                |
+   | `times the API stopped on a fault it did not expect, last 7 days:` | `0`                                                                                                                                                                         | The API stopped on a fault that many times in the week, and started again by itself. Say so, and share the output.                                                                                                                                                                                    |
+   | The line for `/` under "Memory and disk"                           | `Use%` under 80%                                                                                                                                                            | Say so, with the output.                                                                                                                                                                                                                                                                              |
+   | "the API's container has been restarted by Docker"                 | `0 times`                                                                                                                                                                   | The API stopped by itself and was started again. Share the output.                                                                                                                                                                                                                                    |
+   | `the system journal takes up:`                                     | About 10 MB more for each day since the server was made (`M` is MB, `G` is GB): about 70 MB more than last week, about 2 GB after six months, and about level from then on. | More than about 350 MB above last week's number (50 MB a day), or more than `4G` at any time: something is writing far more lines than expected. Say so, with the output and last week's number. `could not be read`: say so.                                                                         |
+   | `the oldest line in the system journal is from:`                   | In the first six months: the day the server was made (your table has the date). Afterwards: a day 178 to 180 days ago.                                                      | A later day than that: lines are being deleted before their 180 days. Say so, with the output. `could not be read`: say so.                                                                                                                                                                           |
 
    The other counts are of one day. The one about faults is of the whole
    week, so that this weekly look misses none.
+
+   **Note the journal's number each week,** with the date, wherever you
+   keep your notes of this look (it is no secret): the look compares it
+   with the week before. A sudden rise means the journal is being flooded.
+   The easiest way to do that is ordinary requests to the app's address:
+   the API writes one line for every request under `/v1`, also for one it
+   refuses, and nothing in front of it limits how many arrive. Strangers
+   trying the SSH port, or a program that writes in a loop, can do the same.
+   **The disk cannot fill:** the journal is allowed 8 GB and no more. What a
+   flood costs is the oldest lines, which are deleted before their 180 days
+   once the 8 GB are reached: the API's lines, and the system's own notes
+   of every login and of every command typed with `sudo`, alike. The
+   service keeps running; what is lost is part of the record.
 
 2. **The email service's do-not-send list** (it may be called
    "Suppressions"; **not yet confirmed on the real service**). When an email
@@ -1776,27 +1807,28 @@ Put each in your calendar. Each takes a few minutes.
 4. The contact mailbox: delete every thread whose matter closed more than
    90 days ago (section 18).
 5. **The journal keeps its lines for 180 days, and no longer.** Nobody has
-   watched that happen on a server, so look every month. These print the
-   journal's oldest line and the space it takes:
+   watched that happen on a server, so once a month look at it by itself.
+   The two lines are the ones the weekly look reads, in the output of
+   `sudo pilot-diagnose` under "Memory and disk":
 
-   ```bash
-   sudo journalctl --no-pager --output short-iso | head -n 1
-   sudo journalctl --disk-usage
+   ```
+   the system journal takes up: <a number and M or G>
+   the oldest line in the system journal is from: <a date>
    ```
 
    **During the first six months** after the server was made, the oldest
    line must be from the day the server was made (your table has the date).
-   A later date means lines are being deleted early: say so, with both
-   answers. The space is expected to grow by about 10 MB a day, towards
-   about 2 GB; the journal is allowed 8 GB. More than 4 GB, or growth of
-   more than 50 MB a day, means something is writing far more than expected
-   (most likely strangers trying the SSH port): say so, because at 8 GB the
-   oldest lines are deleted whatever their age.
+   A later date means lines are being deleted early: say so, with the
+   output. The space is expected to grow by about 10 MB a day, towards
+   about 2 GB; the journal is allowed 8 GB. Section 17.2 says what counts
+   as too much, and what a flood is and is not: the disk cannot fill, and
+   what is lost at 8 GB is the oldest lines, whatever their age and
+   whatever wrote them.
 
-   **From the seventh month on,** the date at the start of the oldest line
-   must be between 178 and 180 days ago. Write the date you looked in your
-   table. Older than 180 days, or much younger than 178: say so; the limits
-   were worked out and tried at a small scale, not watched on a server.
+   **From the seventh month on,** the date of the oldest line must be
+   between 178 and 180 days ago. Write the date you looked in your table.
+   Older than 180 days, or much younger than 178: say so; the limits were
+   worked out and tried at a small scale, not watched on a server.
 
 ### 17.4 After each restart of the server
 

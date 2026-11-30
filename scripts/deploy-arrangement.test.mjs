@@ -279,11 +279,15 @@ describe("the server's scripts", () => {
   });
 
   /** Runs a few lines of bash after reading lib.sh, with the secrets' directory somewhere else. */
-  const withLib = (etc, lines) =>
-    spawnSync('bash', ['-c', `source "$1"\n${lines}`, 'test', path.join(directory, 'lib.sh')], {
-      encoding: 'utf8',
-      env: { PATH: process.env.PATH, PILOT_ETC: etc, PILOT_STATE: etc },
-    });
+  const withLib = (etc, lines, ...args) =>
+    spawnSync(
+      'bash',
+      ['-c', `source "$1"\n${lines}`, 'test', path.join(directory, 'lib.sh'), ...args],
+      {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, PILOT_ETC: etc, PILOT_STATE: etc },
+      },
+    );
 
   it('the check of the stored database address takes one line as set-secret writes it, and nothing else', () => {
     const etc = mkdtempSync(path.join(tmpdir(), 'pilot-stored-address-'));
@@ -343,6 +347,12 @@ describe("the server's scripts", () => {
         `DATABASE_URL='mysql://app:planted-pass@db.example.com/app${ending}'\n`,
         `DATABASE_URL='${base}${ending}'\r\n`,
         `DATABASE_URL='${base}${ending}' # a note\n`,
+        // A NUL byte, which bash drops from the line it looks at: the file
+        // would read as the good one, and hold something else.
+        `DATABASE_URL='${base}${ending}'\0\n`,
+        `DATABASE_URL='${base}\0${ending}'\n`,
+        `\0${good}`,
+        `${good}\0`,
       ]) {
         assert.equal(accepts(text), false, JSON.stringify(text));
       }
@@ -445,6 +455,192 @@ describe("the server's scripts", () => {
     // The pattern is for that one name only.
     assert.equal(accepted('NODE_OPTIONS=Example Name'), false);
     assert.equal(accepted('PRODUCT_NAME=Example Name\nNODE_OPTIONS=x'), false);
+  });
+
+  it('the deploy script holds every line a web image hands over to the rule, the last one too, and writes out the lines it checked', () => {
+    const script = readFileSync(path.join(directory, 'deploy.sh'), 'utf8');
+    const check = /^CHECKED_SETTINGS=\(\)\ncheck_settings\(\) \{\n[\s\S]*?\n\}\n/m.exec(
+      script,
+    )?.[0];
+    assert.ok(check, 'deploy.sh has no function that checks the settings');
+    const work = mkdtempSync(path.join(tmpdir(), 'pilot-settings-check-'));
+    const file = path.join(work, 'printed');
+    // The function itself, after lib.sh, with the script's `note` printing
+    // where this test can read it. Prints the lines it kept, each ended.
+    const checked = (text) => {
+      writeFileSync(file, text);
+      const result = withLib(
+        work,
+        `note() { printf 'NOTE %s\\n' "$*" >&2; }\n${check}check_settings "$2" || exit 1\nprintf '%s\\n' "\${CHECKED_SETTINGS[@]}"`,
+        file,
+      );
+      return { kept: result.status === 0 ? result.stdout : null, said: result.stderr };
+    };
+    try {
+      const good =
+        'MEMBER_APP_ORIGIN=https://app.example.com\nPRODUCT_NAME=Example Name\nEMAIL_SENDER=resend\nCONTACT_REPLY_DAYS=3\n';
+      assert.deepEqual(checked(good), { kept: good, said: '' });
+      // No line end after the last line: it is checked like the others, and
+      // what is kept ends every line.
+      assert.deepEqual(checked(good.trimEnd()), { kept: good, said: '' });
+      assert.deepEqual(checked('EMAIL_SENDER=resend'), { kept: 'EMAIL_SENDER=resend\n', said: '' });
+
+      // A last line without a line end is no way past the list of names ...
+      for (const [name, line] of [
+        ['NODE_OPTIONS', 'NODE_OPTIONS=--inspect=0.0.0.0:9229'],
+        ['HOST', 'HOST=0.0.0.0'],
+        ['DATABASE_URL', 'DATABASE_URL=postgres://planted@elsewhere/app'],
+      ]) {
+        for (const text of [`${good}${line}`, line, `${good}${line}\n`]) {
+          const { kept, said } = checked(text);
+          assert.equal(kept, null, JSON.stringify(text));
+          // The name is noted for the founder, and never the value.
+          assert.equal(
+            said,
+            `NOTE the web image holds a setting this server does not know: ${name}\n`,
+            JSON.stringify(text),
+          );
+        }
+      }
+      // ... nor past the rule for a value.
+      for (const line of [
+        'PRODUCT_NAME=Example  Name',
+        'PRODUCT_NAME=Example $(id)',
+        'CONTACT_EMAIL=help@example.com # planted',
+        'CONTACT_EMAIL="help@example.com"',
+        'export EMAIL_SENDER=resend',
+        'EMAIL_SENDER',
+        ' EMAIL_SENDER=resend',
+      ]) {
+        for (const text of [`${good}${line}`, `${good}${line}\n`]) {
+          assert.deepEqual(checked(text), { kept: null, said: '' }, JSON.stringify(text));
+        }
+      }
+      // An empty line, or one of spaces, is not a setting; nor is no line at all.
+      for (const text of ['', '\n', `\n${good}`, `${good}\n`, `${good} \n`, `${good}\t`]) {
+        assert.deepEqual(checked(text), { kept: null, said: '' }, JSON.stringify(text));
+      }
+      // A NUL byte, which bash drops from the line it looks at, and a
+      // carriage return: the file is refused whole, wherever the byte is.
+      for (const text of [
+        good.replace('resend', 'res\0end'),
+        good.replace('EMAIL_SENDER', 'EMAIL\0_SENDER'),
+        `${good}\0`,
+        `\0${good}`,
+        `${good}NODE_OPTIONS=--inspect\0`,
+        good.replaceAll('\n', '\r\n'),
+        `${good.trimEnd()}\r`,
+        `${good}EMAIL_SENDER=res\rend\n`,
+      ]) {
+        assert.deepEqual(
+          checked(text),
+          {
+            kept: null,
+            said: "NOTE the web image's settings hold a NUL byte or a carriage return\n",
+          },
+          JSON.stringify(text),
+        );
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+
+    // What becomes the API's environment is those lines written out again,
+    // never the file the image printed, which is removed however the check
+    // ends.
+    const extract = /^extract_settings\(\) \{\n[\s\S]*?\n\}\n/m.exec(script)?.[0];
+    assert.ok(extract, 'deploy.sh has no function that reads the settings out of the image');
+    assert.match(extract, /compose run --rm --no-deps -T settings > "\$printed" /);
+    assert.match(extract, /&&\n\s+check_settings "\$printed"; then/);
+    assert.match(
+      extract,
+      /\n {2}printf '%s\\n' "\$\{CHECKED_SETTINGS\[@\]\}" \| write_file "\$found" 0644\n\}\n$/,
+    );
+    assert.ok(
+      extract.indexOf('rm -f "$printed"\n') < extract.indexOf('[[ "$checked" -eq 1 ]] || return 1'),
+    );
+    assert.doesNotMatch(extract, /\b(mv|cp|cat|install)\b/);
+    // And the one place that puts the file in use takes the checked one.
+    assert.equal(script.match(/\bmv -f [^\n]*SETTINGS_FILE[^\n]*/g)?.length, 1);
+    assert.match(script, /^ {2}mv -f "\$SETTINGS_FILE\.found" "\$SETTINGS_FILE"$/m);
+    assert.doesNotMatch(script, /SETTINGS_FILE\.printed" "\$SETTINGS_FILE"/);
+  });
+
+  it('the scripts read letters and bytes the same way whatever language the server is set to', () => {
+    const lib = readFileSync(path.join(directory, 'lib.sh'), 'utf8');
+    // Before anything else the file does.
+    const code = lib.split('\n').filter((line) => line !== '' && !line.startsWith('#'));
+    assert.equal(code[0], 'export LC_ALL=C');
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        'source "$1"\nprintf \'%s|\' "$LC_ALL"\nenv | grep "^LC_ALL="',
+        'test',
+        path.join(directory, 'lib.sh'),
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          LC_ALL: 'tr_TR.UTF-8',
+          LANG: 'tr_TR.UTF-8',
+          LC_CTYPE: 'tr_TR.UTF-8',
+        },
+      },
+    );
+    assert.equal(result.stdout, 'C|LC_ALL=C\n', result.stderr);
+    // Every script that decides something with a pattern reads lib.sh first.
+    for (const name of [
+      'deploy.sh',
+      'operator',
+      'set-secret',
+      'prepare-database',
+      'diagnose',
+      'redeploy',
+      'stop',
+    ]) {
+      assert.match(
+        readFileSync(path.join(directory, name), 'utf8'),
+        /^source "\$\(dirname "\$\(readlink -f "\$\{BASH_SOURCE\[0\]\}"\)"\)\/lib\.sh"$/m,
+        name,
+      );
+    }
+  });
+
+  it('a last line without a line end is a line to everything that reads a stored file', () => {
+    const etc = mkdtempSync(path.join(tmpdir(), 'pilot-last-line-'));
+    const file = path.join(etc, 'api.env');
+    try {
+      // What diagnose blanks out is what value_of returns.
+      writeFileSync(file, "SIGN_IN_CODE_KEY='planted-key'\nRESEND_API_KEY='planted-credential'");
+      const read = (name) => withLib(etc, `value_of "$SECRETS_FILE" ${name}`).stdout;
+      assert.equal(read('SIGN_IN_CODE_KEY'), 'planted-key');
+      assert.equal(read('RESEND_API_KEY'), 'planted-credential');
+
+      // set-secret: a secret on such a line is set, and is kept when the
+      // other one is stored.
+      const setSecret = readFileSync(path.join(directory, 'set-secret'), 'utf8');
+      const functions = ['is_set', 'store'].map((name) => {
+        const text = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(
+          setSecret,
+        )?.[0];
+        assert.ok(text, `set-secret has no function ${name}`);
+        return text;
+      });
+      const withFunctions = (lines) => withLib(etc, `${functions.join('')}${lines}`);
+      assert.equal(withFunctions('is_set "$SECRETS_FILE" RESEND_API_KEY').status, 0);
+      assert.equal(withFunctions('is_set "$SECRETS_FILE" SIGN_IN_CODE_KEY').status, 0);
+      assert.notEqual(withFunctions('is_set "$SECRETS_FILE" DATABASE_URL').status, 0);
+      const stored = withFunctions('store "$SECRETS_FILE" SIGN_IN_CODE_KEY new-key');
+      assert.equal(stored.status, 0, stored.stderr);
+      assert.equal(
+        readFileSync(file, 'utf8'),
+        "RESEND_API_KEY='planted-credential'\nSIGN_IN_CODE_KEY='new-key'\n",
+      );
+    } finally {
+      rmSync(etc, { recursive: true, force: true });
+    }
   });
 
   it('the deploy script finishes what it began when the login that asked for it is lost', () => {
@@ -564,8 +760,95 @@ describe("the server's scripts", () => {
     // blanked out of everything it prints, whatever their length: the
     // contact address, the domain and the name the product runs under.
     assert.match(text, /^ {2}hide_always "\$\(value_of "\$SETTINGS_FILE" CONTACT_EMAIL\)"$/m);
-    assert.match(text, /^ {2}hide_always "\$\(value_of "\$SETTINGS_FILE" PRODUCT_NAME\)"$/m);
+    assert.match(text, /^ {2}hide_name "\$\(value_of "\$SETTINGS_FILE" PRODUCT_NAME\)"$/m);
     assert.match(text, /^ {2}hide_always "\$origin"$/m);
+    // Of the journal as a whole it prints a size and a date, each only in
+    // the form it must have, and never a line.
+    const journal = /^journal_size_and_age\(\) \{\n[\s\S]*?\n\}\n/m.exec(text)?.[0];
+    assert.ok(journal, 'diagnose says nothing about the journal as a whole');
+    assert.deepEqual(
+      [...journal.matchAll(/^\s*(echo|printf)\b.*$/gm)].map(([line]) => line.trim()),
+      [
+        'echo "the system journal takes up: $size"',
+        'echo "the oldest line in the system journal is from: $oldest"',
+      ],
+    );
+    assert.match(journal, /size="\$\{BASH_REMATCH\[1\]\}"\n {2}else\n {4}size='could not be read'/);
+    assert.match(
+      journal,
+      /oldest="\$\{BASH_REMATCH\[1\]\}"\n {2}else\n {4}oldest='could not be read'/,
+    );
+  });
+
+  it('diagnose blanks the product name as written, in small letters and in capitals, and no word of it alone', () => {
+    const text = readFileSync(path.join(directory, 'diagnose'), 'utf8');
+    const filter = /^# --- The filter -+\n([\s\S]*?)^# --- What is collected/m.exec(text)?.[1];
+    assert.ok(filter, 'diagnose has no filter');
+    const state = mkdtempSync(path.join(tmpdir(), 'pilot-blanking-'));
+    const blanked = (settings, lines) => {
+      writeFileSync(path.join(state, 'api-settings.env'), settings);
+      const result = spawnSync(
+        'bash',
+        [
+          '-c',
+          `source "$1"\n${filter}collect_what_to_hide\nblank_out`,
+          'test',
+          path.join(directory, 'lib.sh'),
+        ],
+        {
+          encoding: 'utf8',
+          input: lines,
+          env: { PATH: process.env.PATH, PILOT_ETC: state, PILOT_STATE: state },
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    try {
+      const settings =
+        'MEMBER_APP_ORIGIN=https://app.qxzy.example\nPRODUCT_NAME=Qxzy Name\nCONTACT_EMAIL=help@qxzy.example\n';
+      assert.equal(
+        blanked(
+          settings,
+          'Sign in to Qxzy Name today\n' +
+            'sign in to qxzy name today\n' +
+            'SIGN IN TO QXZY NAME TODAY\n' +
+            // Whole, and before the name: nothing of the domain is left over.
+            'asked for app.qxzy.example by help@qxzy.example\n' +
+            // A word of the name alone is an ordinary word, and stays.
+            'the name of a setting; Name: none; qxzy alone\n' +
+            'a last line with Qxzy Name and no line end',
+        ),
+        'Sign in to [hidden] today\n' +
+          'sign in to [hidden] today\n' +
+          'SIGN IN TO [hidden] TODAY\n' +
+          'asked for app.[hidden] by [hidden]\n' +
+          'the name of a setting; Name: none; qxzy alone\n' +
+          'a last line with [hidden] and no line end\n',
+      );
+      // A name of one word, and one that is in small letters already.
+      assert.equal(
+        blanked('PRODUCT_NAME=Qxzy\n', 'Qxzy qxzy QXZY qXzY\n'),
+        '[hidden] [hidden] [hidden] qXzY\n',
+      );
+      assert.equal(
+        blanked('PRODUCT_NAME=qxzy 2', 'qxzy 2, QXZY 2, Qxzy 2\n'),
+        '[hidden], [hidden], Qxzy 2\n',
+      );
+      // A name that is the domain's first word: the domain goes whole, and
+      // none of it is left standing beside a blank.
+      assert.equal(
+        blanked(
+          'MEMBER_APP_ORIGIN=https://app.qxzy.example\nPRODUCT_NAME=Qxzy\n',
+          'app.qxzy.example and Qxzy\n',
+        ),
+        'app.[hidden] and [hidden]\n',
+      );
+      // No name at all blanks nothing.
+      assert.equal(blanked('CONTACT_REPLY_DAYS=2\n', 'a line as it is\n'), 'a line as it is\n');
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
   });
 
   it('the deploy script says one line and keeps every detail on the server', () => {

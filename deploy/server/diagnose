@@ -8,7 +8,8 @@
 #
 # WHAT IT PRINTS: the versions of the system and of Docker, which version of
 # the service is deployed, the state of the containers, whether the API says
-# it is ready and when it last purged, memory and disk, four counts from the
+# it is ready and when it last purged, memory and disk, how much space the
+# system journal takes and the day of its oldest line, four counts from the
 # API's log of the last day and one of the last seven, and the last lines of
 # the API's and the web server's logs.
 #
@@ -21,7 +22,8 @@
 # the product runs under, should one of them ever turn up in a line. (The
 # name is no secret: every visitor reads it. But what this prints is pasted
 # into conversations, and from there the name could reach the public
-# repository, where it must not stand beside the codename.)
+# repository, where it must not stand beside the codename.) The name is
+# blanked out as it is written, all in small letters and all in capitals.
 #
 # Never paste the files in /etc/pilot anywhere, nor what `docker inspect`,
 # `docker compose config` or a file under /proc prints: each of those shows
@@ -49,6 +51,19 @@ hide_always() {
   if [[ -n "$1" ]]; then HIDDEN+=("$1"); fi
 }
 
+# The product's name, as it is written in the settings, all in small letters
+# and all in capitals: a line can hold it any of those ways (the domain is
+# meant to be the same word, in small letters). The whole name only, never
+# one of its words alone: a word of a name can be an ordinary word, and
+# blanking it would cut holes in every line that uses it, which hides
+# nothing and shows where the name stood. For the same reason a name in
+# some other mix of letter cases is not looked for.
+hide_name() {
+  hide_always "$1"
+  if [[ "${1,,}" != "$1" ]]; then hide_always "${1,,}"; fi
+  if [[ "${1^^}" != "$1" ]]; then hide_always "${1^^}"; fi
+}
+
 collect_what_to_hide() {
   local url rest credentials origin
   hide "$(value_of "$SECRETS_FILE" SIGN_IN_CODE_KEY)"
@@ -65,10 +80,12 @@ collect_what_to_hide() {
     hide "${rest%%:*}"
   fi
   hide_always "$(value_of "$SETTINGS_FILE" CONTACT_EMAIL)"
-  hide_always "$(value_of "$SETTINGS_FILE" PRODUCT_NAME)"
   origin="$(value_of "$SETTINGS_FILE" MEMBER_APP_ORIGIN)"
   origin="${origin#https://app.}"
   hide_always "$origin"
+  # After the domain, which is blanked out whole: the name in small letters
+  # is meant to be the domain's first word.
+  hide_name "$(value_of "$SETTINGS_FILE" PRODUCT_NAME)"
 }
 
 blank_out() {
@@ -84,6 +101,30 @@ blank_out() {
 # --- What is collected -------------------------------------------------------
 heading() {
   printf '\n== %s ==\n' "$1"
+}
+
+# Two lines about the system journal as a whole, which the runbook's weekly
+# look reads: the space its files take, and the day of its oldest line. A
+# journal that grows much faster than a day's ordinary lines is being
+# flooded, and loses its oldest lines when it reaches its limit. Only a size
+# and a date are printed, each only in the form it must have: never a line
+# of the journal, which holds more than the two containers' lines.
+journal_size_and_age() {
+  local size oldest
+  size="$(journalctl --disk-usage 2> /dev/null || true)"
+  if [[ "$size" =~ take\ up\ ([0-9]+(\.[0-9]+)?[BKMGT])\  ]]; then
+    size="${BASH_REMATCH[1]}"
+  else
+    size='could not be read'
+  fi
+  echo "the system journal takes up: $size"
+  oldest="$(journalctl --quiet --no-pager --utc --output short-iso 2> /dev/null | head -n 1 || true)"
+  if [[ "$oldest" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})T ]]; then
+    oldest="${BASH_REMATCH[1]}"
+  else
+    oldest='could not be read'
+  fi
+  echo "the oldest line in the system journal is from: $oldest"
 }
 
 # Whether the API's container writes to the system journal.
@@ -163,6 +204,7 @@ report() {
   free -m 2>&1 || true
   df -h / 2>&1 || true
   docker system df 2>&1 || true
+  journal_size_and_age
 
   heading "The API's log, last 24 hours"
   if ! uses_journal; then
