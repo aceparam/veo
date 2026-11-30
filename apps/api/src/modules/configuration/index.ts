@@ -1,6 +1,35 @@
-import type { FeatureFlags, MinimumVersions } from '@app/contract';
-import { featureFlagsSchema, versionSchema } from '@app/contract';
+import type { Documents, FeatureFlags, MinimumVersions } from '@app/contract';
+import {
+  documentVersionSchema,
+  emailAddressSchema,
+  featureFlagsSchema,
+  versionSchema,
+} from '@app/contract';
 import { z } from 'zod';
+
+import { PLACEHOLDER_SIGN_IN_CODE_KEY, SIGN_IN_CODE_KEY_MIN_LENGTH } from '../secrets/index.ts';
+
+/**
+ * The ways the service can send email. `development` prints each message and
+ * sends nothing; `resend` hands it to the email delivery service.
+ */
+export const emailSenderNames = ['development', 'resend'] as const;
+export type EmailSenderName = (typeof emailSenderNames)[number];
+
+/** What the `resend` sender needs. Where it sends to is not a setting. */
+export interface ResendSettings {
+  /** The credential the email delivery service issued. Never logged, never sent anywhere else. */
+  readonly apiKey: string;
+  /** The address email is sent from, at the product's own domain. */
+  readonly from: string;
+}
+
+/** How to reach the operator, as every email says. */
+export interface Contact {
+  readonly email: string;
+  /** Working days within which a reply can be expected. */
+  readonly replyDays: number;
+}
 
 /** Everything the service reads from its environment, validated once at start-up. */
 export interface Configuration {
@@ -14,6 +43,34 @@ export interface Configuration {
   /** The oldest Android and iOS app versions still served. */
   readonly minimumVersions: MinimumVersions;
   readonly featureFlags: FeatureFlags;
+  /**
+   * The server secret that sign-in codes and limit counts are hashed with.
+   * Never logged, never sent.
+   */
+  readonly signInCodeKey: string;
+  /** How email is sent. There is no default. */
+  readonly emailSender: EmailSenderName;
+  /** The settings of the `resend` sender. `null` with any other sender. */
+  readonly resend: ResendSettings | null;
+  /**
+   * The request header in which the host reports the client's address, or
+   * `null` when none is configured, which is only allowed with the
+   * development sender while the service listens on this machine alone.
+   */
+  readonly trustedProxyHeader: string | null;
+  /**
+   * The one browser origin that may make signed-in requests: the member web
+   * app. It is also one of `allowedOrigins`.
+   */
+  readonly memberAppOrigin: string;
+  /** Where the member web app is served, with no trailing slash. Invitation links start with it. */
+  readonly memberAppUrl: string;
+  readonly contact: Contact;
+  /**
+   * What a person is shown at sign-up, each at its current version, or `null`
+   * when none is configured: sign-up is then unavailable.
+   */
+  readonly documents: Documents | null;
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -61,12 +118,56 @@ function isOrigin(value: string): boolean {
   return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
 }
 
+/** True for an `http` or `https` address. */
+function isWebAddress(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol } = new URL(value);
+  return protocol === 'http:' || protocol === 'https:';
+}
+
+/**
+ * True for a web address that text can be added to: no query, no fragment and
+ * no user name. An invitation link is this address, a path and the code.
+ */
+function isPlainWebAddress(value: string): boolean {
+  if (!isWebAddress(value) || value.includes('?') || value.includes('#')) return false;
+  const url = new URL(value);
+  return url.username === '' && url.password === '';
+}
+
+/**
+ * Whether a listening address is reachable from this machine alone. Settings
+ * that would be dangerous on a reachable server are allowed only then. This
+ * is decided from the address and from nothing else: not from `NODE_ENV`, and
+ * not from any other variable that says what kind of environment this is.
+ */
+export function listensOnlyLocally(host: string): boolean {
+  const name = host.toLowerCase();
+  return name === 'localhost' || name === '::1' || /^127(\.\d{1,3}){3}$/.test(name);
+}
+
 const isVersion = (value: string) => versionSchema.safeParse(value).success;
 const versionProblem = { error: 'must be a semantic version such as 1.4.0' };
+
+const documentVersion = () =>
+  z.string().refine((value) => documentVersionSchema.safeParse(value).success, {
+    error: 'must be a version of 1 to 64 characters, such as 2026-12-01',
+  });
+const documentAddress = () =>
+  z.string().refine(isWebAddress, {
+    error: 'must be the address the document can be read at, such as https://example.test/terms',
+  });
 
 const databaseUrlSchema = required().refine(isPostgresUrl, {
   error: 'must be a Postgres connection string that starts with postgres://',
 });
+
+const memberAppUrlSchema = required()
+  .refine(isPlainWebAddress, {
+    error:
+      'must be the address of the member web app, such as https://app.example.test, with no query and no fragment',
+  })
+  .transform((value) => value.replace(/\/+$/, ''));
 
 const environmentSchema = z.object({
   HOST: z.string().default(DEFAULT_HOST),
@@ -110,7 +211,227 @@ const environmentSchema = z.object({
       });
       return z.NEVER;
     }),
+  SIGN_IN_CODE_KEY: required().refine((value) => value.length >= SIGN_IN_CODE_KEY_MIN_LENGTH, {
+    error: `must be at least ${SIGN_IN_CODE_KEY_MIN_LENGTH} characters of random text, for example from "openssl rand -base64 48"`,
+  }),
+  EMAIL_SENDER: z.enum(emailSenderNames, {
+    error: (issue) =>
+      issue.input === undefined
+        ? 'is required but is not set'
+        : `must be one of: ${emailSenderNames.join(', ')}`,
+  }),
+  RESEND_API_KEY: z
+    .string()
+    .regex(/^[\x21-\x7e]{8,200}$/, {
+      error:
+        'must be the credential exactly as the email delivery service shows it: 8 to 200 characters with no spaces',
+    })
+    .optional(),
+  EMAIL_FROM: z
+    .string()
+    .refine((value) => emailAddressSchema.safeParse(value).success, {
+      error: 'must be one email address, such as signin@example.com, with no name around it',
+    })
+    .transform((value) => emailAddressSchema.parse(value))
+    .optional(),
+  TRUSTED_PROXY_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{1,64}$/, {
+      error: 'must be the name of one request header, such as X-Caller-Address',
+    })
+    .optional(),
+  MEMBER_APP_ORIGIN: required().refine(isOrigin, {
+    error:
+      'must be one origin such as https://app.example.test, with no path and no trailing slash',
+  }),
+  MEMBER_APP_URL: memberAppUrlSchema,
+  CONTACT_EMAIL: required().refine((value) => emailAddressSchema.safeParse(value).success, {
+    error: 'must be an email address',
+  }),
+  CONTACT_REPLY_DAYS: required()
+    .refine((value) => /^[1-9]\d{0,1}$/.test(value), {
+      error: 'must be a whole number of working days from 1 to 99',
+    })
+    .transform(Number),
+  DOCUMENT_TERMS_VERSION: documentVersion().optional(),
+  DOCUMENT_TERMS_URL: documentAddress().optional(),
+  DOCUMENT_PRIVACY_NOTICE_VERSION: documentVersion().optional(),
+  DOCUMENT_PRIVACY_NOTICE_URL: documentAddress().optional(),
+  DOCUMENT_AGE_DECLARATION_VERSION: documentVersion().optional(),
+  // Not settings of this service: Node and the database driver read these
+  // two themselves. They are looked at so that a real sender can refuse them.
+  NODE_TLS_REJECT_UNAUTHORIZED: z.string().optional(),
+  PGSSLMODE: z.string().optional(),
 });
+
+/** The five variables that describe the documents. They are set together or not at all. */
+const documentVariables = [
+  'DOCUMENT_TERMS_VERSION',
+  'DOCUMENT_TERMS_URL',
+  'DOCUMENT_PRIVACY_NOTICE_VERSION',
+  'DOCUMENT_PRIVACY_NOTICE_URL',
+  'DOCUMENT_AGE_DECLARATION_VERSION',
+] as const;
+
+const NOT_ON_A_REACHABLE_ADDRESS =
+  'HOST is an address other machines can reach (anything but 127.0.0.1, ::1 or localhost)';
+const WITH_A_REAL_SENDER = 'EMAIL_SENDER is not "development" (whatever HOST is)';
+
+/**
+ * Values of `sslmode` under which the database's certificate is not checked,
+ * here or in the driver's next major version, or no encryption is asked for
+ * by name. `PGSSLMODE` is held to the same list: the driver reads it when
+ * the address says nothing.
+ */
+const UNVERIFIED_SSL_MODES = ['disable', 'allow', 'prefer', 'no-verify'];
+
+/** Whether a database address asks for a connection whose certificate is not checked. */
+function skipsCertificateCheck(databaseUrl: string): boolean {
+  const parameters = new URL(databaseUrl).searchParams;
+  const said = (name: string) => parameters.getAll(name).map((value) => value.trim().toLowerCase());
+  return (
+    said('sslmode').some((mode) => UNVERIFIED_SSL_MODES.includes(mode)) ||
+    // The driver also reads the mode from a parameter called `ssl`.
+    said('ssl').some((mode) => UNVERIFIED_SSL_MODES.includes(mode)) ||
+    // Makes `sslmode=require` mean what it means to libpq: no check of the certificate.
+    said('uselibpqcompat').includes('true')
+  );
+}
+
+/**
+ * Whether a database address asks, in so many words, for an encrypted
+ * connection whose certificate is checked fully: `sslmode=verify-full`, and
+ * no other `sslmode` beside it. An address that says nothing is not one: the
+ * driver would then connect without encryption to a database that let it.
+ */
+function asksForFullCertificateCheck(databaseUrl: string): boolean {
+  const modes = new URL(databaseUrl).searchParams.getAll('sslmode');
+  return modes.length > 0 && modes.every((mode) => mode === 'verify-full');
+}
+
+/**
+ * The rules that involve more than one variable. They are checked once every
+ * variable is usable on its own.
+ *
+ * Two things decide how strict they are. With the development sender, the
+ * listening address does: on this machine alone, the placeholder key and a
+ * missing caller's-address header are allowed. With any other sender nothing
+ * is allowed, whatever the listening address: a service behind a proxy or a
+ * tunnel listens on this machine and is reachable all the same.
+ */
+function problemsBetween(values: z.infer<typeof environmentSchema>): ConfigurationProblem[] {
+  const problems: ConfigurationProblem[] = [];
+  const realSender = values.EMAIL_SENDER !== 'development';
+  const reachable = !listensOnlyLocally(values.HOST);
+
+  if (realSender || reachable) {
+    const when = realSender ? WITH_A_REAL_SENDER : NOT_ON_A_REACHABLE_ADDRESS;
+    if (values.SIGN_IN_CODE_KEY === PLACEHOLDER_SIGN_IN_CODE_KEY) {
+      problems.push({
+        variable: 'SIGN_IN_CODE_KEY',
+        problem: `must not be the placeholder from .env.example, which is public, when ${when}`,
+      });
+    }
+    if (!realSender) {
+      problems.push({
+        variable: 'EMAIL_SENDER',
+        problem: `must not be "development", which prints every sign-in code to standard output, when ${when}`,
+      });
+    }
+    if (values.TRUSTED_PROXY_HEADER === undefined) {
+      problems.push({
+        variable: 'TRUSTED_PROXY_HEADER',
+        problem: `is required when ${when}: without it every caller would share one limit`,
+      });
+    }
+  }
+
+  if (values.EMAIL_SENDER === 'resend') {
+    for (const variable of ['RESEND_API_KEY', 'EMAIL_FROM'] as const) {
+      if (values[variable] === undefined) {
+        problems.push({ variable, problem: 'is required when EMAIL_SENDER is "resend"' });
+      }
+    }
+  }
+
+  if (realSender) {
+    if (skipsCertificateCheck(values.DATABASE_URL)) {
+      problems.push({
+        variable: 'DATABASE_URL',
+        problem: `must not switch off the check of the database's certificate (sslmode or ssl set to disable, allow, prefer or no-verify, or uselibpqcompat=true) when ${WITH_A_REAL_SENDER}. Use sslmode=verify-full`,
+      });
+    } else if (!asksForFullCertificateCheck(values.DATABASE_URL)) {
+      // Not enough to switch nothing off: the address has to ask for the
+      // check by name, or a database that accepts unencrypted connections
+      // would be given one.
+      problems.push({
+        variable: 'DATABASE_URL',
+        problem: `must say sslmode=verify-full, and nothing else for sslmode, so that the connection is encrypted and the database's certificate is checked, when ${WITH_A_REAL_SENDER}`,
+      });
+    }
+    if (UNVERIFIED_SSL_MODES.includes(values.PGSSLMODE?.toLowerCase() ?? '')) {
+      problems.push({
+        variable: 'PGSSLMODE',
+        problem: `must not be disable, allow, prefer or no-verify, which switch off the check of the database's certificate, when ${WITH_A_REAL_SENDER}`,
+      });
+    }
+    if (values.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+      problems.push({
+        variable: 'NODE_TLS_REJECT_UNAUTHORIZED',
+        problem: `must not be 0, which switches off certificate checking for every connection the service makes, when ${WITH_A_REAL_SENDER}`,
+      });
+    }
+  }
+
+  if (!values.CORS_ALLOWED_ORIGINS.includes(values.MEMBER_APP_ORIGIN)) {
+    problems.push({
+      variable: 'MEMBER_APP_ORIGIN',
+      problem: 'must also be listed in CORS_ALLOWED_ORIGINS',
+    });
+  }
+  if (new URL(values.MEMBER_APP_URL).origin !== values.MEMBER_APP_ORIGIN) {
+    problems.push({
+      variable: 'MEMBER_APP_URL',
+      problem: 'must be an address on MEMBER_APP_ORIGIN',
+    });
+  }
+
+  const documentsSet = documentVariables.filter((name) => values[name] !== undefined);
+  if (documentsSet.length > 0 && documentsSet.length < documentVariables.length) {
+    for (const name of documentVariables.filter((variable) => values[variable] === undefined)) {
+      problems.push({
+        variable: name,
+        problem:
+          'is required because another DOCUMENT_ variable is set: set all five, or none to make sign-up unavailable',
+      });
+    }
+  }
+  return problems;
+}
+
+function documentsOf(values: z.infer<typeof environmentSchema>): Documents | null {
+  const {
+    DOCUMENT_TERMS_VERSION: termsVersion,
+    DOCUMENT_TERMS_URL: termsUrl,
+    DOCUMENT_PRIVACY_NOTICE_VERSION: privacyNoticeVersion,
+    DOCUMENT_PRIVACY_NOTICE_URL: privacyNoticeUrl,
+    DOCUMENT_AGE_DECLARATION_VERSION: ageDeclarationVersion,
+  } = values;
+  if (
+    termsVersion === undefined ||
+    termsUrl === undefined ||
+    privacyNoticeVersion === undefined ||
+    privacyNoticeUrl === undefined ||
+    ageDeclarationVersion === undefined
+  ) {
+    return null;
+  }
+  return {
+    terms: { version: termsVersion, url: termsUrl },
+    privacyNotice: { version: privacyNoticeVersion, url: privacyNoticeUrl },
+    ageDeclaration: { version: ageDeclarationVersion },
+  };
+}
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -143,6 +464,9 @@ export function loadConfiguration(environment: Environment): Configuration {
   if (!parsed.success) throw new ConfigurationError(problemsOf(parsed.error));
 
   const values = parsed.data;
+  const between = problemsBetween(values);
+  if (between.length > 0) throw new ConfigurationError(between);
+
   return {
     host: values.HOST,
     port: values.PORT,
@@ -153,14 +477,63 @@ export function loadConfiguration(environment: Environment): Configuration {
       ios: values.MINIMUM_VERSION_IOS,
     },
     featureFlags: values.FEATURE_FLAGS,
+    signInCodeKey: values.SIGN_IN_CODE_KEY,
+    emailSender: values.EMAIL_SENDER,
+    resend:
+      values.EMAIL_SENDER === 'resend' &&
+      values.RESEND_API_KEY !== undefined &&
+      values.EMAIL_FROM !== undefined
+        ? { apiKey: values.RESEND_API_KEY, from: values.EMAIL_FROM }
+        : null,
+    trustedProxyHeader: values.TRUSTED_PROXY_HEADER ?? null,
+    memberAppOrigin: values.MEMBER_APP_ORIGIN,
+    memberAppUrl: values.MEMBER_APP_URL,
+    contact: { email: values.CONTACT_EMAIL, replyDays: values.CONTACT_REPLY_DAYS },
+    documents: documentsOf(values),
   };
 }
 
-/** The one value the `migrate` command needs, validated the same way. */
+/**
+ * The one value the `migrate` command needs, validated the same way. It is
+ * all that command reads, so it can run where no other secret is present.
+ */
 export function loadDatabaseUrl(environment: Environment): string {
+  return loadOperatorSettings(environment, { memberAppUrl: false }).databaseUrl;
+}
+
+/** What the operator's commands read from the environment. */
+export interface OperatorSettings {
+  readonly databaseUrl: string;
+  /**
+   * Where the member web app is served, with no trailing slash, for the
+   * command that prints invitation links. `null` for every other command,
+   * which does not read it.
+   */
+  readonly memberAppUrl: string | null;
+}
+
+/**
+ * Reads what one operator command needs, and nothing else. Every command
+ * needs the database address. Only the command that prints invitation links
+ * also needs the address of the member web app. None needs the signing key,
+ * the sending credential or anything else the service holds, so a command
+ * can run in a place that was given no other secret. Each value is validated
+ * as the service validates it.
+ */
+export function loadOperatorSettings(
+  environment: Environment,
+  needs: { readonly memberAppUrl: boolean },
+): OperatorSettings {
   const parsed = z
-    .object({ DATABASE_URL: databaseUrlSchema })
-    .safeParse(pick(environment, ['DATABASE_URL']));
+    .object({
+      DATABASE_URL: databaseUrlSchema,
+      // Not looked at, whatever it holds, by a command that does not need it.
+      MEMBER_APP_URL: needs.memberAppUrl ? memberAppUrlSchema : z.string().optional(),
+    })
+    .safeParse(pick(environment, ['DATABASE_URL', 'MEMBER_APP_URL']));
   if (!parsed.success) throw new ConfigurationError(problemsOf(parsed.error));
-  return parsed.data.DATABASE_URL;
+  return {
+    databaseUrl: parsed.data.DATABASE_URL,
+    memberAppUrl: needs.memberAppUrl ? (parsed.data.MEMBER_APP_URL ?? null) : null,
+  };
 }

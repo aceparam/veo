@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# A copy of deploy/settings.example.env with the real domain and addresses
+deploy/settings.env
 
 # Claude Code local, per-user settings
 .claude/settings.local.json

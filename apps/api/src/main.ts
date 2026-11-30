@@ -4,13 +4,27 @@
 //
 // Configuration is read and checked first. If a required variable is missing
 // or unusable, the process prints which one and exits before it listens.
+import { Server } from 'node:http';
+
 import { serve } from '@hono/node-server';
 
 import { createApp } from './app.ts';
+import { createBackgroundTasks } from './modules/background/index.ts';
+import { systemClock } from './modules/clock/index.ts';
 import type { Configuration } from './modules/configuration/index.ts';
 import { ConfigurationError, loadConfiguration } from './modules/configuration/index.ts';
 import { createDatabase } from './modules/database/index.ts';
+import { handleWhatNothingCaught } from './modules/last-resort/index.ts';
 import { createLogger } from './modules/logging/index.ts';
+import {
+  defaultLimitSizes,
+  trustedHeaderOrigin,
+  unknownNetworkOrigin,
+} from './modules/rate-limits/index.ts';
+import { createPurgeSchedule, purgeStaleData } from './modules/retention/index.ts';
+import type { EmailSender } from './modules/sign-in/index.ts';
+import { createConfiguredEmailSender, EmailSenderLineError } from './modules/sign-in/index.ts';
+import { createShutdown, stoppable } from './modules/shutdown/index.ts';
 
 function readConfiguration(): Configuration {
   try {
@@ -22,18 +36,81 @@ function readConfiguration(): Configuration {
   }
 }
 
-const configuration = readConfiguration();
+/**
+ * The email sender the configuration asks for. The one way building it can
+ * fail is a product name or a sending address that cannot be written into a
+ * "from" line; that stops the service with the reason, which repeats neither.
+ */
+function buildEmailSender(configuration: Configuration): EmailSender {
+  try {
+    return createConfiguredEmailSender(configuration);
+  } catch (error) {
+    if (!(error instanceof EmailSenderLineError)) throw error;
+    console.error(`The API cannot start. ${error.name}: ${error.message}`);
+    process.exit(1);
+  }
+}
+
 const logger = createLogger();
+// Before anything else: a failure that nothing catches is logged as a name
+// and a code and ends the process. Node would otherwise print all of it, and
+// a failed database statement carries an email address.
+handleWhatNothingCaught({ logger });
+
+const configuration = readConfiguration();
 const database = createDatabase({
   url: configuration.databaseUrl,
   onConnectionProblem: (reason) => logger.warn('database_unreachable', { reason }),
 });
-const app = createApp({ configuration, logger, database });
+const background = createBackgroundTasks({ logger });
+// Deletes what is past its time, shortly after start and every six hours,
+// whether or not anyone signs in.
+const purgeSchedule = createPurgeSchedule({
+  purge: (now) => purgeStaleData(database.db, now),
+  clock: systemClock,
+  logger,
+});
+
+const app = createApp({
+  configuration,
+  logger,
+  database,
+  db: database.db,
+  // The configuration has already refused the development sender unless the
+  // service listens on this machine alone, and the real one without the
+  // settings that make it safe.
+  emailSender: buildEmailSender(configuration),
+  background,
+  lastPurgeAt: purgeSchedule.lastSuccessAt,
+  clock: systemClock,
+  limits: defaultLimitSizes,
+  // The address of the client as the host reports it. With no header
+  // configured, which is only allowed with the development sender on this
+  // machine alone, every caller is counted together.
+  // A request whose header is missing or holds something that is not an
+  // address is counted with all such requests, and the log says so, without
+  // the value: it means the host in front is not set up as configured.
+  networkOrigin: configuration.trustedProxyHeader
+    ? trustedHeaderOrigin(configuration.trustedProxyHeader, (reason) =>
+        logger.warn('caller_address_unusable', { reason }),
+      )
+    : unknownNetworkOrigin,
+});
 
 const server = serve(
   { fetch: app.fetch, hostname: configuration.host, port: configuration.port },
-  (address) => logger.info('listening', { port: address.port }),
+  (address) => {
+    logger.info('listening', { port: address.port });
+    purgeSchedule.start();
+  },
 );
+
+// Plain HTTP is what `serve` starts unless it is told otherwise; TLS is the
+// host's job.
+if (!(server instanceof Server)) throw new Error('The service expects a plain HTTP server.');
+// Set up before any connection arrives, so that stopping does not wait on a
+// connection a client is merely holding open.
+const stopListening = stoppable(server);
 
 // For example the port is already in use.
 server.on('error', (error: NodeJS.ErrnoException) => {
@@ -42,14 +119,15 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
-let stopping = false;
-function stop(signal: string) {
-  if (stopping) return;
-  stopping = true;
-  logger.info('stopping', { signal });
-  server.close(() => {
-    void database.close().finally(() => process.exit(0));
-  });
-}
+// Ends the purge schedule, stops taking requests, lets work that was started
+// after a response finish (an email being sent), then closes the database.
+const shutDown = createShutdown({
+  logger,
+  stopSchedule: () => purgeSchedule.stop(),
+  stopListening,
+  background,
+  closeDatabase: () => database.close(),
+});
+const stop = (signal: string) => void shutDown(signal).finally(() => process.exit(0));
 process.on('SIGINT', () => stop('SIGINT'));
 process.on('SIGTERM', () => stop('SIGTERM'));

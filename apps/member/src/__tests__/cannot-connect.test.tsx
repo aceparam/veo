@@ -1,12 +1,13 @@
 import { REQUEST_TIMEOUT_MS } from '@app/api-client';
 import { errorCodes } from '@app/contract';
 import { createTranslator } from '@app/i18n';
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { act, screen } from '@testing-library/react-native';
 
 import { renderApp, testPlatform } from '../test-support/renderApp';
 import { announcements } from '../test-support/spies';
 import type { StubApi } from '../test-support/stubApi';
-import { stubApi } from '../test-support/stubApi';
+import { answers, memberAccount, stubApi } from '../test-support/stubApi';
+import { user } from '../test-support/user';
 
 const { t } = createTranslator('en');
 
@@ -17,6 +18,7 @@ async function expectCannotConnectScreen() {
   expect(screen.getByText(t('member.cannotConnect.body'))).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: t('member.cannotConnect.retry') })).toBeOnTheScreen();
   expect(screen.queryByTestId('home-screen')).not.toBeOnTheScreen();
+  expect(screen.queryByTestId('sign-in-screen')).not.toBeOnTheScreen();
 }
 
 /** Nothing technical reaches the person: no error code, status or developer message. */
@@ -40,8 +42,7 @@ describe(`service unreachable on ${testPlatform}`, () => {
     expectNoTechnicalDetail();
   });
 
-  it('shows the same screen when the request times out', async () => {
-    jest.useFakeTimers();
+  it('shows the same screen when the requests time out', async () => {
     const api = stubApi();
     api.neverRespond();
     await renderApp(api);
@@ -58,6 +59,22 @@ describe(`service unreachable on ${testPlatform}`, () => {
     ['an error code this version does not know', (api) => api.respondWithError(500, 'brand_new')],
     ['an answer that is not from the API', (api) => api.respondWithGarbage(502)],
     ['a configuration it cannot read', (api) => api.respondWithConfig({ unexpected: true })],
+    [
+      'a server error on the account request alone',
+      (api) => api.on('GET /v1/account', answers.error(500, 'internal_error')),
+    ],
+    [
+      'no network for the account request alone',
+      (api) => api.on('GET /v1/account', answers.noNetwork()),
+    ],
+    [
+      'an account it cannot read',
+      (api) => api.on('GET /v1/account', answers.json(200, { unexpected: true })),
+    ],
+    [
+      'a server error on the configuration request alone',
+      (api) => api.on('GET /v1/config', answers.error(500, 'internal_error')),
+    ],
   ])('shows the same screen for %s', async (_name, arrange) => {
     const api = stubApi();
     arrange(api);
@@ -77,29 +94,51 @@ describe(`service unreachable on ${testPlatform}`, () => {
     expect(announcements().at(-1)).toBe(t('member.cannotConnect.title'));
   });
 
-  it('loads the configuration and shows the home screen when retry is pressed after the connection returns', async () => {
+  it('completes start-up and shows the home screen to a signed-in person when retry is pressed after the connection returns', async () => {
     const api = stubApi();
     api.failWithNoNetwork();
     await renderApp(api);
     const retry = await screen.findByRole('button', { name: t('member.cannotConnect.retry') });
 
     api.respondWithConfig();
-    await userEvent.setup().press(retry);
+    await user().press(retry);
 
     expect(await screen.findByRole('header', { name: t('member.home.title') })).toBeOnTheScreen();
+    expect(
+      screen.getByText(t('member.home.signedInAs', { email: memberAccount.email })),
+    ).toBeOnTheScreen();
     expect(screen.queryByTestId('cannot-connect-screen')).not.toBeOnTheScreen();
-    expect(api.requests).toHaveLength(2);
+    // The configuration and the account, asked for twice.
+    expect(api.requests.map(({ route }) => route)).toEqual([
+      'GET /v1/config',
+      'GET /v1/account',
+      'GET /v1/config',
+      'GET /v1/account',
+    ]);
+  });
+
+  it('shows the sign-in screen, with no message, to a person who is not signed in when retry succeeds', async () => {
+    const api = stubApi({ signedIn: false });
+    api.failWithNoNetwork();
+    await renderApp(api);
+    const retry = await screen.findByRole('button', { name: t('member.cannotConnect.retry') });
+
+    api.respondWithConfig();
+    await user().press(retry);
+
+    expect(await screen.findByRole('header', { name: t('member.signIn.title') })).toBeOnTheScreen();
+    expect(screen.queryByText(t('member.signIn.again'))).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('cannot-connect-screen')).not.toBeOnTheScreen();
   });
 
   it('shows the loading state while a retry is in progress, and the same screen again if it fails', async () => {
-    jest.useFakeTimers();
     const api = stubApi();
     api.failWithNoNetwork();
     await renderApp(api);
     const retry = await screen.findByRole('button', { name: t('member.cannotConnect.retry') });
 
     api.neverRespond();
-    await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(retry);
+    await user().press(retry);
     expect(screen.getByTestId('loading-screen')).toBeOnTheScreen();
 
     await act(() => jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS));

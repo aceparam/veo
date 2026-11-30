@@ -15,6 +15,9 @@ export type JsonObject = { [key: string]: JsonValue };
 
 const ERROR_RESPONSE = 'ErrorResponse';
 
+const SESSION_REQUIRED =
+  'Needs the session of a signed-in member: the session cookie from a browser, or Authorization: Bearer with the session token from an Android or iOS app. Without a valid session the answer is 401 sign_in_required.';
+
 /**
  * Describes a schema as clients must read it: unknown properties are
  * allowed, because a newer server may add fields at any time.
@@ -57,6 +60,7 @@ function operation(name: string, route: RouteDefinition): JsonObject {
   return {
     operationId: name,
     summary: route.summary,
+    ...(route.session === 'required' ? { description: SESSION_REQUIRED } : {}),
     ...(identified
       ? {
           parameters: [
@@ -65,8 +69,11 @@ function operation(name: string, route: RouteDefinition): JsonObject {
           ],
         }
       : {}),
+    ...(route.request
+      ? { requestBody: { required: true, content: jsonBody(route.request.name) } }
+      : {}),
     responses: {
-      '200': {
+      [String(route.success.status)]: {
         description: route.success.description,
         headers: responseHeaders,
         content: jsonBody(route.success.name),
@@ -80,16 +87,24 @@ function operation(name: string, route: RouteDefinition): JsonObject {
  * Builds the OpenAPI 3.0 description of the API from the contract. The result
  * is deterministic: the same contract always gives the same document, which
  * is what lets the committed copy act as the published baseline.
+ *
+ * `definitions` is the route table to describe, by route name. It is the
+ * contract's own table unless a test passes another.
  */
-export function buildOpenApiDocument(): JsonObject {
+export function buildOpenApiDocument(
+  definitions: Readonly<Record<string, RouteDefinition>> = routes,
+): JsonObject {
   const paths: JsonObject = {};
   const schemas: JsonObject = { [ERROR_RESPONSE]: describe(errorResponseSchema) };
 
-  const definitions: Record<string, RouteDefinition> = routes;
   for (const name of Object.keys(definitions).sort()) {
     const route = definitions[name];
     if (!route) continue;
-    paths[route.path] = { [route.method.toLowerCase()]: operation(name, route) };
+    // Routes are keyed by method and path together, so two routes may share a path.
+    const operations = (paths[route.path] ?? {}) as JsonObject;
+    operations[route.method.toLowerCase()] = operation(name, route);
+    paths[route.path] = operations;
+    if (route.request) schemas[route.request.name] = describe(route.request.schema);
     schemas[route.success.name] = describe(route.success.schema);
   }
 
@@ -103,6 +118,7 @@ export function buildOpenApiDocument(): JsonObject {
         'A path that is not listed here is answered with status 404 and an error response whose code is not_found.',
         'Clients must ignore response properties and feature flag names they do not recognise.',
         'Identifiers and cursors are opaque strings.',
+        'Every success has a JSON body, which is an empty object when there is nothing to return.',
       ].join(' '),
     },
     paths,

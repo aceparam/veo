@@ -6,6 +6,7 @@ import {
 } from '@app/contract';
 import { describe, expect, it } from 'vitest';
 
+import { ALLOWED_REQUEST_HEADERS } from '../src/modules/browser-access/index.ts';
 import type { TestApp } from './support/app.ts';
 import {
   createTestApp,
@@ -91,12 +92,38 @@ describe('a configured origin', () => {
     );
   });
 
-  it('is never allowed credentials: the API sets no cookie', async () => {
-    const response = await createTestApp().app.request(apiPaths.config, {
-      headers: { ...webClient, Origin: MEMBER_ORIGIN },
-    });
-    expect(response.headers.get('Access-Control-Allow-Credentials')).toBeNull();
-    expect(response.headers.get('Set-Cookie')).toBeNull();
+  it.each(['POST', 'DELETE'])(
+    'may send %s with a JSON body, as the preflight answer says',
+    async (method) => {
+      const response = await createTestApp().app.request(apiPaths.deleteAccount, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: MEMBER_ORIGIN,
+          'Access-Control-Request-Method': method,
+          'Access-Control-Request-Headers': 'content-type,x-client-platform,x-client-version',
+        },
+      });
+
+      expect(response.status).toBe(204);
+      expect(response.headers.get(ALLOW_ORIGIN)).toBe(MEMBER_ORIGIN);
+      expect(list(response.headers.get('Access-Control-Allow-Methods'))).toEqual(
+        expect.arrayContaining(['get', 'post', 'delete']),
+      );
+      expect(list(response.headers.get('Access-Control-Allow-Headers')).sort()).toEqual([
+        'content-type',
+        'x-client-platform',
+        'x-client-version',
+      ]);
+    },
+  );
+
+  it('may use exactly the methods the contract has routes for, and no other', async () => {
+    const response = await preflight(createTestApp(), MEMBER_ORIGIN);
+    expect(list(response.headers.get('Access-Control-Allow-Methods')).sort()).toEqual([
+      'delete',
+      'get',
+      'post',
+    ]);
   });
 
   it('is told that the answer depends on the origin, so a cache keeps answers apart', async () => {
@@ -144,5 +171,140 @@ describe('a request with no origin', () => {
     });
     expect(response.status).toBe(200);
     expect(response.headers.get(ALLOW_ORIGIN)).toBeNull();
+  });
+});
+
+describe('sending the session cookie from a page', () => {
+  const ALLOW_CREDENTIALS = 'Access-Control-Allow-Credentials';
+
+  function preflightFor(origin: string, path: string, method: string) {
+    return createTestApp().app.request(path, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: origin,
+        'Access-Control-Request-Method': method,
+        'Access-Control-Request-Headers': 'content-type,x-client-platform,x-client-version',
+      },
+    });
+  }
+
+  it('is permitted to the member web app, on a request and on its preflight', async () => {
+    const response = await createTestApp().app.request(apiPaths.config, {
+      headers: { ...webClient, Origin: MEMBER_ORIGIN },
+    });
+    expect(response.headers.get(ALLOW_ORIGIN)).toBe(MEMBER_ORIGIN);
+    expect(response.headers.get(ALLOW_CREDENTIALS)).toBe('true');
+
+    for (const [path, method] of [
+      [apiPaths.verifySignInCode, 'POST'],
+      [apiPaths.account, 'GET'],
+      [apiPaths.deleteAccount, 'DELETE'],
+      [apiPaths.signOut, 'DELETE'],
+    ] as const) {
+      const answer = await preflightFor(MEMBER_ORIGIN, path, method);
+      expect(answer.headers.get(ALLOW_ORIGIN)).toBe(MEMBER_ORIGIN);
+      expect(answer.headers.get(ALLOW_CREDENTIALS)).toBe('true');
+    }
+  });
+
+  it('is not permitted to the public site, which may read answers but never with credentials', async () => {
+    const response = await createTestApp().app.request(apiPaths.config, {
+      headers: { ...webClient, Origin: SITE_ORIGIN },
+    });
+    expect(response.headers.get(ALLOW_ORIGIN)).toBe(SITE_ORIGIN);
+    expect(response.headers.get(ALLOW_CREDENTIALS)).toBeNull();
+
+    for (const [path, method] of [
+      [apiPaths.verifySignInCode, 'POST'],
+      [apiPaths.account, 'GET'],
+      [apiPaths.deleteAccount, 'DELETE'],
+    ] as const) {
+      const answer = await preflightFor(SITE_ORIGIN, path, method);
+      expect(answer.headers.get(ALLOW_CREDENTIALS)).toBeNull();
+    }
+  });
+
+  it.each(['https://elsewhere.example.test', 'https://sub.member.example.test', 'null'])(
+    'is not permitted to %s, which may not read answers at all',
+    async (origin) => {
+      const response = await createTestApp().app.request(apiPaths.account, {
+        headers: { ...webClient, Origin: origin },
+      });
+      expect(response.headers.get(ALLOW_ORIGIN)).toBeNull();
+      expect(response.headers.get(ALLOW_CREDENTIALS)).toBeNull();
+
+      const answer = await preflightFor(origin, apiPaths.account, 'GET');
+      expect(answer.headers.get(ALLOW_ORIGIN)).toBeNull();
+      expect(answer.headers.get(ALLOW_CREDENTIALS)).toBeNull();
+    },
+  );
+
+  it('is permitted to whichever origin is configured as the member web app, and only that one', async () => {
+    const testApp = createTestApp({
+      configuration: {
+        allowedOrigins: [MEMBER_ORIGIN, SITE_ORIGIN],
+        memberAppOrigin: SITE_ORIGIN,
+      },
+    });
+    const member = await testApp.app.request(apiPaths.config, {
+      headers: { ...webClient, Origin: MEMBER_ORIGIN },
+    });
+    const site = await testApp.app.request(apiPaths.config, {
+      headers: { ...webClient, Origin: SITE_ORIGIN },
+    });
+    expect(member.headers.get(ALLOW_CREDENTIALS)).toBeNull();
+    expect(site.headers.get(ALLOW_CREDENTIALS)).toBe('true');
+  });
+
+  it('is never permitted to every origin at once', async () => {
+    for (const origin of [MEMBER_ORIGIN, SITE_ORIGIN, 'https://elsewhere.example.test']) {
+      const response = await createTestApp().app.request(apiPaths.account, {
+        headers: { ...webClient, Origin: origin },
+      });
+      expect(response.headers.get(ALLOW_ORIGIN)).not.toBe('*');
+    }
+  });
+});
+
+describe('the Authorization header', () => {
+  it.each([MEMBER_ORIGIN, SITE_ORIGIN, 'https://elsewhere.example.test'])(
+    'is never a header a page on %s may send, even when the preflight asks for it',
+    async (origin) => {
+      for (const path of [apiPaths.account, apiPaths.signOut, apiPaths.config]) {
+        const response = await createTestApp().app.request(path, {
+          method: 'OPTIONS',
+          headers: {
+            Origin: origin,
+            'Access-Control-Request-Method': 'GET',
+            'Access-Control-Request-Headers': 'authorization,x-client-platform,x-client-version',
+          },
+        });
+        const allowed = list(response.headers.get('Access-Control-Allow-Headers'));
+        expect(allowed).not.toContain('authorization');
+        expect(allowed).not.toContain('*');
+      }
+    },
+  );
+
+  it('is not in the list the API allows, and the list is closed', () => {
+    expect(ALLOWED_REQUEST_HEADERS.map((header) => header.toLowerCase()).sort()).toEqual([
+      'content-type',
+      'x-client-platform',
+      'x-client-version',
+    ]);
+  });
+
+  it('is not echoed back when the preflight asks for nothing else', async () => {
+    const response = await createTestApp().app.request(apiPaths.account, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: MEMBER_ORIGIN,
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'authorization',
+      },
+    });
+    expect(list(response.headers.get('Access-Control-Allow-Headers'))).not.toContain(
+      'authorization',
+    );
   });
 });

@@ -1,15 +1,12 @@
-import { catalogues, createTranslator, en } from '@app/i18n';
+import { catalogues, en } from '@app/i18n';
 import { screen } from '@testing-library/react-native';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { renderApp, testPlatform } from '../test-support/renderApp';
+import { isCatalogueWording } from '../test-support/wording';
 import type { StubApi } from '../test-support/stubApi';
 import { stubApi } from '../test-support/stubApi';
-
-const { t } = createTranslator('en');
-
-const catalogueWording = new Set((Object.keys(en) as (keyof typeof en)[]).map((key) => t(key)));
 
 const screens: [name: string, testID: string, arrange: (api: StubApi) => void][] = [
   ['home', 'home-screen', (api) => api.respondWithConfig()],
@@ -39,7 +36,7 @@ describe(`wording on ${testPlatform}`, () => {
         .map((element) => element.children.filter((child) => typeof child === 'string').join(''));
 
       expect(said.length).toBeGreaterThan(0);
-      for (const words of said) expect(catalogueWording).toContain(words);
+      for (const words of said) expect([words, isCatalogueWording(words)]).toEqual([words, true]);
     },
   );
 

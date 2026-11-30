@@ -1,29 +1,178 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
 import type { StubApi } from './api';
+import { answers, correctCode, invitationCode, memberAccount, stubApi } from './api';
 import { t } from './wording';
 
-/** The states of the shell that the web build can be in, and how to get the app into each. */
-export const screens = [
+/**
+ * One state of the web app: a screen as it first appears, or as it looks
+ * after something happened on it (a message beside a field, a notice). The
+ * tests that must hold for every screen run over the lists below, so a new
+ * screen is covered by adding it here.
+ */
+export interface ScreenState {
+  readonly name: string;
+  readonly testId: string;
+  /** Whether the person has a session when the page opens. */
+  readonly signedIn: boolean;
+  /** Changes what the API answers, before the page opens. */
+  readonly arrange?: (api: StubApi) => void;
+  /** The address the page is opened at. */
+  readonly path: string;
+  /** What the person does after the page has opened, to bring this state up. */
+  readonly steps?: (page: Page, api: StubApi) => Promise<void>;
+  /** Everything the screen says, in the order it appears. */
+  readonly text: readonly string[];
+  /** What the screen reader was last told when the screen is in this state. */
+  readonly announcement: string;
+}
+
+const email = memberAccount.email;
+const joined = 'December 1, 2026';
+
+export const field = (page: Page, label: string): Locator =>
+  page.getByRole('textbox', { name: label, exact: true });
+export const button = (page: Page, label: string): Locator =>
+  page.getByRole('button', { name: label, exact: true });
+export const link = (page: Page, label: string): Locator =>
+  page.getByRole('link', { name: label, exact: true });
+export const box = (page: Page, key: 'age' | 'emailUse' | 'terms'): Locator =>
+  page.getByRole('checkbox', { name: t(`member.signUp.${key}.label`), exact: true });
+
+/** Presses a control the way the device would: a tap on a touch screen, a click otherwise. */
+export async function press(page: Page, control: Locator): Promise<void> {
+  const hasTouch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+  if (hasTouch) await control.tap();
+  else await control.click();
+}
+
+/** Signed out, on the sign-in screen: types the address and asks for a code. */
+export async function askForCode(page: Page, address: string = email): Promise<void> {
+  await field(page, t('member.email.label')).fill(address);
+  await press(page, button(page, t('member.signIn.submit')));
+  await expect(page.getByTestId('code-screen')).toBeVisible();
+}
+
+/** On the sign-up screen: types the address, ticks the three boxes and asks for a code. */
+export async function completeSignUp(page: Page, address: string = email): Promise<void> {
+  await field(page, t('member.email.label')).fill(address);
+  for (const key of ['age', 'emailUse', 'terms'] as const) await press(page, box(page, key));
+  await press(page, button(page, t('member.signUp.submit')));
+  await expect(page.getByTestId('code-screen')).toBeVisible();
+}
+
+/** On a code screen: types the code and presses the main button. */
+export async function enterCode(page: Page, code: string, submitLabel: string): Promise<void> {
+  await field(page, t('member.code.label')).fill(code);
+  await press(page, button(page, submitLabel));
+}
+
+const emailFieldText = [t('member.email.label'), t('member.email.advice')];
+const contactText = [
+  t('member.contact.address', { contactAddress: 'help@example.com' }),
+  t('member.contact.replyTime.many', { days: 2 }),
+];
+const signInText = (extra: { again?: boolean; emailError?: string; problem?: string } = {}) => [
+  t('member.signIn.title'),
+  ...(extra.again ? [t('member.signIn.again')] : []),
+  t('member.signIn.intro'),
+  ...emailFieldText,
+  ...(extra.emailError ? [extra.emailError] : []),
+  ...(extra.problem ? [extra.problem] : []),
+  t('member.signIn.submit'),
+  t('member.signIn.invitationNote'),
+  t('member.signIn.invitation'),
+  ...contactText,
+];
+const codeText = (extra: { error?: string; notice?: string } = {}) => [
+  t('member.code.title'),
+  t('member.code.body', { email }),
+  t('member.code.validity', { minutes: 10 }),
+  t('member.code.label'),
+  ...(extra.error ? [extra.error] : []),
+  t('member.code.submit'),
+  ...(extra.notice ? [extra.notice] : []),
+  t('member.code.sendAgain'),
+  t('member.code.noEmail'),
+  t('member.code.changeEmail'),
+];
+const invitationText = (extra: { error?: string } = {}) => [
+  t('member.invitation.title'),
+  t('member.invitation.body'),
+  t('member.invitation.codeLabel'),
+  ...(extra.error ? [extra.error] : []),
+  t('member.invitation.submit'),
+  t('member.invitation.signIn'),
+];
+const signUpText = (withErrors: boolean) => [
+  t('member.signUp.title'),
+  t('member.signUp.intro'),
+  ...emailFieldText,
+  ...(withErrors ? [t('member.email.invalid')] : []),
+  t('member.signUp.notice.title'),
+  t('member.signUp.notice.collected'),
+  t('member.signUp.notice.use'),
+  t('member.signUp.notice.withdraw', { days: 180 }),
+  t('member.signUp.notice.contact', { contactAddress: 'help@example.com' }),
+  t('member.signUp.notice.complain'),
+  t('member.documents.privacyNotice'),
+  t('member.signUp.age.label'),
+  ...(withErrors ? [t('member.signUp.age.missing')] : []),
+  t('member.signUp.emailUse.label'),
+  ...(withErrors ? [t('member.signUp.emailUse.missing')] : []),
+  t('member.signUp.terms.label'),
+  ...(withErrors ? [t('member.signUp.terms.missing')] : []),
+  t('member.documents.terms'),
+  t('member.signUp.submit'),
+  t('member.signUp.signIn'),
+];
+const deletionCodeText = (extra: { error?: string } = {}) => [
+  t('member.deleteAccount.code.title'),
+  t('member.deleteAccount.code.body', { email }),
+  t('member.code.validity', { minutes: 10 }),
+  t('member.code.label'),
+  ...(extra.error ? [extra.error] : []),
+  t('member.deleteAccount.code.submit'),
+  t('member.code.sendAgain'),
+  t('member.deleteAccount.cancel'),
+];
+
+const openDeletionCode = async (page: Page) => {
+  await press(page, button(page, t('member.deleteAccount.sendCode')));
+  await expect(page.getByTestId('delete-account-code-screen')).toBeVisible();
+};
+
+/** The states of the shell itself: what the app shows before, or instead of, any screen of its own. */
+export const shellScreens: readonly ScreenState[] = [
   {
     name: 'home',
     testId: 'home-screen',
-    arrange: (api: StubApi) => api.respondWithConfig(),
-    text: [t('member.home.title'), t('member.home.body')],
+    signedIn: true,
+    path: '/',
+    text: [
+      t('member.home.title'),
+      t('member.home.signedInAs', { email }),
+      t('member.home.body'),
+      t('member.home.account'),
+    ],
     announcement: t('member.home.title'),
   },
   {
     name: 'loading',
     testId: 'loading-screen',
-    arrange: (api: StubApi) => api.neverRespond(),
+    signedIn: true,
+    arrange: (api) => api.neverRespond(),
+    path: '/',
     text: [t('member.loading.label')],
     announcement: t('member.loading.label'),
   },
   {
     name: 'cannot-connect',
     testId: 'cannot-connect-screen',
-    arrange: (api: StubApi) => api.failWithNoNetwork(),
+    signedIn: true,
+    arrange: (api) => api.failWithNoNetwork(),
+    path: '/',
     text: [
       t('member.cannotConnect.title'),
       t('member.cannotConnect.body'),
@@ -31,15 +180,294 @@ export const screens = [
     ],
     announcement: t('member.cannotConnect.title'),
   },
-] as const;
+];
 
-export type ScreenState = (typeof screens)[number];
+/** The screens added with sign-in, each as it first appears. */
+export const signInScreens: readonly ScreenState[] = [
+  {
+    name: 'sign-in',
+    testId: 'sign-in-screen',
+    signedIn: false,
+    path: '/',
+    text: signInText(),
+    announcement: t('member.signIn.title'),
+  },
+  {
+    name: 'code-entry',
+    testId: 'code-screen',
+    signedIn: false,
+    path: '/',
+    steps: (page) => askForCode(page),
+    text: codeText(),
+    announcement: t('member.code.title'),
+  },
+  {
+    name: 'invitation',
+    testId: 'invitation-screen',
+    signedIn: false,
+    path: '/invitation',
+    text: invitationText(),
+    announcement: t('member.invitation.title'),
+  },
+  {
+    name: 'invitation-not-valid',
+    testId: 'invitation-not-valid-screen',
+    signedIn: false,
+    arrange: (api) =>
+      api.on('POST /v1/invitations/check', answers.error(400, 'invitation_not_valid')),
+    path: `/invitation#${invitationCode}`,
+    text: [
+      t('member.invitation.notValid.title'),
+      t('member.invitation.notValid.body'),
+      t('member.invitation.signIn'),
+    ],
+    announcement: t('member.invitation.notValid.title'),
+  },
+  {
+    name: 'sign-up',
+    testId: 'sign-up-screen',
+    signedIn: false,
+    path: `/invitation#${invitationCode}`,
+    text: signUpText(false),
+    announcement: t('member.signUp.title'),
+  },
+  {
+    name: 'sign-up-unavailable',
+    testId: 'sign-up-unavailable-screen',
+    signedIn: false,
+    arrange: (api) =>
+      api.respondWithConfig({
+        minimumVersions: { android: '1.0.0', ios: '1.0.0' },
+        featureFlags: {},
+      }),
+    path: `/invitation#${invitationCode}`,
+    text: [t('member.signUp.title'), t('member.signUp.unavailable'), t('member.signUp.signIn')],
+    announcement: t('member.signUp.unavailable'),
+  },
+  {
+    name: 'account',
+    testId: 'account-screen',
+    signedIn: true,
+    path: '/account',
+    text: [
+      t('member.account.title'),
+      t('member.account.email'),
+      email,
+      t('member.account.joined', { date: joined }),
+      t('member.account.agreements.title'),
+      t('member.account.agreements.age18OrOver'),
+      t('member.account.agreements.when', { date: joined, version: '2026-11-age' }),
+      t('member.account.agreements.emailUse'),
+      t('member.account.agreements.when', { date: joined, version: '2026-11-privacy' }),
+      t('member.account.agreements.terms'),
+      t('member.account.agreements.when', { date: joined, version: '2026-11-terms' }),
+      t('member.account.contact', { contactAddress: 'help@example.com' }),
+      t('member.account.home'),
+      t('member.account.signOut'),
+      t('member.account.delete'),
+    ],
+    announcement: t('member.account.title'),
+  },
+  {
+    name: 'delete-account',
+    testId: 'delete-account-screen',
+    signedIn: true,
+    path: '/delete-account',
+    text: [
+      t('member.deleteAccount.title'),
+      t('member.deleteAccount.removed'),
+      t('member.deleteAccount.kept', { days: 180 }),
+      t('member.deleteAccount.why'),
+      t('member.deleteAccount.copies', { emailDays: 30 }),
+      t('member.deleteAccount.cannotUndo'),
+      t('member.deleteAccount.confirmation', { email }),
+      t('member.deleteAccount.sendCode'),
+      t('member.deleteAccount.cancel'),
+    ],
+    announcement: t('member.deleteAccount.title'),
+  },
+  {
+    name: 'delete-account-code',
+    testId: 'delete-account-code-screen',
+    signedIn: true,
+    path: '/delete-account',
+    steps: openDeletionCode,
+    text: deletionCodeText(),
+    announcement: t('member.deleteAccount.code.title'),
+  },
+  {
+    name: 'account-deleted',
+    testId: 'account-deleted-screen',
+    signedIn: true,
+    path: '/delete-account',
+    steps: async (page) => {
+      await openDeletionCode(page);
+      await enterCode(page, correctCode, t('member.deleteAccount.code.submit'));
+    },
+    text: [
+      t('member.deleteAccount.done.title'),
+      t('member.deleteAccount.done.body', { days: 180 }),
+      t('member.deleteAccount.done.action'),
+    ],
+    announcement: t('member.deleteAccount.done.title'),
+  },
+];
+
+/** The same screens in the states that show something more: a message beside a field, a notice. */
+export const signInScreenStates: readonly ScreenState[] = [
+  {
+    name: 'sign-in, after the session ended during use',
+    testId: 'sign-in-screen',
+    signedIn: true,
+    path: '/delete-account',
+    steps: async (page, api) => {
+      await expect(page.getByTestId('delete-account-screen')).toBeVisible();
+      api.endSession();
+      await press(page, button(page, t('member.deleteAccount.sendCode')));
+    },
+    text: signInText({ again: true }),
+    announcement: `${t('member.signIn.again')} ${t('member.signIn.title')}`,
+  },
+  {
+    name: 'sign-in, with an address that is not one',
+    testId: 'sign-in-screen',
+    signedIn: false,
+    path: '/',
+    steps: async (page) => {
+      await field(page, t('member.email.label')).fill('asha');
+      await press(page, button(page, t('member.signIn.submit')));
+    },
+    text: signInText({ emailError: t('member.email.invalid') }),
+    announcement: t('member.email.invalid'),
+  },
+  {
+    name: 'sign-in, after too many requests',
+    testId: 'sign-in-screen',
+    signedIn: false,
+    arrange: (api) =>
+      api.on(
+        'POST /v1/sign-in/codes',
+        answers.error(429, 'too_many_requests', { retryAfterSeconds: 1500 }),
+      ),
+    path: '/',
+    steps: async (page) => {
+      await field(page, t('member.email.label')).fill(email);
+      await press(page, button(page, t('member.signIn.submit')));
+    },
+    text: signInText({ problem: t('member.error.tooManyRequests.many', { minutes: 25 }) }),
+    announcement: t('member.error.tooManyRequests.many', { minutes: 25 }),
+  },
+  {
+    name: 'code-entry, with a code that was not accepted',
+    testId: 'code-screen',
+    signedIn: false,
+    path: '/',
+    steps: async (page) => {
+      await askForCode(page);
+      await enterCode(page, '654321', t('member.code.submit'));
+    },
+    text: codeText({ error: t('member.code.notAccepted') }),
+    announcement: t('member.code.notAccepted'),
+  },
+  {
+    name: 'code-entry, after a new code was sent',
+    testId: 'code-screen',
+    signedIn: false,
+    path: '/',
+    steps: async (page) => {
+      await askForCode(page);
+      await press(page, button(page, t('member.code.sendAgain')));
+    },
+    text: codeText({ notice: t('member.code.sentAgain') }),
+    announcement: t('member.code.sentAgain'),
+  },
+  {
+    name: 'invitation, with no code entered',
+    testId: 'invitation-screen',
+    signedIn: false,
+    path: '/invitation',
+    steps: (page) => press(page, button(page, t('member.invitation.submit'))),
+    text: invitationText({ error: t('member.invitation.codeMissing') }),
+    announcement: t('member.invitation.codeMissing'),
+  },
+  {
+    name: 'sign-up, with everything missing',
+    testId: 'sign-up-screen',
+    signedIn: false,
+    path: `/invitation#${invitationCode}`,
+    steps: (page) => press(page, button(page, t('member.signUp.submit'))),
+    text: signUpText(true),
+    announcement: [
+      t('member.email.invalid'),
+      t('member.signUp.age.missing'),
+      t('member.signUp.emailUse.missing'),
+      t('member.signUp.terms.missing'),
+    ].join(' '),
+  },
+  {
+    name: 'delete-account, with a wrong confirmation code',
+    testId: 'delete-account-code-screen',
+    signedIn: true,
+    path: '/delete-account',
+    steps: async (page) => {
+      await openDeletionCode(page);
+      await enterCode(page, '654321', t('member.deleteAccount.code.submit'));
+    },
+    text: deletionCodeText({ error: t('member.code.notAccepted') }),
+    announcement: t('member.code.notAccepted'),
+  },
+];
+
+/** Every state of every screen of the web app. */
+export const screens: readonly ScreenState[] = [
+  ...shellScreens,
+  ...signInScreens,
+  ...signInScreenStates,
+];
 
 /** Waits until the screen is fully shown: its frame and every piece of its text. */
 export async function expectScreenShown(page: Page, screen: ScreenState) {
   const shown = page.getByTestId(screen.testId);
   await expect(shown).toBeVisible();
-  for (const text of screen.text) {
-    await expect(shown.getByText(text, { exact: true })).toBeVisible();
+  for (const text of new Set(screen.text)) {
+    await expect(shown.getByText(text, { exact: true }).first()).toBeVisible();
   }
+}
+
+/**
+ * Brings a screen up as a person would: stands in for the API, opens the
+ * address, takes the steps, and waits for the screen to be fully shown.
+ */
+export async function openScreen(page: Page, screen: ScreenState): Promise<StubApi> {
+  const api = await stubApi(page, { signedIn: screen.signedIn });
+  screen.arrange?.(api);
+  await page.goto(screen.path);
+  await screen.steps?.(page, api);
+  await expectScreenShown(page, screen);
+  return api;
+}
+
+/**
+ * Makes the window tall enough to show the whole screen at once, keeping its
+ * width. A long screen scrolls, and the automated accessibility check only
+ * judges the contrast of text that is in view, so this is how all of a long
+ * screen gets checked. Returns the height of the content.
+ */
+export async function showWholeScreen(page: Page, screen: ScreenState): Promise<number> {
+  const height = await page
+    .getByTestId(screen.testId)
+    .getByTestId('screen-scroll')
+    .evaluate((scroller) => scroller.scrollHeight);
+  const viewport = page.viewportSize()!;
+  if (height > viewport.height) await page.setViewportSize({ width: viewport.width, height });
+  return height;
+}
+
+/** Every control a person can press or type into on the screen that is showing. */
+export function controlsOn(page: Page, screen: ScreenState): Locator {
+  return page
+    .getByTestId(screen.testId)
+    .locator(
+      'button, a[href], input, select, textarea, [role="button"], [role="link"], [role="checkbox"]',
+    );
 }

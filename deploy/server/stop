@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Stops the service, or the API alone.
+#
+#   sudo pilot-stop api   stops the API. The web server still answers, and the
+#                         member app shows its cannot-connect screen.
+#   sudo pilot-stop all   stops the web server too. Nothing answers at the domain.
+#
+# To start again what was stopped:
+#
+#   sudo pilot-redeploy current
+#
+# WHAT IT DOES. It asks Docker to stop the containers of this arrangement
+# that run the API (and, for `all`, the web server), finding them by the
+# arrangement they belong to and never by a container's name. The API is
+# given its thirty seconds to finish what it is doing. It reads no setting
+# and no secret, and needs none of them to be in place: it must work on a
+# day when they are in doubt.
+#
+# WHAT IT GUARANTEES.
+#
+# - A container it stopped stays stopped: Docker does not start it again by
+#   itself, not after a restart of Docker and not after a restart of the
+#   server. Only a deploy starts it (`pilot-redeploy current`, or a deploy
+#   from GitHub).
+# - It does not cut a deploy in half. It takes the lock a deploy takes, and
+#   while a deploy is running it stops nothing and says so. A deploy asked
+#   for while it is stopping answers `deploy: failed (busy)`.
+# - It prints one of a fixed set of lines, and nothing a container wrote.
+set -euo pipefail
+
+# shellcheck source=deploy/server/lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+
+usage() {
+  echo "Usage: pilot-stop api | all" >&2
+  exit 2
+}
+
+require_root
+[[ $# -eq 1 ]] || usage
+case "$1" in
+  api) services=(api) ;;
+  all) services=(api web) ;;
+  *) usage ;;
+esac
+
+mkdir -p "$PILOT_STATE"
+chmod 0700 "$PILOT_STATE"
+exec 9> "$PILOT_STATE/lock"
+if ! flock --nonblock 9; then
+  echo "A DEPLOY IS RUNNING at this moment, so nothing was stopped. Wait until it has finished (a minute or two), then type this again." >&2
+  exit 1
+fi
+
+# The running containers of this arrangement for one of its services.
+running_containers_of() {
+  docker ps --quiet \
+    --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+    --filter "label=com.docker.compose.service=$1"
+}
+
+stopped=0
+for service in "${services[@]}"; do
+  if ! containers="$(running_containers_of "$service" 2> /dev/null)"; then
+    echo "COULD NOT ASK DOCKER what is running. Nothing was stopped. Run \"sudo pilot-diagnose\" and share what it prints." >&2
+    exit 1
+  fi
+  [[ -n "$containers" ]] || continue
+  # shellcheck disable=SC2086 # one identifier a line, each a word of its own
+  if ! docker stop $containers > /dev/null 2>&1; then
+    echo "COULD NOT STOP the $service container. Run \"sudo pilot-diagnose\" and share what it prints." >&2
+    exit 1
+  fi
+  stopped=$((stopped + 1))
+done
+
+if [[ "$stopped" -eq 0 ]]; then
+  if [[ "$1" == api ]]; then
+    echo "ALREADY STOPPED: the API was not running. Nothing was changed."
+  else
+    echo "ALREADY STOPPED: neither the API nor the web server was running. Nothing was changed."
+  fi
+elif [[ "$1" == api ]]; then
+  echo "STOPPED: the API. The web server still answers, and the app shows its cannot-connect screen. To start it again: sudo pilot-redeploy current"
+else
+  echo "STOPPED: the API and the web server. Nothing answers at the domain. To start both again: sudo pilot-redeploy current"
+fi

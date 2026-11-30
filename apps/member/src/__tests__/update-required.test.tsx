@@ -1,5 +1,5 @@
 import { createTranslator } from '@app/i18n';
-import { screen, userEvent } from '@testing-library/react-native';
+import { screen } from '@testing-library/react-native';
 
 import { AppButton } from '../components/AppButton';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -11,6 +11,7 @@ import {
   testPlatform,
 } from '../test-support/renderApp';
 import { announcements, openUrlSpy } from '../test-support/spies';
+import { user } from '../test-support/user';
 import { stubApi, supportedConfig } from '../test-support/stubApi';
 
 const { t } = createTranslator('en');
@@ -63,7 +64,7 @@ describe(`update required on ${testPlatform}`, () => {
     expect(screen.getByTestId('home-screen')).toBeOnTheScreen();
 
     api.respondWithError(426, 'update_required');
-    await userEvent.setup().press(callTheApi);
+    await user().press(callTheApi);
 
     await expectUpdateRequiredScreenOnly();
     expect(api.requests.at(-1)?.url).toBe('https://api.example.test/v1/health');
@@ -85,7 +86,7 @@ describe(`update required on ${testPlatform}`, () => {
     });
     await renderApp(api);
 
-    await userEvent.setup().press(await screen.findByRole('button', { name: storeButtonLabel }));
+    await user().press(await screen.findByRole('button', { name: storeButtonLabel }));
 
     expect(openUrlSpy().mock.calls).toEqual([[testEnvironment().storeUrls[testPlatform]]]);
   });
@@ -96,7 +97,7 @@ describe(`update required on ${testPlatform}`, () => {
     api.respondWithError(426, 'update_required');
     await renderApp(api);
 
-    await userEvent.setup().press(await screen.findByRole('button', { name: storeButtonLabel }));
+    await user().press(await screen.findByRole('button', { name: storeButtonLabel }));
 
     await expectUpdateRequiredScreenOnly();
     expect(screen.getByTestId('update-required-screen')).not.toHaveTextContent('Intent', {

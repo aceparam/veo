@@ -1,5 +1,5 @@
-export type { ApiClient, ApiClientOptions } from './client.ts';
-export { createApiClient, REQUEST_TIMEOUT_MS } from './client.ts';
+export type { ApiClient } from './client.ts';
+export { createApiClient } from './client.ts';
 export type {
   ApiError,
   ApiResult,
@@ -8,3 +8,5 @@ export type {
   ServerError,
 } from './result.ts';
 export { clientFailureCodes } from './result.ts';
+export type { ApiClientOptions, SessionTokenProvider } from './send.ts';
+export { REQUEST_TIMEOUT_MS } from './send.ts';

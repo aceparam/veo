@@ -286,6 +286,22 @@ describe('the contract compatibility check', () => {
     }
   });
 
+  it('passes for the time of the last purge added to the readiness answer, and would fail if it were taken away again', () => {
+    // The document as it was before the field existed.
+    const before = changed((document) => {
+      const readiness = schemas(document).ReadinessResponse;
+      expect(readiness?.properties).toHaveProperty('lastPurgeAt');
+      expect(readiness?.required).toEqual(['status']);
+      delete readiness?.properties.lastPurgeAt;
+    });
+    const generated = buildOpenApiDocument();
+
+    expect(compareOpenApiDocuments(before, generated)).toMatchObject({ compatible: true });
+    const removed = compareOpenApiDocuments(generated, before);
+    expect(removed.compatible).toBe(false);
+    expect(describeResult(removed)).toContain('lastPurgeAt');
+  });
+
   it('reports a document that cannot be read as a failure to run, not as a verdict', () => {
     expect(() => compareOpenApiDocuments(committedBaseline, 'not an OpenAPI document')).toThrow(
       ToolError,

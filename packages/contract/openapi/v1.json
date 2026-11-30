@@ -3,9 +3,302 @@
   "info": {
     "title": "API",
     "version": "1.0.0",
-    "description": "Every route is served under /v1, and changes within a version are additive only. A path that is not listed here is answered with status 404 and an error response whose code is not_found. Clients must ignore response properties and feature flag names they do not recognise. Identifiers and cursors are opaque strings."
+    "description": "Every route is served under /v1, and changes within a version are additive only. A path that is not listed here is answered with status 404 and an error response whose code is not_found. Clients must ignore response properties and feature flag names they do not recognise. Identifiers and cursors are opaque strings. Every success has a JSON body, which is an empty object when there is nothing to return."
   },
   "paths": {
+    "/v1/account": {
+      "get": {
+        "operationId": "account",
+        "summary": "Return the email address, the date of joining and the agreements of the signed-in member.",
+        "description": "Needs the session of a signed-in member: the session cookie from a browser, or Authorization: Bearer with the session token from an Android or iOS app. Without a valid session the answer is 401 sign_in_required.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientPlatform"
+          },
+          {
+            "$ref": "#/components/parameters/ClientVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account of the signed-in member.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error with code client_identification_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error with code sign_in_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Error with code update_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error with code internal_error.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAccount",
+        "summary": "Delete the account of the signed-in member, given the code sent to confirm it.",
+        "description": "Needs the session of a signed-in member: the session cookie from a browser, or Authorization: Bearer with the session token from an Android or iOS app. Without a valid session the answer is 401 sign_in_required.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientPlatform"
+          },
+          {
+            "$ref": "#/components/parameters/ClientVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The account is deleted and every session of it has ended.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error with code client_identification_required or code_not_accepted or invalid_request.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error with code sign_in_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Error with code update_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error with code internal_error.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/invitations/check": {
+      "post": {
+        "operationId": "checkInvitation",
+        "summary": "Say whether an invitation can be used to create an account now.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientPlatform"
+          },
+          {
+            "$ref": "#/components/parameters/ClientVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckInvitationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The invitation can be used to create an account now.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error with code client_identification_required or invalid_request or invitation_not_valid.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Error with code update_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error with code too_many_requests.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error with code internal_error.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/config": {
       "get": {
         "operationId": "config",
@@ -157,6 +450,407 @@
           }
         }
       }
+    },
+    "/v1/account/deletion-codes": {
+      "post": {
+        "operationId": "requestAccountDeletionCode",
+        "summary": "Send a fresh code to the signed-in member, to confirm deleting their account.",
+        "description": "Needs the session of a signed-in member: the session cookie from a browser, or Authorization: Bearer with the session token from an Android or iOS app. Without a valid session the answer is 401 sign_in_required.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientPlatform"
+          },
+          {
+            "$ref": "#/components/parameters/ClientVersion"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The request was taken.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error with code client_identification_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error with code sign_in_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Error with code update_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error with code too_many_requests.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error with code internal_error.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sign-in/codes": {
+      "post": {
+        "operationId": "requestSignInCode",
+        "summary": "Ask for a code to be sent to an email address, to sign in or to create an account.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientPlatform"
+          },
+          {
+            "$ref": "#/components/parameters/ClientVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The request was taken. The answer is the same whether or not a code will be sent, so it does not reveal who has an account.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error with code client_identification_required or invalid_request.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Error with code update_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error with code too_many_requests.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error with code internal_error.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sign-in/sessions/current": {
+      "delete": {
+        "operationId": "signOut",
+        "summary": "Sign out: end the session the request carries.",
+        "description": "Needs the session of a signed-in member: the session cookie from a browser, or Authorization: Bearer with the session token from an Android or iOS app. Without a valid session the answer is 401 sign_in_required.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientPlatform"
+          },
+          {
+            "$ref": "#/components/parameters/ClientVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session has ended and is refused from now on.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error with code client_identification_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error with code sign_in_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Error with code update_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error with code internal_error.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sign-in/sessions": {
+      "post": {
+        "operationId": "verifySignInCode",
+        "summary": "Exchange an email address and the code sent to it for a session. Creates the account when the code was sent for sign-up.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientPlatform"
+          },
+          {
+            "$ref": "#/components/parameters/ClientVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifySignInCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The person is signed in. A browser is given the session as a cookie; an Android or iOS app is given sessionToken.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error with code client_identification_required or code_not_accepted or invalid_request or invitation_not_valid.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Error with code update_required.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error with code too_many_requests.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error with code internal_error.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -172,7 +866,11 @@
               "internal_error",
               "not_ready",
               "client_identification_required",
-              "update_required"
+              "update_required",
+              "sign_in_required",
+              "too_many_requests",
+              "code_not_accepted",
+              "invitation_not_valid"
             ]
           },
           "message": {
@@ -203,6 +901,11 @@
                 "message"
               ]
             }
+          },
+          "retryAfterSeconds": {
+            "description": "Present with too_many_requests: whole seconds to wait before trying again.",
+            "type": "number",
+            "minimum": 0
           }
         },
         "required": [
@@ -210,6 +913,104 @@
           "message",
           "requestId"
         ]
+      },
+      "AccountResponse": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The email address the person signs in with."
+          },
+          "joinedAt": {
+            "type": "string",
+            "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+          },
+          "agreements": {
+            "type": "object",
+            "properties": {
+              "age18OrOver": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "The version of the document or wording shown."
+                  },
+                  "acceptedAt": {
+                    "type": "string",
+                    "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+                  }
+                },
+                "required": [
+                  "version",
+                  "acceptedAt"
+                ]
+              },
+              "emailUse": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "The version of the document or wording shown."
+                  },
+                  "acceptedAt": {
+                    "type": "string",
+                    "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+                  }
+                },
+                "required": [
+                  "version",
+                  "acceptedAt"
+                ]
+              },
+              "terms": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "The version of the document or wording shown."
+                  },
+                  "acceptedAt": {
+                    "type": "string",
+                    "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+                  }
+                },
+                "required": [
+                  "version",
+                  "acceptedAt"
+                ]
+              }
+            },
+            "required": [
+              "age18OrOver",
+              "emailUse",
+              "terms"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "joinedAt",
+          "agreements"
+        ]
+      },
+      "CheckInvitationRequest": {
+        "type": "object",
+        "properties": {
+          "invitationCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "An invitation code exactly as it was issued. Its internal form can change."
+          }
+        },
+        "required": [
+          "invitationCode"
+        ],
+        "additionalProperties": false
+      },
+      "EmptyResponse": {
+        "type": "object",
+        "properties": {}
       },
       "ConfigResponse": {
         "type": "object",
@@ -240,12 +1041,82 @@
             "additionalProperties": {
               "type": "boolean"
             }
+          },
+          "documents": {
+            "type": "object",
+            "properties": {
+              "terms": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "The current version. Sent back at sign-up to say which version was shown."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "Where the document can be read."
+                  }
+                },
+                "required": [
+                  "version",
+                  "url"
+                ]
+              },
+              "privacyNotice": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "The current version. Sent back at sign-up to say which version was shown."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "Where the document can be read."
+                  }
+                },
+                "required": [
+                  "version",
+                  "url"
+                ]
+              },
+              "ageDeclaration": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "The current version of the declaration wording."
+                  }
+                },
+                "required": [
+                  "version"
+                ]
+              }
+            },
+            "required": [
+              "terms",
+              "privacyNotice",
+              "ageDeclaration"
+            ]
           }
         },
         "required": [
           "minimumVersions",
           "featureFlags"
         ]
+      },
+      "DeleteAccountRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "description": "The six-digit code sent by email."
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
       },
       "HealthResponse": {
         "type": "object",
@@ -269,10 +1140,187 @@
             "enum": [
               "ready"
             ]
+          },
+          "lastPurgeAt": {
+            "description": "When the scheduled purge of expired records last succeeded, as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z. Absent until it has succeeded once since the service started.",
+            "type": "string"
           }
         },
         "required": [
           "status"
+        ]
+      },
+      "SignInCodeRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$",
+            "description": "An email address: before the @, unaccented letters, digits and . _ % + -; after it, labels of unaccented letters, digits and -, joined by dots, the last of at least two letters. Surrounding spaces and the difference between capital and small letters are ignored."
+          },
+          "signUp": {
+            "description": "Present when the person is creating an account: their invitation and what they agreed to.",
+            "type": "object",
+            "properties": {
+              "invitationCode": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "An invitation code exactly as it was issued. Its internal form can change."
+              },
+              "agreements": {
+                "type": "object",
+                "properties": {
+                  "age18OrOver": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Version of the age declaration the person made: documents.ageDeclaration."
+                  },
+                  "emailUse": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Version of the privacy notice shown when the person consented to the use of their email address: documents.privacyNotice."
+                  },
+                  "terms": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Version of the terms the person accepted: documents.terms."
+                  }
+                },
+                "required": [
+                  "age18OrOver",
+                  "emailUse",
+                  "terms"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "invitationCode",
+              "agreements"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "VerifySignInCodeRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$",
+            "description": "An email address: before the @, unaccented letters, digits and . _ % + -; after it, labels of unaccented letters, digits and -, joined by dots, the last of at least two letters. Surrounding spaces and the difference between capital and small letters are ignored."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "description": "The six-digit code sent by email."
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "SessionResponse": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string",
+                "description": "The email address the person signs in with."
+              },
+              "joinedAt": {
+                "type": "string",
+                "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+              },
+              "agreements": {
+                "type": "object",
+                "properties": {
+                  "age18OrOver": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "description": "The version of the document or wording shown."
+                      },
+                      "acceptedAt": {
+                        "type": "string",
+                        "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "acceptedAt"
+                    ]
+                  },
+                  "emailUse": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "description": "The version of the document or wording shown."
+                      },
+                      "acceptedAt": {
+                        "type": "string",
+                        "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "acceptedAt"
+                    ]
+                  },
+                  "terms": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "string",
+                        "description": "The version of the document or wording shown."
+                      },
+                      "acceptedAt": {
+                        "type": "string",
+                        "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "acceptedAt"
+                    ]
+                  }
+                },
+                "required": [
+                  "age18OrOver",
+                  "emailUse",
+                  "terms"
+                ]
+              }
+            },
+            "required": [
+              "email",
+              "joinedAt",
+              "agreements"
+            ]
+          },
+          "sessionToken": {
+            "description": "Android and iOS only: the session secret, given once. Never present in an answer to a browser, which carries the session in a cookie.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account"
         ]
       }
     },

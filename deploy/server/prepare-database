@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# Lets the service's own database user create its tables, once, on a managed
+# database where a user made in the host's control panel owns nothing (design
+# decision 1).
+#
+#   sudo pilot-prepare-database                         the administrator is called doadmin
+#   sudo pilot-prepare-database --administrator NAME    it is called something else
+#
+# Run it after `pilot-set-secret` and before the first deploy. Without it the
+# first deploy stops with "deploy: failed (migration)".
+#
+# WHAT IT DOES. It signs in to the service's database as its administrator
+# and runs exactly these two statements, which are written below and are the
+# same every time:
+#
+#   GRANT CREATE ON DATABASE <database> TO <user>;
+#   GRANT USAGE, CREATE ON SCHEMA public TO <user>;
+#
+# <database> and <user> are the ones in the stored connection string. The
+# service's user then owns what it creates and nothing else. It is not made
+# the owner of the database, is not given every right, and cannot create
+# databases or users.
+#
+# WHAT IT GUARANTEES.
+#
+# - It first asks the database, as the service's own user, whether both
+#   rights are already there. If they are it stops, and has asked for nothing.
+# - The only thing it asks for is the administrator's password, at a prompt
+#   that does not show it. Where the database is, its port, its name and the
+#   certificate that proves it are taken from the stored connection string;
+#   nothing that is typed is read as an address or becomes part of a
+#   statement.
+# - The password is never an argument of a command and never part of an
+#   address. For as long as this script runs it is in a file only root can
+#   read, in a part of the file system that is kept in memory (/dev/shm). Like
+#   anything in memory, that can reach the server's swap file. The file is
+#   removed when the script ends; if the script is killed outright, the next
+#   run removes what it left. What makes none of this matter is the reset
+#   below: afterwards the password that was typed opens nothing.
+# - Every connection checks the database's certificate fully against
+#   /etc/pilot/database-ca.crt, as the service does.
+# - It refuses to go on if the service is set up to sign in as the
+#   administrator, or as any user that can create users or databases.
+# - It never runs the migrations. Those run as the service's user, at a
+#   deploy.
+# - It prints one of a fixed set of lines. What the database itself answers
+#   is never shown, because an answer can repeat a name or an address. The
+#   one exception is three settings of the database's own log, which the
+#   provisioning checklist has the founder write down; each is shown only if
+#   it is a plain word or number.
+# - It stores nothing, and running it twice does no harm.
+#
+# AFTERWARDS, RESET THE ADMINISTRATOR'S PASSWORD in the host's control panel.
+# The password that was typed here then no longer exists, so the
+# administrator's password is in no place this server ever saw.
+set -euo pipefail
+
+# shellcheck source=deploy/server/lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+
+# A name the database takes as it is written: a user, a database.
+PLAIN_NAME='^[a-z_][a-z0-9_]{0,62}$'
+
+# For the checks on every change only, where the database is a container
+# whose name this machine cannot look up: the network address to connect to.
+# The certificate is still checked against the name in the stored connection
+# string. Nothing on the server sets this; lib.sh says what sudo does with
+# such a variable.
+CONNECT_TO="${PILOT_DATABASE_ADDRESS:-}"
+
+usage() {
+  echo "Usage: pilot-prepare-database [--administrator NAME]" >&2
+  exit 2
+}
+
+require_root
+# What a run that was killed outright left behind (see "Talking to the
+# database" below). Nothing else makes a directory of this name.
+rm -rf -- /dev/shm/pilot-database.*
+administrator=doadmin
+case "$#" in
+  0) ;;
+  2)
+    [[ "$1" == --administrator ]] || usage
+    administrator="$2"
+    ;;
+  *) usage ;;
+esac
+if [[ ! "$administrator" =~ $PLAIN_NAME ]]; then
+  echo "The administrator's name is lower-case letters, digits and \"_\". Nothing was changed." >&2
+  exit 2
+fi
+if ! command -v psql > /dev/null 2>&1; then
+  echo "This server has no psql (the package postgresql-client). Nothing was changed." >&2
+  exit 1
+fi
+
+# --- What the stored connection string says ---------------------------------------
+
+# Turns "%" and two hexadecimal digits into the character they stand for.
+# Refuses a text with a backslash in it: `printf '%b'` below would read one
+# as the start of a character of its own.
+decoded() {
+  local text="$1"
+  if [[ "$text" == *\\* ]]; then return 1; fi
+  if [[ "$text" =~ %([^0-9A-Fa-f]|.[^0-9A-Fa-f]|.?$) ]]; then return 1; fi
+  printf '%b' "${text//%/\\x}"
+}
+
+url="$(value_of "$DATABASE_FILE" DATABASE_URL)"
+if [[ -z "$url" || ! -r "$DATABASE_AUTHORITY" ]]; then
+  echo "The database's connection string or its authority certificate is not set yet. Run \"sudo pilot-set-secret\" first (see the provisioning checklist). Nothing was changed." >&2
+  exit 1
+fi
+# The file as a whole first (one line, nothing after the "?" but the full
+# check of the certificate), then the parts of the address this script needs.
+if ! database_address_is_protected ||
+  [[ ! "$url" =~ ^postgres(ql)?://([^:/@?]+):([^:/@?]+)@([A-Za-z0-9.-]+)(:([0-9]{1,5}))?/([^/?]+)\?(.*&)?sslmode=verify-full(&.*)?$ ]]; then
+  echo "The stored connection string is not in the form \"pilot-set-secret\" writes. Set it again with \"sudo pilot-set-secret DATABASE_URL\". Nothing was changed." >&2
+  exit 1
+fi
+service_user="$(decoded "${BASH_REMATCH[2]}")" || service_user=''
+service_password="$(decoded "${BASH_REMATCH[3]}")" || service_password=''
+host="${BASH_REMATCH[4]}"
+port="${BASH_REMATCH[6]:-5432}"
+database="$(decoded "${BASH_REMATCH[7]}")" || database=''
+url=''
+
+if [[ ! "$service_user" =~ $PLAIN_NAME || ! "$database" =~ $PLAIN_NAME || -z "$service_password" ]]; then
+  echo "The stored connection string names a user or a database that is not a plain name (lower-case letters, digits and \"_\"). Make the user and the database again under plain names, such as \"app\". Nothing was changed." >&2
+  exit 1
+fi
+if [[ "$service_user" == "$administrator" || "$service_user" == doadmin || "$service_user" == postgres ]]; then
+  echo "REFUSED: the service is set up to sign in to the database as its administrator. The service must have a user of its own. Make one in the host's control panel, and set its connection string with \"sudo pilot-set-secret DATABASE_URL\". Nothing was changed." >&2
+  exit 1
+fi
+
+# --- Talking to the database ----------------------------------------------------------
+
+# In memory, for root alone, and gone when the script ends.
+work="$(umask 077 && mktemp -d /dev/shm/pilot-database.XXXXXXXX)"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# A password file as psql reads it: one line, with ":" and "\" marked.
+write_password() {
+  local file="$1" user="$2" password="$3"
+  password="${password//\\/\\\\}"
+  password="${password//:/\\:}"
+  (umask 077 && printf '%s:%s:%s:%s:%s\n' "$host" "$port" "$database" "$user" "$password" > "$file")
+}
+
+# One statement, or a few, from standard input, as the given user. Prints
+# what the database answered to a question and nothing else: whatever it
+# complains about is thrown away. The status is psql's own: 0 done, 2 could
+# not sign in or connect, 3 the database refused a statement.
+ask_database() {
+  local user="$1" password_file="$2" address=()
+  if [[ "$CONNECT_TO" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then address=(PGHOSTADDR="$CONNECT_TO"); fi
+  env --ignore-environment \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PGHOST="$host" PGPORT="$port" PGDATABASE="$database" PGUSER="$user" \
+    "${address[@]:+${address[@]}}" \
+    PGPASSFILE="$password_file" \
+    PGSSLMODE=verify-full PGSSLROOTCERT="$DATABASE_AUTHORITY" \
+    PGCONNECT_TIMEOUT=15 PGAPPNAME=pilot-prepare-database PSQL_HISTORY=/dev/null \
+    psql --no-psqlrc --no-password --quiet --tuples-only --no-align \
+    --set ON_ERROR_STOP=1 --file - 2> /dev/null
+}
+
+# What the service's user may do, and three settings of the database's own
+# log. The statements are fixed.
+ask_as_service() {
+  ask_database "$service_user" "$work/service" <<'SQL'
+SELECT 'more-than-a-service:' || (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls) FROM pg_roles WHERE rolname = current_user;
+SELECT 'may-create:' || (has_database_privilege(current_user, current_database(), 'CREATE') AND has_schema_privilege(current_user, 'public', 'USAGE') AND has_schema_privilege(current_user, 'public', 'CREATE'));
+SELECT 'log_min_duration_statement:' || current_setting('log_min_duration_statement');
+SELECT 'log_statement:' || current_setting('log_statement');
+SELECT 'log_error_verbosity:' || current_setting('log_error_verbosity');
+SQL
+}
+
+# Says what the database's own log is set to write, for the founder's table
+# (step A.8 of the provisioning checklist). A slow statement or an error can
+# print a member's address there. Only a plain word or number is shown.
+say_logging() {
+  local answer="$1" line name value
+  echo
+  echo "The database's own log. Write these three lines in your table (step A.8):"
+  for name in log_min_duration_statement log_statement log_error_verbosity; do
+    value='could not be read'
+    while IFS= read -r line; do
+      if [[ "$line" == "$name:"* && "${line#*:}" =~ ^-?[A-Za-z0-9_]{1,20}$ ]]; then value="${line#*:}"; fi
+    done <<< "$answer"
+    echo "  $name = $value"
+  done
+  echo "log_min_duration_statement must be -1, which means off. If it is anything else, say so before anybody is invited."
+  echo
+}
+
+write_password "$work/service" "$service_user" "$service_password"
+service_password=''
+
+status=0
+answer="$(ask_as_service)" || status=$?
+if [[ "$status" -ne 0 ]]; then
+  echo "COULD NOT SIGN IN to the database as the service's own user. Either the database cannot be reached from this server (is the server its trusted source?), or its certificate is not the one in $DATABASE_AUTHORITY, or the stored connection string is not right. Nothing was asked for and nothing was changed." >&2
+  exit 1
+fi
+if [[ "$answer" != *"more-than-a-service:false"* ]]; then
+  echo "REFUSED: the user the service signs in as can create users or databases, or is the database's administrator. The service must have a plain user of its own. Nothing was asked for and nothing was changed." >&2
+  exit 1
+fi
+if [[ "$answer" == *"may-create:true"* ]]; then
+  echo "ALREADY PREPARED: the service's user may create its tables. Nothing was asked for and nothing was changed."
+  say_logging "$answer"
+  exit 0
+fi
+if [[ "$answer" != *"may-create:false"* ]]; then
+  echo "The database gave an answer this script does not know. Nothing was asked for and nothing was changed." >&2
+  exit 1
+fi
+
+echo "The service's user cannot create its tables yet. The administrator \"$administrator\" has to allow it, once." >&2
+granted=0
+while [[ "$granted" -eq 0 ]]; do
+  password=''
+  ended=0
+  if [[ -t 0 ]]; then
+    IFS= read -r -s -p "The password of the database's administrator \"$administrator\" (not shown while you paste): " password || ended=1
+    echo >&2
+  else
+    IFS= read -r password || ended=1
+  fi
+  password="$(trimmed "$password")"
+  if [[ -z "$password" ]]; then
+    echo "Nothing was entered. Nothing was changed." >&2
+    exit 1
+  fi
+  write_password "$work/administrator" "$administrator" "$password"
+  password=''
+
+  # THE TWO STATEMENTS. Nothing else is ever run as the administrator. The
+  # two names were checked above to be plain names, and are quoted.
+  status=0
+  printf 'GRANT CREATE ON DATABASE "%s" TO "%s";\nGRANT USAGE, CREATE ON SCHEMA public TO "%s";\n' \
+    "$database" "$service_user" "$service_user" |
+    ask_database "$administrator" "$work/administrator" > /dev/null || status=$?
+  rm -f "$work/administrator"
+
+  case "$status" in
+    0) granted=1 ;;
+    2)
+      echo "COULD NOT SIGN IN as \"$administrator\": the password is not right, or the administrator has another name (see --administrator). Nothing was changed." >&2
+      if [[ "$ended" -eq 1 ]]; then exit 1; fi
+      echo "Paste the password again at the question below, or press Enter there to stop." >&2
+      ;;
+    *)
+      echo "THE DATABASE REFUSED: \"$administrator\" signed in but may not give these two rights. Nothing more was tried. Reset the administrator's password in the host's control panel all the same, and ask for help with this line." >&2
+      exit 1
+      ;;
+  esac
+done
+
+# Asked again as the service's user: the rights are there, or this failed.
+status=0
+answer="$(ask_as_service)" || status=$?
+if [[ "$status" -ne 0 || "$answer" != *"may-create:true"* ]]; then
+  echo "THE TWO RIGHTS WERE GIVEN, BUT the service's user still cannot create its tables. Reset the administrator's password in the host's control panel all the same, and ask for help with this line." >&2
+  exit 1
+fi
+
+echo "PREPARED: the service's user may now create its tables, and owns only what it creates."
+say_logging "$answer"
+echo "NOW RESET THE ADMINISTRATOR'S PASSWORD. In the host's control panel: the database,"
+echo "\"Users & Databases\", the user \"$administrator\", \"Reset password\". The password typed"
+echo "here then no longer exists. Do it before going on with the checklist."

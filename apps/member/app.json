@@ -11,6 +11,10 @@
       "bundler": "metro",
       "output": "static"
     },
-    "plugins": [["expo-router", { "sitemap": false }], "expo-localization"]
+    "plugins": [
+      ["expo-router", { "sitemap": false }],
+      "expo-localization",
+      ["expo-secure-store", { "faceIDPermission": false }]
+    ]
   }
 }

@@ -98,6 +98,47 @@ export const exceptions = [
   },
 ];
 
+/**
+ * Software that reaches production without passing through the check above.
+ *
+ * `pnpm check:licences` reads the npm dependencies and nothing else. The two
+ * container images of deploy/ are built on base images that bring an
+ * operating system and a web server with them, and those are distributed to
+ * the server inside our images. Nothing here is checked by a program: this is
+ * the record of what is in them, for a lawyer to confirm (design.md of
+ * deploy-invite-only-pilot, Open Questions: "Licences of the system software
+ * inside the base images"). Keep it in step with the `FROM` lines of
+ * deploy/api.Dockerfile and deploy/web.Dockerfile when a base image changes.
+ */
+export const baseImages = [
+  {
+    image: 'node (Docker Official Image), the "trixie-slim" variant',
+    usedBy: 'deploy/api.Dockerfile: the API image is built on it and runs on it.',
+    contains:
+      'Node.js (MIT, with bundled components under their own permissive licences: V8 is BSD-3-Clause, OpenSSL is Apache-2.0, ICU has its own Unicode licence) on Debian 13: glibc (LGPL-2.1-or-later), GNU coreutils, bash and others under GPL-2.0 or GPL-3.0, apt and dpkg (GPL-2.0-or-later). The image definition removes npm (Artistic-2.0), Corepack and Yarn from the files a container sees, but their bytes remain in the base layers that are pulled with the image.',
+    question:
+      'The GPL and LGPL programs are separate, unmodified programs that the API runs beside and does not link into its own code, which is the usual reading of "mere aggregation". The image is pulled from a private registry to our own server and is given to nobody else. Confirm that this is not distribution that carries source obligations for us, and what would change if an image were ever handed to someone outside.',
+    confirmation: PENDING,
+  },
+  {
+    image: 'caddy (Docker Official Image), the "alpine" variant',
+    usedBy: 'deploy/web.Dockerfile: the web image is built on it and runs on it.',
+    contains:
+      'Caddy (Apache-2.0), a Go program with its dependencies compiled in under their own licences (mostly Apache-2.0, MIT and BSD), on Alpine Linux: musl libc (MIT), BusyBox (GPL-2.0-only), apk-tools (GPL-2.0-only), and the Mozilla certificate list (MPL-2.0).',
+    question:
+      'The same question as for the Node image, for BusyBox and apk-tools. Also confirm that serving the member app and the public site with an unmodified Caddy carries no notice obligation beyond keeping the licence files that are in the image.',
+    confirmation: PENDING,
+  },
+  {
+    image: 'node (the same image), as the build stage of both image definitions',
+    usedBy:
+      'deploy/api.Dockerfile and deploy/web.Dockerfile: installs dependencies and builds the two static exports. Nothing of the stage itself is in a final image; what is copied out of it is the installed production dependencies of the API, which `pnpm check:licences` already covers, and the built exports.',
+    contains: 'As above, plus pnpm (MIT) fetched by Corepack.',
+    question: 'None beyond the above: build tools that are not distributed.',
+    confirmation: PENDING,
+  },
+];
+
 // Kept out of the install instead of excepted: sharp, an optional dependency
 // of Next.js whose prebuilt libvips binaries (@img/sharp-libvips-*) are
 // LGPL-3.0-or-later. See `ignoredOptionalDependencies` in pnpm-workspace.yaml.

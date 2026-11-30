@@ -17,10 +17,41 @@ export type MinimumVersions = z.infer<typeof minimumVersionsSchema>;
 export const featureFlagsSchema = z.record(z.string(), z.boolean());
 export type FeatureFlags = z.infer<typeof featureFlagsSchema>;
 
-/** `GET /v1/config`. */
+/** A document a person can read, at the version that is current. */
+export const documentSchema = z.object({
+  version: z.string().meta({
+    description: 'The current version. Sent back at sign-up to say which version was shown.',
+  }),
+  url: z.string().meta({ description: 'Where the document can be read.' }),
+});
+export type DocumentReference = z.infer<typeof documentSchema>;
+
+/**
+ * What a person is shown at sign-up, each at its current version: the terms
+ * and the privacy notice, which are documents with an address, and the
+ * declaration of being 18 or older, whose wording is in the app.
+ *
+ * The app sends back the versions it showed as the three agreements (see
+ * `acceptedAgreementsSchema`), and the API refuses a sign-up whose versions
+ * are not these.
+ */
+export const documentsSchema = z.object({
+  terms: documentSchema,
+  privacyNotice: documentSchema,
+  ageDeclaration: z.object({
+    version: z.string().meta({ description: 'The current version of the declaration wording.' }),
+  }),
+});
+export type Documents = z.infer<typeof documentsSchema>;
+
+/**
+ * `GET /v1/config`. `documents` is optional: a server that has no documents
+ * configured leaves it out, and sign-up cannot be offered until it is there.
+ */
 export const configResponseSchema = z.object({
   minimumVersions: minimumVersionsSchema,
   featureFlags: featureFlagsSchema,
+  documents: documentsSchema.optional(),
 });
 export type ConfigResponse = z.infer<typeof configResponseSchema>;
 

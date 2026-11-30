@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
 import type { StubApi } from './support/api';
-import { stubApi } from './support/api';
+import { answers, memberAccount, stubApi } from './support/api';
 import { t } from './support/wording';
 
 async function expectCannotConnectScreen(page: Page) {
@@ -12,6 +12,7 @@ async function expectCannotConnectScreen(page: Page) {
   await expect(page.getByText(t('member.cannotConnect.body'))).toBeVisible();
   await expect(page.getByRole('button', { name: t('member.cannotConnect.retry') })).toBeVisible();
   await expect(page.getByTestId('home-screen')).toHaveCount(0);
+  await expect(page.getByTestId('sign-in-screen')).toHaveCount(0);
 }
 
 const failures: [name: string, arrange: (api: StubApi) => void][] = [
@@ -56,8 +57,41 @@ test.describe('service unreachable on web', () => {
     await page.getByRole('button', { name: t('member.cannotConnect.retry') }).click();
 
     await expect(page.getByRole('heading', { name: t('member.home.title') })).toBeVisible();
+    await expect(
+      page.getByText(t('member.home.signedInAs', { email: memberAccount.email })),
+    ).toBeVisible();
     await expect(page.getByTestId('cannot-connect-screen')).toHaveCount(0);
-    expect(api.requests).toHaveLength(2);
+    // The configuration and the account, asked for twice.
+    expect(api.routesAsked().sort()).toEqual([
+      'GET /v1/account',
+      'GET /v1/account',
+      'GET /v1/config',
+      'GET /v1/config',
+    ]);
+  });
+
+  test('shows the sign-in screen to a person who is not signed in when retry succeeds', async ({
+    page,
+  }) => {
+    const api = await stubApi(page, { signedIn: false });
+    api.failWithNoNetwork();
+    await page.goto('/');
+    await expectCannotConnectScreen(page);
+
+    api.respondWithConfig();
+    await page.getByRole('button', { name: t('member.cannotConnect.retry') }).click();
+
+    await expect(page.getByRole('heading', { name: t('member.signIn.title') })).toBeVisible();
+    await expect(page.getByText(t('member.signIn.again'))).toHaveCount(0);
+  });
+
+  test('shows the same screen when only the account request fails', async ({ page }) => {
+    const api = await stubApi(page);
+    api.on('GET /v1/account', answers.error(500, 'internal_error'));
+
+    await page.goto('/');
+
+    await expectCannotConnectScreen(page);
   });
 
   test('shows the same screen again when the retry fails too', async ({ page }) => {
@@ -68,7 +102,7 @@ test.describe('service unreachable on web', () => {
 
     await page.getByRole('button', { name: t('member.cannotConnect.retry') }).click();
 
-    await expect.poll(() => api.requests.length).toBe(2);
+    await expect.poll(() => api.requests.length).toBe(4);
     await expectCannotConnectScreen(page);
   });
 });

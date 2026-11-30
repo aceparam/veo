@@ -14,6 +14,8 @@ export interface ServerError {
   readonly requestId: string;
   /** Present with `invalid_request`. */
   readonly fields?: readonly InvalidField[];
+  /** Present with `too_many_requests`: whole seconds to wait before trying again. */
+  readonly retryAfterSeconds?: number;
 }
 
 /**

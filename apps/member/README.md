@@ -1,20 +1,30 @@
 # @app/member
 
 The member app: one [Expo](https://docs.expo.dev) codebase that runs on
-Android, iOS and the web. At this stage it is the shell only, the frame every
-later feature sits in.
+Android, iOS and the web. It holds the shell, the frame every feature sits in,
+and the first feature: joining with an invitation, signing in with a code sent
+by email, the account screen, and deleting the account.
+
+The pilot runs on the web, and members mostly open it on a phone. Every screen
+is built for a phone browser first and is tested at 360 CSS pixels wide.
 
 ## What the shell does
 
-On launch the app asks the API for its configuration (`GET /v1/config`) and
-shows one of four screens:
+On launch the app asks the API for its configuration (`GET /v1/config`) and,
+at the same time, for the person's account (`GET /v1/account`), which is how
+it learns whether they are signed in. Then it shows one of:
 
 | Screen          | When                                                                                                                                                    | Surface         |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| Loading         | Until the configuration arrives or the request is given up after 10 seconds.                                                                            | all             |
-| Home            | The configuration was read. Shows the product name and a note that the service is being prepared.                                                       | all             |
-| Cannot connect  | The configuration could not be read: no network, a timeout, or a failure on the server. One plain message and a retry button, the same for every cause. | all             |
+| Loading         | Until both answers arrive or the requests are given up after 10 seconds.                                                                                | all             |
+| The app         | The configuration was read. A signed-in person sees the home screen; anyone else sees sign-in. See the screens below.                                   | all             |
+| Cannot connect  | Start-up failed: no network, a timeout, or a failure on the server, for either request. One plain message and a retry button, the same for every cause. | all             |
 | Update required | The configuration names a minimum version newer than the installed one, or any later API call is answered `update_required`. Replaces everything else.  | Android and iOS |
+
+`sign_in_required` in answer to the account request at start-up just means
+signed out, and nothing is said about it. The same answer to any later call
+means the session ended during use: the person is taken to the sign-in screen,
+which says "You have been signed out. Please sign in again."
 
 The web build is always the current version, so it never shows the
 update-required screen, whatever the configuration says.
@@ -24,16 +34,102 @@ newer server never breaks an older app. Every request carries the platform and
 the installed version (`X-Client-Platform`, `X-Client-Version`); that comes
 from `@app/api-client`.
 
+## Screens and addresses
+
+| Address           | Screen               | What it is for                                                                                                                                   |
+| ----------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`               | Home                 | Signed in: the product name, the address the person is signed in with, and the way to their account.                                             |
+| `/`               | Sign-in              | Signed out: the email address, advice to use a personal one, the contact address and reply time, and the way in for someone with an invitation.  |
+| `/`               | Code entry           | After asking for a code: six digits, a new code on request, and the way back to change the address.                                              |
+| `/invitation`     | Invitation           | Where an invitation link leads. On web the code after `#` is checked at once; without one, and on Android and iOS, the person pastes the code.   |
+| `/invitation`     | Invitation not valid | One message for an invitation that is used, expired, revoked or unknown, with the way to sign in.                                                |
+| `/invitation`     | Sign-up              | The email address, the short notice, three unticked boxes, and links to the terms and the privacy notice. Then code entry, as above.             |
+| `/invitation`     | Sign-up unavailable  | Shown instead when the configuration has no `documents`: nobody can agree to documents the app cannot show.                                      |
+| `/account`        | Account              | The email address, the date of joining, the three agreements with dates and versions, the address to write to, sign out, and the way to delete.  |
+| `/delete-account` | Delete account       | What is removed, what is kept, for how long and why, before any code is asked for. Then code entry for the deletion code, then the confirmation. |
+
+`/account` and `/delete-account` take a person who is not signed in to `/`.
+`/invitation` takes a signed-in person to `/`. Any other address leads to `/`.
+
+The invitation link is `<member app address>/invitation#<code>`. The code is
+in the fragment, which a browser never sends to a server, so the page is the
+same static file for every invitation. Nothing opens an invitation link in the
+installed Android or iOS app yet: there the code is pasted.
+
+A step that follows another on the same address (the code after the email
+address, sign-up after the invitation) is held in memory, not in the address,
+so that neither an email address nor a code ever appears in one. Reloading the
+page in the middle of such a step starts it again.
+
+### Rules the screens follow
+
+- Every rule is enforced by the API. The app checks the shape of an email
+  address, the six digits of a code and the three boxes only to answer faster.
+- A message about what is wrong appears directly under its field, is
+  announced to screen readers, and never costs the person what they typed or
+  ticked. The first thing that needs attention is brought into view: see
+  "Bringing a control into view" below.
+- The answer to a request for a code is the same whatever the address, so no
+  screen says whether an address has an account, and the code screen never
+  says outright that an email was sent.
+- Every code that does not work gets the same message, which does not say why.
+  The code screen keeps its own time and says by itself when the ten minutes
+  (`SIGN_IN_CODE_LIFETIME_MINUTES` in `@app/contract`) have passed.
+- Sign-up sends back the versions of what it showed: the age declaration at
+  its own version, consent to email use at the privacy notice's version, and
+  the terms at theirs. If the API answers that they are out of date, the app
+  reads the configuration again, clears the boxes and says so.
+
+### Bringing a control into view
+
+On web, when a form is refused, the field to correct takes focus and the
+whole of it is scrolled into view; a box that still has to be ticked is
+scrolled into view without taking focus. The browser is not left to do that
+scrolling. Asked to focus a field, Chromium shows the whole field, and
+WebKit, which every browser on an iPhone uses, shows the place where the
+typing will go and no more, which can leave the top of the field and its
+label cut off at the edge of the display. So `src/forms/bringIntoView.ts`
+moves focus with `preventScroll` and then scrolls the control itself, the one
+the screen holds a reference to, once at once and once more on the next
+frame. The code screen uses the same helper to keep its field and button in
+view while the keyboard is open. Use it for any new form; do not call
+`focus()` or `scrollIntoView` on a control directly.
+
+## The session
+
+How the session is carried depends on the platform, and `@app/api-client`
+takes care of sending it.
+
+- **Web.** The browser holds the session in a cookie that page scripts cannot
+  read. The app never sees a token and stores nothing. If signing out cannot
+  reach the service, the account screen says so, because the browser is then
+  still signed in.
+- **Android and iOS.** The answer to a correct code carries a token, once. It
+  goes into the device's protected storage (the Android Keystore, the iOS
+  Keychain) through `expo-secure-store`, readable only while the device is
+  unlocked and never copied to another device, and is sent as
+  `Authorization: Bearer`. It is removed on sign-out, whatever the answer;
+  after the account is deleted; and whenever a call is answered
+  `sign_in_required`. It is never written anywhere else.
+
+`src/shell/sessionTokenStore.ts` is the only file that imports
+`expo-secure-store`. The web build uses `sessionTokenStore.web.ts` instead,
+which stores nothing, so that module is not in the web bundle. A browser test
+checks that.
+
 ## Layout
 
 ```
-src/app/          Routes (Expo Router). +html.tsx is the web document; _layout.tsx wraps every route in the shell.
-src/shell/        AppShell (start-up and the four states), the build-time configuration, useApi and useFeatureFlag.
-src/screens/      The four screens.
-src/components/   Screen, AppText, AppButton and the screen announcer.
+src/app/          Routes (Expo Router): index, invitation, account, delete-account. +html.tsx is the web document; _layout.tsx wraps every route in the shell.
+src/shell/        AppShell (start-up, the session, the shell states), the build-time configuration, the session token store, useApi, useSession and useFeatureFlag.
+src/flows/        The steps that share an address: SignInFlow, InvitationFlow, DeleteAccountFlow.
+src/screens/      One file per screen.
+src/components/   Screen, AppText, AppButton, AppLink, TextField, Checkbox, FormMessage and the screen announcer.
+src/forms/        What forms share: the messages for failures, and sending one thing at a time.
 src/theme/        Colour, spacing and text tokens.
-src/i18n.ts       Wording for the device or browser language, from @app/i18n.
+src/i18n.ts       Wording for the device or browser language, from @app/i18n, and dates written out.
 src/__tests__/    Component tests (Jest).
+src/test-support/ What the component tests share: the stubbed API, the device storage double, the list of every screen.
 e2e/              Browser tests of the web build (Playwright), with the API answered by the tests.
 integration/      Browser test of the web build against the real API (Playwright).
 scripts/          The export, API and server used by the integration test and the weight measurement.
@@ -48,14 +144,31 @@ and adjust it:
 cp apps/member/.env.example apps/member/.env
 ```
 
-| Variable                        | Required | Meaning                                                                                    |
-| ------------------------------- | -------- | ------------------------------------------------------------------------------------------ |
-| `EXPO_PUBLIC_API_BASE_URL`      | yes      | Origin of the API, without `/v1`. `http://localhost:3001` matches the API's local default. |
-| `EXPO_PUBLIC_ANDROID_STORE_URL` | no       | Where the update button sends people on Android. Empty: the Google Play front page.        |
-| `EXPO_PUBLIC_IOS_STORE_URL`     | no       | Where the update button sends people on iOS. Empty: the App Store front page.              |
+| Variable                         | Required | Meaning                                                                                                                         |
+| -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_API_BASE_URL`       | yes      | Origin of the API, without `/v1`. `http://localhost:3001` matches the API's local default. See below for when it may be `http`. |
+| `EXPO_PUBLIC_CONTACT_EMAIL`      | yes      | The address people write to, shown on the sign-in screen, in the notice at sign-up and on the account screen.                   |
+| `EXPO_PUBLIC_CONTACT_REPLY_DAYS` | yes      | Within how many working days a message to that address is answered: a whole number from 1 to 99.                                |
+| `EXPO_PUBLIC_ANDROID_STORE_URL`  | no       | Where the update button sends people on Android. Empty: the Google Play front page.                                             |
+| `EXPO_PUBLIC_IOS_STORE_URL`      | no       | Where the update button sends people on iOS. Empty: the App Store front page.                                                   |
+
+The contact address and the reply time are also in the API's configuration
+(`CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`), which puts them in its emails. Set
+both to the same values in both places. The example file holds a placeholder
+address under example.com.
 
 A missing or invalid value stops the web export with a message naming the
 variable. On Android and iOS it stops the app when it is opened.
+
+**The API address must be `https` in the Android and iOS apps.** There the
+session token travels in a header of every signed-in request, and over
+`http` anyone on the same network could read it. The one exception is a
+development server on the machine itself: `http://localhost`, anything in
+`127.x.x.x`, `[::1]`, and `10.0.2.2`, which is what the Android emulator calls
+the development machine. Any other `http` address stops the app like any
+other bad value. The web build keeps the looser rule, `http` or `https`: a
+browser already refuses to call an `http` API from a page served over
+`https`.
 
 Everything in a variable whose name starts with `EXPO_PUBLIC_` is compiled
 into the app and can be read by anyone who has it. Never put a secret there.
@@ -67,19 +180,35 @@ each store's front page. Set them when the listings exist.
 
 Run from the repository root, after `pnpm install` and after creating `.env`.
 
-| Command                                         | What it does                                                                               |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `pnpm --filter @app/member web`                 | Starts the web app with live reload at http://localhost:8081.                              |
-| `pnpm --filter @app/member android`             | Starts the development server and opens the app on a connected Android device or emulator. |
-| `pnpm --filter @app/member export:web`          | Builds the static web export into `apps/member/dist`.                                      |
-| `pnpm --filter @app/member serve:web`           | Serves the export in `dist` at http://localhost:8091.                                      |
-| `pnpm --filter @app/member test`                | Runs the component tests, once as the Android app and once as the iOS app.                 |
-| `pnpm --filter @app/member test:e2e`            | Builds the web export, then runs the browser tests against it.                             |
-| `pnpm --filter @app/member test:integration`    | Builds the web export, then runs it in a browser against the real API and Postgres.        |
-| `pnpm --filter @app/member measure:web`         | Measures the web export against the web performance budget. Reports; never fails on size.  |
-| `pnpm --filter @app/member typecheck`           | Type-checks the app and its tests.                                                         |
-| `pnpm exec eslint apps/member --max-warnings 0` | Lints the app.                                                                             |
-| `pnpm exec prettier --check apps/member`        | Checks formatting.                                                                         |
+| Command                                              | What it does                                                                                                            |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @app/member web`                      | Starts the web app with live reload at http://localhost:8081.                                                           |
+| `pnpm --filter @app/member android`                  | Starts the development server and opens the app on a connected Android device or emulator.                              |
+| `pnpm --filter @app/member export:web`               | Builds the static web export into `apps/member/dist`.                                                                   |
+| `pnpm --filter @app/member serve:web`                | Serves the export in `dist` at http://localhost:8091.                                                                   |
+| `pnpm --filter @app/member test`                     | Runs the component tests, once as the Android app and once as the iOS app.                                              |
+| `pnpm --filter @app/member test:e2e`                 | Builds the web export, then runs the browser tests against it, at desktop and phone size.                               |
+| `pnpm --filter @app/member test:e2e --project phone` | The same, at phone size only. `--project chromium` is desktop size only.                                                |
+| `pnpm --filter @app/member test:integration`         | Builds the web export, then runs it in a browser against the real API and Postgres.                                     |
+| `pnpm --filter @app/member test:one-origin`          | Runs the same journey in a browser through the production arrangement: both container images, on one origin over HTTPS. |
+| `pnpm --filter @app/member measure:web`              | Measures the web export against the web performance budget. Reports; never fails on size.                               |
+| `pnpm --filter @app/member typecheck`                | Type-checks the app and its tests.                                                                                      |
+| `pnpm exec eslint apps/member --max-warnings 0`      | Lints the app.                                                                                                          |
+| `pnpm exec prettier --check apps/member`             | Checks formatting.                                                                                                      |
+
+What a command needs beyond `pnpm install` and the two `.env` files:
+
+| Command                               | Needs                                                                                                                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web`                                 | Port 8081 free. The API running, for anything past the cannot-connect screen.                                                                                                                |
+| `android`                             | The Android SDK and an emulator or a phone. See below: it has not been run.                                                                                                                  |
+| `serve:web`                           | An export in `dist` (`export:web` or `test:e2e` builds it) and port 8091 free.                                                                                                               |
+| `test:e2e`                            | Playwright's Chromium, and port 8091 free or already serving this export.                                                                                                                    |
+| `test:e2e --project webkit-iphone`    | Playwright's WebKit and `PLAYWRIGHT_WEBKIT=1`. A machine with only Chromium cannot run it; CI has a job for it.                                                                              |
+| `test:integration`                    | Playwright's Chromium, the Postgres test database of `apps/api/README.md`, `pnpm` on the `PATH`, and ports 3002, 8092, 8093 and 8094 free.                                                   |
+| `test:one-origin`                     | A container daemon and the two container images, root or `sudo`, `psql`, `openssl` and `script`, Playwright's Chromium, and ports 80, 443 and 5010 free. `deploy/README.md` has the details. |
+| `measure:web`                         | Playwright's Chromium, or the browser `CHROME_PATH` names. The same test database, and ports 3002 and 8092 free.                                                                             |
+| `test`, `typecheck`, eslint, prettier | Nothing more.                                                                                                                                                                                |
 
 ### Running on the web
 
@@ -96,10 +225,13 @@ together.
 `pnpm --filter @app/member android` needs the Android SDK and either an
 emulator or a phone with USB debugging on.
 
-`localhost` on the phone or emulator is the device itself. Point
-`EXPO_PUBLIC_API_BASE_URL` at `http://10.0.2.2:3001` for the emulator, or at
-your computer's address on the local network for a phone, and restart the
-development server.
+`localhost` on the phone or emulator is the device itself. For the emulator,
+point `EXPO_PUBLIC_API_BASE_URL` at `http://10.0.2.2:3001` and restart the
+development server. For a phone, the app refuses an `http` address on the
+local network (see Configuration), so keep `http://localhost:3001` and let
+the phone reach your computer through the USB cable, with
+`adb reverse tcp:3001 tcp:3001`, or serve the API over `https`. Neither has
+been tried: nothing has run on a device.
 
 The environment this shell was built in had no Android SDK, so this command
 has not been run. The same goes for iOS, which needs macOS.
@@ -110,25 +242,76 @@ has not been run. The same goes for iOS, which needs macOS.
 
 `jest.config.js` defines two projects, Android and iOS, using the Expo presets.
 Every test file runs in both, so `Platform.OS` and platform-specific files
-resolve as they do in each app. The tests render the real shell and the real
-API client, and stand in for the API at the `fetch` boundary
-(`src/test-support/stubApi.ts`).
+resolve as they do in each app. The tests render the real shell around the
+real routes, through Expo Router's test renderer, with the real API client,
+and stand in for the API at the `fetch` boundary
+(`src/test-support/stubApi.ts`). The stub behaves as the contract says the API
+does: a correct code starts a session, a route that needs one refuses a
+request without its bearer token, and signing out or deleting the account
+ends it. The device's protected storage is held in memory
+(`src/test-support/secureStore.ts`).
+
+The router's test renderer switches Jest to fake timers. Tests press and type
+with `user()` from `src/test-support/user.ts`, which moves those timers along,
+and move time themselves to test the ten minutes of a code.
+
+`src/test-support/screenCases.tsx` lists every screen, and each state of one
+that shows a message, with the steps that bring it up.
+`sign-in-accessibility.test.tsx` runs over that list: every control has a role
+and a spoken name, messages about what is wrong are announced, touch targets
+are at least 48 by 48, and all text is shown in full at the largest font scale.
 
 Jest has no layout engine. The large-text tests therefore prove that nothing in
 the rendered tree can cut text off (no line limits, no fixed heights, font
 scaling never off or capped, everything inside a scrolling area) and that
-buttons are given at least 48 by 48. Whether a screen looks right at the
-largest system text size, and what TalkBack actually says, still has to be
-checked on a phone.
+controls are given at least 48 by 48. Whether a screen looks right at the
+largest system text size, what TalkBack and VoiceOver actually say, and how
+the keyboard sits against a field still have to be checked on a phone. Nothing
+in this app has run on an Android or iOS device.
 
 ### Browser tests (Playwright)
 
-The tests in `e2e/` run in Chromium against the static export, with the API
-answered by the tests. They cover start-up, the loading and cannot-connect
-states, retry, the rule that update-required never appears on the web, the
-search engine instruction on every page, automated accessibility checks
-(axe), keyboard-only use with a visible focus outline, and text at 200
-percent.
+The tests in `e2e/` run against the static export, with the API answered by
+the tests (`e2e/support/api.ts`). `playwright.config.ts` defines the projects
+they run in:
+
+| Project         | Browser and size                                                                       | When it runs                            |
+| --------------- | -------------------------------------------------------------------------------------- | --------------------------------------- |
+| `chromium`      | Chromium, a desktop window of 1280 by 720.                                             | Always.                                 |
+| `phone`         | Chromium as a phone: 360 by 740 CSS pixels, a touch screen, a phone's user agent.      | Always.                                 |
+| `webkit-iphone` | WebKit at iPhone size. iPhone browsers all use that engine, whichever name they carry. | Only when `PLAYWRIGHT_WEBKIT=1` is set. |
+
+Every test runs in every project. `e2e/support/screens.ts` lists every state
+of every screen with the steps that bring it up, and the tests that must hold
+for all of them run over that list:
+
+- `phone-width.spec.ts`: no sideways scrolling, nothing cut off, and every
+  control in reach, at least 48 by 48 and not covered by anything.
+- `accessibility.spec.ts`: the automated accessibility check (axe), contrast
+  included, with the whole of a long screen in view; a role and a name on
+  every control; the announcement to screen readers.
+- `text-size.spec.ts`: the browser's text size at 200 percent on a 320 pixel
+  wide phone, and page zoom at 200 percent.
+
+The others follow what a person does: `journeys.spec.ts` (signing up from the
+invitation link, signing in and out, deleting the account, each with axe on
+every screen, and again using only the keyboard), `forms.spec.ts` (messages
+beside fields, nothing typed lost, document links, the invitation address),
+`code-field.spec.ts` (the numeric keypad; the field and the main button
+staying in view when the keyboard opens; expiry by the screen's own clock),
+and the shell's own `start-up`, `cannot-connect`, `update-required` and
+`robots` tests.
+
+The journeys and the start-up tests fail on anything a page writes to the
+console as an error (`e2e/support/problems.ts`). One sentence is left out, in
+the `webkit-iphone` project only: WebKit says, on every page, that it does
+not know the `interactive-widget` key of the viewport setting. The setting is
+wanted for Chrome on Android, and WebKit ignores it. `problems.spec.ts`
+checks that only that exact sentence is left out, and only there.
+
+The session lives in the stub, not in a cookie, so these tests do not depend
+on how a browser treats cookies. That is checked against the real API by the
+integration test.
 
 On a machine that has never run Playwright, install its browser first:
 
@@ -136,29 +319,191 @@ On a machine that has never run Playwright, install its browser first:
 pnpm --filter @app/member exec playwright install chromium
 ```
 
-To use a browser that is already installed, set
+To use a Chromium that is already installed, set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable.
+
+To run the tests in WebKit at iPhone size, as the CI job
+`member-web-webkit` does:
+
+```bash
+pnpm --filter @app/member exec playwright install webkit
+PLAYWRIGHT_WEBKIT=1 pnpm --filter @app/member test:e2e --project webkit-iphone
+```
+
+Both commands need WebKit, which the first one downloads. They have not been
+run on the development machine, which has only Chromium and may not download
+browsers; the same goes for the `playwright install chromium` command above,
+since Chromium was already there.
+
+No browser test can open a real on-screen keyboard. The code-field tests make
+the window shorter, which is what the keyboard does in Chrome on Android now
+that the page asks for it (`interactive-widget=resizes-content` in
+`src/app/+html.tsx`). Safari on an iPhone ignores that setting and lays the
+keyboard over the page; how the code screen behaves there has to be seen on
+an iPhone.
+
+To take a picture of every screen at phone size, from the same stubbed states:
+
+```bash
+SCREENSHOT_DIR=/tmp/member-screens pnpm --filter @app/member test:e2e screenshots --project phone
+```
+
+### One-origin test (Playwright, the production arrangement)
+
+`pnpm --filter @app/member test:one-origin` runs `integration/one-origin.spec.mts`
+against the arrangement the server runs (`deploy/compose.yaml`): the two
+container images as they are deployed, started by the server's own deploy
+script, with the web server in front serving the app and the API on **one
+origin over HTTPS**, a database that accepts encrypted connections only, and
+the real email sender, whose requests arrive at a stand-in inside the
+containers' network. `scripts/one-origin.mts` brings the arrangement up,
+runs Playwright and takes it down again; `ONE_ORIGIN_KEEP=1` leaves it
+running to look at.
+
+The journey is the one the integration test below takes on two ports, built
+from the same steps (`integration/journey.mts`), at phone size only. What
+only this arrangement can show is tested around it: no preflight and no
+request to another origin, the account read with the cookie and no `Origin`
+header, the security headers in force without breaking the app, the session
+surviving a restart of the API, an email in flight still handed over when
+the API is stopped, and the app refusing to be framed.
+
+It needs the two images, named by `API_IMAGE` and `WEB_IMAGE` (by default
+`app-api:ci` and `app-web:ci`), with the web image built for the domain
+`localhost`; `deploy/README.md` says how to build them and what else the
+machine needs. In CI it runs in the `arrangement` job, and in WebKit at
+iPhone size in `arrangement-webkit` (`PLAYWRIGHT_WEBKIT=1` and
+`--project webkit-iphone`).
 
 ### Integration test (Playwright, real API)
 
 `pnpm --filter @app/member test:integration` runs the test in `integration/`.
-Nothing is stubbed: it builds the export, starts the real API as its own
-process against the real Postgres, and opens the export in Chromium. It checks
-that the app reaches the home screen through the API (which includes the
-browser's real cross-origin preflight for the identification headers), that
-stopping the API brings up the cannot-connect screen, that the retry button
-reaches the home screen once the API is back, and that the same page served
-from an origin the API was not told about is refused.
+Nothing is stubbed. It builds the export, brings the test database up to date
+with the API's own migrate command, starts the real API as its own process
+against the real Postgres, and opens the export in Chromium, once at desktop
+size and once at phone size (the `chromium` and `phone` projects above). It
+takes about half a minute.
 
-It needs the test database described in `apps/api/README.md`, and reads its
-address from `TEST_DATABASE_URL` in the environment or in `apps/api/.env`. It
-uses its own ports and its own export, so it can run while `pnpm dev` or the
-other tests are running:
+It checks three things.
 
-| Port | Used by                                                |
-| ---- | ------------------------------------------------------ |
-| 3002 | the API the test starts and stops                      |
-| 8092 | the export, built into `build/web-real-api`, as served |
+**The shell.** A visitor who is not signed in reaches the sign-in screen
+through the API, which includes the browser's real cross-origin preflight for
+the identification headers. Stopping the API brings up the cannot-connect
+screen, and the retry button reaches sign-in once the API is back. The same
+page served from an origin the API was not told about is refused.
+
+**One person's whole journey.** The test creates an invitation with the
+operator's command (`pnpm --filter @app/api invite:create --count 1`), opens
+the link it prints, signs up, and types the code from the email. It then
+reloads and opens a second tab, and is still signed in; signs out; signs in
+again with a new code; and deletes the account with the code from the
+deletion email, after a wrong code that deletes nothing. Afterwards the
+invitation is refused as used, the old sessions are refused by the API, and
+asking for a code for the deleted address shows the same screen as for an
+address never seen before and sends no email.
+
+**The session, in a real browser.** While signed in, the test checks that:
+
+- the session is in a cookie named `__Host-session` that is `HttpOnly`,
+  `Secure` and `SameSite=Strict`, and that nothing a script can read holds
+  it: `document.cookie`, the cookie store, local and session storage,
+  IndexedDB, the page itself, and every answer the API sent the page;
+- a second tab on another origin of the same host name, either one the API
+  answers (standing in for the public site) or one it has never heard of,
+  cannot use the session. A call that identifies the client is stopped by the
+  browser at the preflight, and the cookie never leaves the browser. A call
+  the browser sends without asking does carry the cookie, and the API refuses
+  it with status 400 before it looks at the session;
+- when the test answers the preflight itself, in the API's place, the browser
+  does send the identified call with the cookie from the other origin, and
+  the API answers 401 (`sign_in_required`) and changes nothing;
+- from another site altogether (`127.0.0.1` instead of `localhost`) the
+  browser does not send the cookie at all.
+
+What the browser really sent and received is read through Chromium's
+debugging protocol, because a page is told nothing about an answer it may not
+read.
+
+#### What it does not show
+
+It runs in Chromium only, over `http://localhost`. It says nothing about
+Safari or Firefox, about HTTPS, or about the two host names of a deployment.
+The other origins are other ports of `localhost`, which a browser treats like
+sibling subdomains: the same site, but different origins. No browser sends
+the request that the API's own rule about origins refuses unless something
+has gone wrong first, which is why the test has to answer the preflight
+itself to see that rule at work.
+
+#### How it reads the emails
+
+The API it starts uses the development email sender, which prints each email
+on standard output as one line of JSON instead of sending it. The test reads
+the code from there: the only six-digit number in the text. The API only
+allows that sender while it listens on this machine alone.
+
+#### The settings it uses
+
+The test gives the API, the export and the operator's command every setting
+itself, in `scripts/lib/real-api-stack.mts`. It takes nothing from
+`apps/member/.env`, and from `apps/api/.env` only the addresses of the two
+databases: the test database, to use it, and the development database, to
+refuse it.
+
+| Setting                                                      | Value in the test                                                                 |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_API_BASE_URL`                                   | `http://localhost:3002`, the API the test starts.                                 |
+| `MEMBER_APP_ORIGIN`, `MEMBER_APP_URL`                        | `http://localhost:8092`, where the export is served.                              |
+| `CORS_ALLOWED_ORIGINS`                                       | `http://localhost:8092` and `http://localhost:8093`, the stand-in public site.    |
+| `EMAIL_SENDER`                                               | `development`.                                                                    |
+| `SIGN_IN_CODE_KEY`                                           | Random text made for each run. It is in no file.                                  |
+| `CONTACT_EMAIL`, `EXPO_PUBLIC_CONTACT_EMAIL`                 | `help@example.com`, a placeholder, the same for the API and the export.           |
+| `CONTACT_REPLY_DAYS`, `EXPO_PUBLIC_CONTACT_REPLY_DAYS`       | `2`.                                                                              |
+| The five `DOCUMENT_` settings                                | Placeholder versions and addresses under example.com, so that sign-up is offered. |
+| `TRUSTED_PROXY_HEADER`, `FEATURE_FLAGS`, the store addresses | Not set.                                                                          |
+| `HOST`, `PORT`                                               | `127.0.0.1` and `3002`.                                                           |
+
+The page and the API are both reached as `localhost`, on different ports. A
+browser keeps a cookie for a host name whatever the port, and does not send
+the cookie of `localhost` to `127.0.0.1`, so with two names nobody could stay
+signed in. One consequence on a development machine: the browser sends the
+session cookie to anything served on `localhost`, on any port.
+
+The server secret is new for each run because the hourly limits are counted
+under a key derived from it. Every run therefore starts with its counts at
+nothing, however many runs the database has seen in the last hour, and
+without deleting anything.
+
+#### The database it uses, and what it leaves there
+
+It uses the test database: `TEST_DATABASE_URL` from the environment or from
+`apps/api/.env`, in its `public` schema. That is the database the API's tests
+use; each of their files works in a schema of its own, so the two can run at
+the same time. It never uses the development database, and refuses to run if
+`TEST_DATABASE_URL` and `DATABASE_URL` name the same one. Keep nothing in the
+test database.
+
+Every address is made up for the run (`integration-<random>@example.com`), so
+runs cannot collide with each other or with anything else. The account is
+deleted as part of the journey. What the API keeps after a deletion stays
+behind, for the time the API keeps it for anyone: per journey, and there are
+two per run, one closed-account record holding the made-up address (180
+days), one used invitation (30 days), one account event, the record of the
+deletion (90 days), and a few limit counts (24 hours). The API removes them itself when their time is up,
+whenever a code is next requested, which every run does. A run that fails
+half-way can also leave an account, a session, a pending code or an unused
+invitation; none of them affects a later run.
+
+#### Ports
+
+It uses its own ports and its own export, so it can run while `pnpm dev` or
+the other tests are running:
+
+| Port | Used by                                                              |
+| ---- | -------------------------------------------------------------------- |
+| 3002 | the API the test starts and stops                                    |
+| 8092 | the export, built into `build/web-real-api`, as served               |
+| 8093 | an empty page standing in for the public site, during the journey    |
+| 8094 | an empty page on an origin the API has not heard of, during the same |
 
 The address of that API is compiled into that export, which is why it is a
 separate build from `dist`. The ports are set in
@@ -176,12 +521,14 @@ pnpm --filter @app/member measure:web
 ```
 
 The command builds the export, starts the real API, serves the export
-gzip-compressed, loads the home page five times with Lighthouse under the same
-mobile profile the site's budget check uses, and prints the median of each
-measurement next to its budget. It exits with an error only if the measurement
-could not be made, never because a number is over budget. It uses the same
-ports and export as the integration test, so run one at a time. The Lighthouse
-reports are kept in `.lighthouseci/`.
+gzip-compressed, loads the first page five times with Lighthouse under the
+same mobile profile the site's budget check uses, and prints the median of
+each measurement next to its budget. Nobody is signed in, so the page it
+measures is the sign-in screen, which is what a person's first visit loads. It
+exits with an error only if the measurement could not be made, never because
+a number is over budget. It uses the same ports, export and database as the
+integration test, so run one at a time. The Lighthouse reports are kept in
+`.lighthouseci/`.
 
 `expo serve` does not compress what it serves, so do not read transfer sizes
 from `serve:web`.
@@ -200,22 +547,53 @@ anywhere.
 ## Adding a screen
 
 - Wrap it in `Screen` and pass the `announcement` a screen reader should speak
-  when it appears, usually the heading.
-- Use `AppText` for all text and `AppButton` for buttons. They carry the roles
-  and names screen readers need, follow the person's text size, and keep
-  buttons at least 48 by 48. Do not use `Text` directly; a test fails if a
+  when it appears, usually the heading. Give it `layout="form"` when it is
+  read at length or typed into: content then starts at the top and reads from
+  the leading edge, and buttons are as wide as the column.
+- Use `AppText` for all text, `AppButton` for actions and `AppLink` for
+  anything that leads to another screen or to a document. One `primary`
+  button per screen; anything else is `secondary` or a link. They carry the
+  roles and names screen readers need, follow the person's text size, and
+  are at least 48 by 48. Do not use `Text` directly; a test fails if a
   screen does.
+- Use `TextField` for anything typed and `Checkbox` for anything ticked. Give
+  the field its `label`, and pass what is wrong as `error`: it is shown
+  directly under the field and tied to it. Also announce it with
+  `useAnnounce()`, and never clear what the person typed. Send a form through
+  `useSubmission()`, so it cannot be sent twice, and show `problemMessage()`
+  for a failure that is not about a field.
 - Take wording from `t` in `src/i18n.ts`. Add new messages to `@app/i18n`. The
   product name is never written in this app; a test fails if it is.
 - Take colours from `src/theme/tokens.ts`. When two tokens are combined in a
   new way, add the pair to `contrastPairs`, where a test holds it to 4.5 to 1.
 - Call the API through `useApi()`, so that an `update_required` answer brings
-  up the update screen.
+  up the update screen and a `sign_in_required` answer returns the person to
+  sign-in.
 - Do not fix heights or limit lines of text. Content that outgrows the display
   scrolls.
+- Add the screen, and each state of it that shows a message, to
+  `src/test-support/screenCases.tsx` and to `e2e/support/screens.ts`. The
+  tests that must hold for every screen then cover it on Android, iOS and the
+  web at both sizes.
 
 ## Known limits
 
+- Nothing here has run on an Android or iOS device, and iOS has never been
+  built. The screens are covered there by component tests only.
+- The WebKit project cannot run on a machine without WebKit; it runs in CI.
+- The integration test runs in Chromium only. How Safari treats the session
+  cookie has not been tested anywhere.
+- Safari on an iPhone lays its keyboard over the page. Whether the main
+  button of the code screen stays visible above it there has not been seen.
+- Safari does not keep a `Secure` cookie from `http://localhost`, so signing
+  in against a local development server does not work in Safari. The
+  deployment serves HTTPS only; nothing is deployed yet.
+- On Android and iOS a message about a missing box at sign-up appears directly
+  above the button that was pressed, but the screen is not scrolled to it.
+- Bringing a refused field into view was changed after the WebKit job showed
+  the top of the field cut off at iPhone size. The change has run in Chromium
+  only on the development machine; whether it holds in WebKit is known from
+  CI alone, and on a real iPhone from nobody yet.
 - Only English ships. The web pages are built in English; when a second
   language is added, the built page and the browser's language can differ,
   and the web document's `lang` and first paint need handling then.

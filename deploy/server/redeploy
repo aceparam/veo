@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Deploys again a version the server already knows, with one command.
+#
+#   sudo pilot-redeploy previous   go back to the version that ran before
+#   sudo pilot-redeploy current    start the running version again, which is
+#                                  how a secret that was replaced takes effect
+#
+# It hands the recorded pair of digests to deploy.sh, so going back is a
+# deploy like any other: the same steps, the same checks, the same one line.
+# Going back past a database migration that is marked as not reversible means
+# restoring a backup instead; see the runbook.
+set -euo pipefail
+
+# shellcheck source=deploy/server/lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+
+require_root
+case "${1:-}" in
+  previous) record="$PREVIOUS_FILE" ;;
+  current) record="$CURRENT_FILE" ;;
+  *)
+    echo "Usage: pilot-redeploy previous | current" >&2
+    exit 2
+    ;;
+esac
+if ! load_pair "$record"; then
+  echo "There is no $1 version on record." >&2
+  exit 1
+fi
+exec "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/deploy.sh" "$API_DIGEST" "$WEB_DIGEST"

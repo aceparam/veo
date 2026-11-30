@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, Text, View } from 'react-native';
 
 type Announce = (message: string) => void;
@@ -17,12 +17,22 @@ const announceWithSystem: Announce = (message) => {
 const AnnounceContext = createContext<Announce>(announceWithSystem);
 
 /**
+ * Gives a function that speaks a message to screen reader users. Forms use it
+ * to say what is wrong with a field, that something is being sent, or that a
+ * new code is on its way: things a person who cannot see the screen would
+ * otherwise miss.
+ */
+export function useAnnounce(): Announce {
+  return useContext(AnnounceContext);
+}
+
+/**
  * Speaks `message` to screen reader users when the calling component appears
  * and whenever the message changes. `Screen` uses it so that a change of
  * screen is announced.
  */
 export function useScreenAnnouncement(message: string): void {
-  const announce = useContext(AnnounceContext);
+  const announce = useAnnounce();
   useEffect(() => {
     announce(message);
   }, [announce, message]);
@@ -35,17 +45,24 @@ export function useScreenAnnouncement(message: string): void {
  * each announcement into it. The region has to exist before its text changes
  * for a screen reader to speak the change, which is why it lives here and not
  * inside the screens that come and go. It takes no space and is not visible.
+ *
+ * Each announcement is a new element in the region, so the same message said
+ * twice, such as the same error after a second attempt, is spoken twice.
  */
 export function ScreenAnnouncer({ children }: { readonly children: ReactNode }) {
-  const [message, setMessage] = useState('');
+  const [announcement, setAnnouncement] = useState({ message: '', count: 0 });
+  const announce = useCallback<Announce>(
+    (message) => setAnnouncement(({ count }) => ({ message, count: count + 1 })),
+    [],
+  );
 
   if (Platform.OS !== 'web') return children;
 
   return (
-    <AnnounceContext.Provider value={setMessage}>
+    <AnnounceContext.Provider value={announce}>
       {children}
       <View role="status" aria-live="polite" style={styles.liveRegion} testID="screen-announcer">
-        <Text>{message}</Text>
+        <Text key={announcement.count}>{announcement.message}</Text>
       </View>
     </AnnounceContext.Provider>
   );

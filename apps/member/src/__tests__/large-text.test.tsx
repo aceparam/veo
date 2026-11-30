@@ -9,7 +9,7 @@ import { Dimensions, PixelRatio } from 'react-native';
 import { expectTextCanGrowWithoutBeingCutOff, styleOf } from '../test-support/layout';
 import { renderApp, testPlatform } from '../test-support/renderApp';
 import type { StubApi } from '../test-support/stubApi';
-import { stubApi } from '../test-support/stubApi';
+import { memberAccount, stubApi } from '../test-support/stubApi';
 
 const { t } = createTranslator('en');
 
@@ -35,7 +35,7 @@ const screens: [name: string, testID: string, arrange: (api: StubApi) => void, t
     'home',
     'home-screen',
     (api) => api.respondWithConfig(),
-    ['member.home.title', 'member.home.body'],
+    ['member.home.title', 'member.home.signedInAs', 'member.home.body', 'member.home.account'],
   ],
   [
     'cannot-connect',
@@ -70,7 +70,7 @@ describe(`large text on ${testPlatform}`, () => {
 
       // Every message is there in full: the exact catalogue wording, not a shortened form.
       for (const key of keys as Parameters<typeof t>[0][]) {
-        expect(screen.getByText(t(key))).toBeOnTheScreen();
+        expect(screen.getByText(t(key, { email: memberAccount.email }))).toBeOnTheScreen();
       }
       // And nothing around it can truncate it or stop it growing.
       const texts = expectTextCanGrowWithoutBeingCutOff(shown);

@@ -17,6 +17,10 @@ export const colors = {
   onPrimary: '#FFFFFF',
   /** Outline drawn around the control that has keyboard focus. */
   focusRing: '#1F2933',
+  /** Text of a message saying what is wrong with a field or a form. */
+  error: '#B42318',
+  /** Outline of a text field, a tick box and the box around a notice. */
+  border: '#5B6770',
 } as const;
 
 export type ColorToken = keyof typeof colors;
@@ -34,6 +38,8 @@ export const contrastPairs = [
   { foreground: 'onPrimary', background: 'primary' },
   { foreground: 'onPrimary', background: 'primaryPressed' },
   { foreground: 'focusRing', background: 'background' },
+  { foreground: 'error', background: 'background' },
+  { foreground: 'border', background: 'background' },
 ] as const satisfies readonly { foreground: ColorToken; background: ColorToken }[];
 
 /** Distances between and around elements, in density-independent pixels. */
@@ -48,6 +54,14 @@ export const minimumTouchTarget = 48;
 
 /** The widest a column of text grows, so lines stay comfortable to read. */
 export const maximumContentWidth = 560;
+
+/** The outline every control shows while it has keyboard focus. */
+export const focusOutline = {
+  outlineStyle: 'solid',
+  outlineWidth: 3,
+  outlineOffset: 3,
+  outlineColor: colors.focusRing,
+} as const;
 
 const ROOT_FONT_SIZE = 16;
 
@@ -67,8 +81,12 @@ function scalable(size: number): number {
 /** Text styles. Sizes suit readers aged roughly 40 to 65: body text is 18. */
 export const typography = {
   title: { fontSize: scalable(28), lineHeight: scalable(36), fontWeight: '700' },
+  heading: { fontSize: scalable(22), lineHeight: scalable(30), fontWeight: '700' },
   body: { fontSize: scalable(18), lineHeight: scalable(28), fontWeight: '400' },
+  label: { fontSize: scalable(18), lineHeight: scalable(26), fontWeight: '600' },
   button: { fontSize: scalable(18), lineHeight: scalable(24), fontWeight: '600' },
+  /** The digits of a code, large and spaced so each one can be checked against the email. */
+  code: { fontSize: scalable(28), lineHeight: scalable(36), fontWeight: '600', letterSpacing: 4 },
 } as const;
 
 export type TextVariant = keyof typeof typography;

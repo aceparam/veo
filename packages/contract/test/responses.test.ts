@@ -61,6 +61,15 @@ describe('responses are parsed leniently by clients', () => {
     });
   });
 
+  it('reads readiness with and without the time of the last purge, which is optional', () => {
+    expect(readinessResponseSchema.parse({ status: 'ready' })).toEqual({ status: 'ready' });
+    expect(
+      readinessResponseSchema.parse({ status: 'ready', lastPurgeAt: '2026-12-01T09:30:00.000Z' }),
+    ).toEqual({ status: 'ready', lastPurgeAt: '2026-12-01T09:30:00.000Z' });
+    // The time decides nothing: there is no status but ready.
+    expect(readinessResponseSchema.safeParse({ status: 'purge_late' }).success).toBe(false);
+  });
+
   it('ignores unknown fields in an error response', () => {
     const parsed = errorResponseSchema.parse({
       code: 'invalid_request',
@@ -75,6 +84,26 @@ describe('responses are parsed leniently by clients', () => {
       requestId: 'req_1',
       fields: [{ field: 'name', message: 'Required' }],
     });
+  });
+
+  it('carries the time to wait with too_many_requests, and reads an error without it', () => {
+    const limited = errorResponseSchema.parse({
+      code: 'too_many_requests',
+      message: 'Too many requests.',
+      requestId: 'req_3',
+      retryAfterSeconds: 1800,
+    });
+    expect(limited.retryAfterSeconds).toBe(1800);
+
+    const other = errorResponseSchema.parse({
+      code: 'code_not_accepted',
+      message: 'The code was not accepted.',
+      requestId: 'req_4',
+    });
+    expect(other).not.toHaveProperty('retryAfterSeconds');
+    expect(errorResponseSchema.safeParse({ ...limited, retryAfterSeconds: 'soon' }).success).toBe(
+      false,
+    );
   });
 
   it('lets a released client read an error code added after it shipped', () => {
@@ -96,6 +125,10 @@ describe('error codes', () => {
         'not_found',
         'not_ready',
         'update_required',
+        'sign_in_required',
+        'too_many_requests',
+        'code_not_accepted',
+        'invitation_not_valid',
       ].sort(),
     );
   });
@@ -108,6 +141,10 @@ describe('error codes', () => {
       not_ready: 503,
       client_identification_required: 400,
       update_required: 426,
+      sign_in_required: 401,
+      too_many_requests: 429,
+      code_not_accepted: 400,
+      invitation_not_valid: 400,
     });
   });
 

@@ -54,69 +54,741 @@ curl http://127.0.0.1:3001/v1/health
 curl -H 'X-Client-Platform: web' -H 'X-Client-Version: 1.0.0' http://127.0.0.1:3001/v1/config
 ```
 
+### Signing in on your own machine
+
+No email is sent in development. With `EMAIL_SENDER=development` the service
+prints each message, with its code, to its standard output, as one line that
+starts `{"event":"development_email"`. The other sender, `resend`, really
+sends; see [Sending email](#sending-email). So, with the service running:
+
+```sh
+# 1. Create an invitation. The command prints a link and a code.
+pnpm --filter @app/api invite:create --count 1
+
+# 2. Ask for a code to create an account. Replace INVITATION with the code
+#    from step 1. The versions are the DOCUMENT_ values of .env.example.
+curl -i http://127.0.0.1:3001/v1/sign-in/codes \
+  -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-1","terms":"draft-1"}}}'
+
+# 3. Read the six digits from the development_email line the service printed,
+#    and exchange them for a session. Replace CODE.
+curl -i http://127.0.0.1:3001/v1/sign-in/sessions \
+  -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"asha@example.com","code":"CODE"}'
+
+# 4. Use the session. Replace TOKEN with sessionToken from step 3.
+curl -i http://127.0.0.1:3001/v1/account \
+  -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
+  -H 'Authorization: Bearer TOKEN'
+```
+
+These requests carry no `Origin` header, so the service treats them as coming
+from an app and returns the session as `sessionToken`. A request with an
+`Origin` header is treated as a browser and gets the session as a cookie
+instead; see [Sessions](#sessions).
+
 ### Configuration
 
 All configuration comes from environment variables, read from `apps/api/.env`
 when that file exists. They are checked at start-up: if a required variable is
 missing or unusable, the service prints which one and exits without listening.
 
-| Variable                  | Required | What it is                                                                                                                       |
-| ------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`            | yes      | Postgres connection string.                                                                                                      |
-| `CORS_ALLOWED_ORIGINS`    | yes      | Browser origins allowed to call the API, separated by commas: the member web app and the public site. No path or trailing slash. |
-| `MINIMUM_VERSION_ANDROID` | yes      | Oldest Android app version still served, as a semantic version.                                                                  |
-| `MINIMUM_VERSION_IOS`     | yes      | Oldest iOS app version still served, as a semantic version.                                                                      |
-| `FEATURE_FLAGS`           | no       | JSON object of flag names to `true` or `false`, sent to clients by `/v1/config`. Default: no flags.                              |
-| `HOST`                    | no       | Address to listen on. Default `127.0.0.1`. Use `0.0.0.0` to accept connections from a phone on the same network.                 |
-| `PORT`                    | no       | Port to listen on. Default `3001`.                                                                                               |
-| `TEST_DATABASE_URL`       | tests    | Database the tests run against. The service itself never reads it.                                                               |
+| Variable                           | Required                                                 | What it is                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                     | yes                                                      | Postgres connection string. With any sender but `development` it must say `sslmode=verify-full`, so that the database's certificate is checked; see below.                                                                                                                                                                                                            |
+| `CORS_ALLOWED_ORIGINS`             | yes                                                      | Browser origins allowed to call the API, separated by commas: the member web app and the public site. No path or trailing slash.                                                                                                                                                                                                                                      |
+| `MINIMUM_VERSION_ANDROID`          | yes                                                      | Oldest Android app version still served, as a semantic version.                                                                                                                                                                                                                                                                                                       |
+| `MINIMUM_VERSION_IOS`              | yes                                                      | Oldest iOS app version still served, as a semantic version.                                                                                                                                                                                                                                                                                                           |
+| `SIGN_IN_CODE_KEY`                 | yes                                                      | The secret that sign-in codes and limit counts are hashed with: at least 32 characters. The placeholder from `.env.example` is accepted only with the `development` sender while `HOST` is this machine alone. See below.                                                                                                                                             |
+| `EMAIL_SENDER`                     | yes, no default                                          | How email is sent. `development` prints each message to standard output and is refused unless `HOST` is this machine alone. `resend` hands each message to the email delivery service, and makes the service refuse to start with anything unsafe; see below.                                                                                                         |
+| `RESEND_API_KEY`                   | with `resend`                                            | The credential the email delivery service issued, limited to sending from the one domain. 8 to 200 characters with no spaces. A secret: it is never logged and never in an error.                                                                                                                                                                                     |
+| `EMAIL_FROM`                       | with `resend`                                            | The address email is sent from, at the product's own domain, such as `signin@example.com`. One plain address, with no name around it: the service puts the product's name before it itself. See [Sending email](#sending-email).                                                                                                                                      |
+| `MEMBER_APP_ORIGIN`                | yes                                                      | The one browser origin that may make signed-in requests: the member web app. Must also be in `CORS_ALLOWED_ORIGINS`. Never the public site.                                                                                                                                                                                                                           |
+| `MEMBER_APP_URL`                   | yes                                                      | Where the member web app is served, on `MEMBER_APP_ORIGIN`. Invitation links are this address, `/invitation#` and the code.                                                                                                                                                                                                                                           |
+| `CONTACT_EMAIL`                    | yes                                                      | The address people can write to. Every email ends with it. Set the member app's `EXPO_PUBLIC_CONTACT_EMAIL` to the same.                                                                                                                                                                                                                                              |
+| `CONTACT_REPLY_DAYS`               | yes                                                      | Working days within which a reply can be expected, 1 to 99. Set the member app's `EXPO_PUBLIC_CONTACT_REPLY_DAYS` to the same.                                                                                                                                                                                                                                        |
+| `TRUSTED_PROXY_HEADER`             | with `resend`; with `development` unless `HOST` is local | The request header in which the web server in front reports the caller's network address, which the limits count by. Name one that server sets from the connection itself and a client cannot set: `X-Caller-Address` in the deployed arrangement. Its value must be an address and nothing more, without a port. Without the setting, every caller shares one count. |
+| `DOCUMENT_TERMS_VERSION`           | all five, or none                                        | Current version of the terms. Sent to clients in `/v1/config` and recorded when a person accepts them.                                                                                                                                                                                                                                                                |
+| `DOCUMENT_TERMS_URL`               | all five, or none                                        | Where the terms can be read.                                                                                                                                                                                                                                                                                                                                          |
+| `DOCUMENT_PRIVACY_NOTICE_VERSION`  | all five, or none                                        | Current version of the privacy notice. Consent to the use of the email address is recorded at this version.                                                                                                                                                                                                                                                           |
+| `DOCUMENT_PRIVACY_NOTICE_URL`      | all five, or none                                        | Where the privacy notice can be read.                                                                                                                                                                                                                                                                                                                                 |
+| `DOCUMENT_AGE_DECLARATION_VERSION` | all five, or none                                        | Current version of the wording of the declaration of being 18 or older, which is in the app.                                                                                                                                                                                                                                                                          |
+| `FEATURE_FLAGS`                    | no                                                       | JSON object of flag names to `true` or `false`, sent to clients by `/v1/config`. Default: no flags.                                                                                                                                                                                                                                                                   |
+| `HOST`                             | no                                                       | Address to listen on. Default `127.0.0.1`.                                                                                                                                                                                                                                                                                                                            |
+| `PORT`                             | no                                                       | Port to listen on. Default `3001`.                                                                                                                                                                                                                                                                                                                                    |
+| `TEST_DATABASE_URL`                | tests                                                    | Database the tests run against. The service itself never reads it.                                                                                                                                                                                                                                                                                                    |
+
+With none of the five `DOCUMENT_` variables set, `/v1/config` leaves
+`documents` out, the app cannot offer sign-up, and the API refuses a request
+for a sign-up code. Signing in still works.
+
+**In the deployed arrangement nobody types these.** Everything that is not a
+secret is derived from the deployment's settings by
+`deploy/tools/settings.mjs`, travels inside the web image, and is given to the
+API's container by the deploy script; the three secrets (`DATABASE_URL`,
+`SIGN_IN_CODE_KEY`, `RESEND_API_KEY`) are set on the server with
+`pilot-set-secret`. See [`deploy/README.md`](../../deploy/README.md). What
+differs there from a development machine:
+
+- `CORS_ALLOWED_ORIGINS` holds the member app's origin alone. The member app
+  and the API share one origin, and leaving the public site out is what stops
+  a script on it from calling the API.
+- `EMAIL_SENDER` is `resend`, `EMAIL_FROM` is `signin@` the domain, and
+  `TRUSTED_PROXY_HEADER` is `X-Caller-Address`.
+- `DATABASE_URL` always ends in `sslmode=verify-full` and `sslrootcert`,
+  naming the file of the database host's authority, which the API reads again
+  at every new connection.
+- `HOST` is `0.0.0.0`, set by the image. `PORT` is left at its default.
+- `FEATURE_FLAGS` cannot be set: it is not among the names the server accepts
+  from a web image (`API_SETTING_NAMES` in `deploy/server/lib.sh`). Switching
+  a flag there needs that list, and `deploy/tools/settings.mjs`, to learn it
+  first.
+
+### What the service refuses to start with
+
+The rules depend on the email sender, and with the `development` sender also
+on `HOST`. `NODE_ENV` is never read. Each refusal is one line that names the
+setting, as `- NAME problem`, under `The API cannot start.`; the process
+exits with status 1 and does not listen. A value is never repeated in the
+message.
+
+**With the `development` sender.** While `HOST` is `127.0.0.1` (or any other
+`127.x.x.x` address), `::1` or `localhost`, only this machine can reach the
+service, and two conveniences are allowed besides the sender itself: the
+placeholder key, and no `TRUSTED_PROXY_HEADER`. On any other address,
+`0.0.0.0` included, the service refuses to start, naming:
+
+| Setting                | Refused when `HOST` is not this machine alone               |
+| ---------------------- | ----------------------------------------------------------- |
+| `EMAIL_SENDER`         | It is `development`: every sign-in code would be printed.   |
+| `SIGN_IN_CODE_KEY`     | It is the placeholder from `.env.example`, which is public. |
+| `TRUSTED_PROXY_HEADER` | It is not set: every caller would share one limit.          |
+
+So the `development` sender can never run on an address other machines can
+reach, and the container image, which sets `HOST` to all of the container's
+addresses, cannot start with it.
+
+**With any other sender (`resend`).** A service that sends real email is in
+use by real people, so nothing is left to `HOST`: the same refusals apply on
+`127.0.0.1` as on `0.0.0.0`.
+
+| Setting                        | Refused when                                                                                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SIGN_IN_CODE_KEY`             | It is the placeholder from `.env.example`.                                                                                                                                            |
+| `TRUSTED_PROXY_HEADER`         | It is not set.                                                                                                                                                                        |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Either is not set (each is named).                                                                                                                                                    |
+| `DATABASE_URL`                 | It sets `sslmode`, or `ssl`, to `disable`, `allow`, `prefer` or `no-verify` (in any capitals, anywhere in the address, even beside another `sslmode`), or sets `uselibpqcompat=true`. |
+| `DATABASE_URL`                 | It does not say `sslmode=verify-full`: it says nothing about `sslmode`, or says `require`, `verify-ca` or anything else, or says `verify-full` beside another value.                  |
+| `PGSSLMODE`                    | The environment sets it to `disable`, `allow`, `prefer` or `no-verify`. The database driver reads this variable when the address says nothing about encryption.                       |
+| `NODE_TLS_REJECT_UNAUTHORIZED` | The environment sets it to `0`, which switches off certificate checking for every connection the process makes, the one to the email delivery service included.                       |
+
+About the database address:
+
+- **The address must ask for the check by name:** `sslmode=verify-full`,
+  written exactly so, with `sslrootcert` naming the file that holds the
+  database host's authority certificate when that authority is not a public
+  one. Not switching the check off is not enough. An address that says
+  nothing about `sslmode` makes the driver connect without encryption to any
+  database that lets it, and the installed driver's `require` and `verify-ca`
+  mean full verification today and, by its own warning, will not in its next
+  major version. So all of those are refused, each with
+  `DATABASE_URL must say sslmode=verify-full`.
+- `uselibpqcompat=true` is refused because it makes `sslmode=require` mean
+  what it means to libpq: encrypt, and do not check the certificate.
+- With the `development` sender none of this applies: the database on a
+  developer's machine has no certificate, and its address says nothing.
+- A check that runs the service with the real sender therefore gives it a
+  database whose certificate it can verify. The tests here put an encrypted
+  door in front of the test database (`test/support/encrypted-database.ts`);
+  the container checks in `deploy/test` run Postgres with a certificate.
+
+`migrate` and the operator commands do not apply these rules: they read only
+`DATABASE_URL` (and `MEMBER_APP_URL` for `invite:create`) and do not know
+which sender the service uses. On the server all three are given the one
+stored address, and the deploy script refuses to run any of them unless that
+address ends in `sslmode=verify-full` and the authority's file, as
+`pilot-set-secret` writes it (`deploy/server/deploy.sh`).
+
+**A failure that nothing catches.** An exception thrown outside any request,
+or a rejected promise that nobody waits for, ends the process with status 1
+and one log line: the event (`uncaught_exception` or `unhandled_rejection`),
+the error's name and its code. Never its message or anything attached to it:
+a failed database statement carries the statement's values there, an email
+address included, and Node left to itself would print all of it
+(`src/modules/last-resort`). Whatever runs the service starts it again.
+
+**Loopback behind a proxy or a tunnel.** Whether this is guarded now depends
+on the sender:
+
+- _With a real sender it is covered._ The refusals above do not look at
+  `HOST`, so a service that listens on `127.0.0.1` behind a reverse proxy or
+  a tunnel must have a real key and a `TRUSTED_PROXY_HEADER` like any other.
+  What is still not checked is that the proxy really sets that header from
+  the connection, replacing whatever the caller sent, and that it sends the
+  address without a port. The service cannot see that. If the header is
+  missing or is not an address, every such request shares one limit and the
+  log gets a `caller_address_unusable` warning per request; if a proxy
+  passed a caller's own header through, callers could choose their limit
+  bucket and nothing here would notice. That is tested where the web
+  server's configuration is, in the deployment's own checks, not here.
+- _With the `development` sender it is not covered, and cannot be._ `HOST`
+  still says `127.0.0.1`, the service still believes it is alone, and its
+  conveniences stay switched on although the whole internet can reach it:
+  every code is printed instead of sent, the key may be the public
+  placeholder, and with no header every caller shares one limit count, so
+  anyone can lock everyone out. Nothing in the service can notice a proxy or
+  a tunnel on its own machine. **Do not put a service that runs the
+  `development` sender behind a reverse proxy or a tunnel**, not even to show
+  it to someone for an hour. To show it to someone, run it with the real
+  sender.
 
 Raising a minimum version or switching a flag is a change of environment and a
-restart; no app release is needed.
+restart; no app release is needed. On the server the minimum versions are
+settings of the deployment, so raising one is a new deploy; see above for
+flags.
+
+### The sign-in code key, and changing it
+
+`SIGN_IN_CODE_KEY` is the one secret the service holds besides the database
+password. Sign-in codes are six digits, too few to protect with a plain hash,
+so each is stored as an HMAC-SHA-256 keyed with this secret, over what the
+code is for, the address it was sent to and the code. The counts behind the
+limits are stored the same way, under a key derived from this secret and the
+date. Invitation codes and session secrets do not use it: they are 32 random
+bytes each and are stored as plain SHA-256 hashes.
+
+- It must be at least 32 characters. Generate one with
+  `openssl rand -base64 48` and give it to the service through its
+  environment, never through the repository.
+- The value in `.env.example` is a public placeholder. The service accepts it
+  only with the `development` sender while `HOST` is this machine alone
+  (`127.0.0.1`, `::1` or `localhost`). It refuses to start with it on any
+  other address, and with a real sender on every address.
+- **To change it (rotate it), set the new value and restart.** There is
+  nothing to migrate and no old key to keep. Codes that were sent and not yet
+  used stop working, and whoever was waiting asks for a new one. The limit
+  counts start again from zero, as they do every midnight (UTC) anyway.
+  Sessions, invitations and accounts are not affected.
+- Change it at once if it may have been seen by anyone, and whenever a copy
+  of the database and the key may have been taken together.
 
 ## What it serves
 
-| Route                  | Client identification | Minimum version enforced | Answer                                                                            |
-| ---------------------- | --------------------- | ------------------------ | --------------------------------------------------------------------------------- |
-| `GET /v1/health`       | not needed            | no                       | 200 `{ "status": "ok" }` while the service is running.                            |
-| `GET /v1/health/ready` | not needed            | no                       | 200 `{ "status": "ready" }`, or 503 `not_ready` if the database is not reachable. |
-| `GET /v1/config`       | required              | no                       | 200 with `minimumVersions` and `featureFlags`.                                    |
+| Route                                 | Session  | Answer                                                                                                                                       |
+| ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`                      | no       | 200 `{ "status": "ok" }` while the service is running.                                                                                       |
+| `GET /v1/health/ready`                | no       | 200 `{ "status": "ready" }`, with `lastPurgeAt` once the scheduled purge has succeeded; or 503 `not_ready` if the database is not reachable. |
+| `GET /v1/config`                      | no       | 200 with `minimumVersions`, `featureFlags` and, when configured, `documents`.                                                                |
+| `POST /v1/invitations/check`          | no       | 200 `{}` for an invitation that can be used now; 400 `invitation_not_valid` otherwise, without saying why.                                   |
+| `POST /v1/sign-in/codes`              | no       | 202 `{}` always. A code is sent afterwards, or nothing is; the answer does not say which.                                                    |
+| `POST /v1/sign-in/sessions`           | no       | 200 with the account and a session; 400 `code_not_accepted` or `invitation_not_valid`.                                                       |
+| `DELETE /v1/sign-in/sessions/current` | required | 200 `{}`: signed out.                                                                                                                        |
+| `GET /v1/account`                     | required | 200 with `email`, `joinedAt` and `agreements`.                                                                                               |
+| `POST /v1/account/deletion-codes`     | required | 202 `{}`: a code to confirm deletion is sent to the account's address.                                                                       |
+| `DELETE /v1/account`                  | required | 200 `{}` with that code: the account is deleted. 400 `code_not_accepted` otherwise, and nothing is deleted.                                  |
+
+`lastPurgeAt` is the time, as ISO 8601 in UTC, at which the purge the service
+runs on its own schedule last succeeded (see [What is stored, and for how
+long](#what-is-stored-and-for-how-long)). It is absent until that has happened
+once since the process started: about five seconds after start, or, when the
+first run fails, once one of the retries that follow every five minutes has
+succeeded. It is there for monitoring from outside, which should ask a second
+time after a pause before it takes a missing time for a fault. Readiness never answers `not_ready` because a
+purge is late or has failed: a deploy waits on this route, and members can be
+served all the same.
+
+The two health routes need no client identification and are not held to the
+minimum version. `/v1/config` needs identification and is served to an
+outdated app. Every other route needs identification and refuses an outdated
+Android or iOS app.
 
 The routes, their paths and these rules come from the `routes` table in
 `@app/contract`. The service registers one handler per entry, and a test fails
 if what it serves differs from the contract or from the published OpenAPI
-document.
+document. A route is its method and path together, so `GET /v1/account` and
+`DELETE /v1/account` are two entries with a handler each. A route the contract
+marks as needing a session can only be registered through the check for one:
+`src/app.ts` keeps those handlers in a table of their own, typed from the
+contract.
 
 Every request passes through the same steps, in this order:
 
 1. **Request identifier.** A new identifier is generated and returned in
-   `X-Request-Id`. One sent by the client is ignored.
+   `X-Request-Id`. One sent by the client is ignored. The client library
+   keeps it on the error it hands a screen, but no screen of the member app
+   shows it today, so a member cannot read one out; `deploy/RUNBOOK.md`
+   (section 10) says how the operator finds a request's log lines by time
+   instead.
 2. **Request log.** One JSON line per request: `requestId`, `method`, `route`,
    `status`, `durationMs`. `route` is the route as defined, or `unmatched`.
-   Nothing else is logged: no IP address, no user agent, no headers, no query
-   string, no typed address.
+   Nothing else is logged about a request: no IP address, no user agent, no
+   headers, no query string, no typed address.
 3. **Browser access.** Only the origins in `CORS_ALLOWED_ORIGINS` are told they
-   may read a response. They may send `X-Client-Platform` and
-   `X-Client-Version` and read `X-Request-Id`.
+   may read a response. They may use `GET`, `POST` and `DELETE`, send
+   `X-Client-Platform`, `X-Client-Version` and `Content-Type`, and read
+   `X-Request-Id`. Only `MEMBER_APP_ORIGIN` is also told it may send
+   credentials, which is the session cookie. `Authorization` is never an
+   allowed header: a page carries its session in the cookie and in no other
+   way.
 4. **Client identification and minimum version.** The health routes skip this
-   step entirely. Every other request must send `X-Client-Platform`
+   step entirely, as `GET` requests (and `HEAD`, which `GET` serves); any
+   other method on those paths is held to it. Every other request must send
+   `X-Client-Platform`
    (`android`, `ios` or `web`) and `X-Client-Version` (a semantic version), or
    it is refused with 400 `client_identification_required`; a value that is
    present but not valid is refused the same way. An Android or iOS version
    below the configured minimum is refused with 426 `update_required`, except
    on `/v1/config`, so an outdated app can still learn the minimum. Web is
    never refused for its version.
-5. **The route**, or 404 `not_found` for any path that is not a defined route.
+5. **The session**, for a route that needs one: 401 `sign_in_required` unless
+   the request carries an acceptable session of an active member. See
+   [Sessions](#sessions).
+6. **The route**, or 404 `not_found` for any path that is not a defined route.
 
-Step 4 comes before step 5, and a path the contract does not list is held to
-both rules. So a request with no identification gets 400, and an outdated app
+Every answer under `/v1/sign-in`, `/v1/invitations` and `/v1/account`, errors
+included, carries `Cache-Control: no-store`.
+
+Step 4 comes before the route, and a path the contract does not list is held
+to both rules. So a request with no identification gets 400, and an outdated app
 gets 426, on any path outside the health routes and `/v1/config`, whether or
 not the path exists. A new route is protected by default.
 
 Every error is JSON in the standard shape, `{ code, message, requestId }`,
-with `fields` added for `invalid_request`. An unexpected failure is answered
-with 500 `internal_error` and nothing more; its cause is written to the log
-under the same request identifier.
+with `fields` added for `invalid_request` and `retryAfterSeconds` (also sent
+as the `Retry-After` header) for `too_many_requests`. An unexpected failure is
+answered with 500 `internal_error` and nothing more; its cause is written to
+the log under the same request identifier. For a failed database statement
+the log gets the error code and where it happened, and not the statement or
+its values, which can hold an email address.
+
+**Request bodies.** A route that takes a body reads it only from a request
+that says `Content-Type: application/json`, in any capitals, with or without
+a parameter such as `charset=utf-8`. Anything else (`text/plain`, a form, no
+header at all) is refused as `invalid_request` before the body is read. A
+page on another site can make a browser send plain text or a form anywhere
+without asking; it cannot send JSON without the browser asking this service
+first. This is a second lock behind the identification headers of step 4. A
+body larger than 16 KB is not read either, and is refused the same way. A
+route that takes no body, such as signing out, needs no `Content-Type`.
+
+An email address is accepted only in the narrow form the contract defines:
+unaccented letters, digits and `. _ % + -` before the `@`, and a plain domain
+after it. See "What counts as an email address" in the contract's README.
+
+## Sign-in
+
+There are no passwords. A person enters their email address, is sent a
+six-digit code that works for ten minutes, and exchanges it for a session. An
+account can only be created with an invitation, which only the operator can
+create.
+
+**Nobody can learn from the API whether an address is a member.**
+`POST /v1/sign-in/codes` checks the shape of the request and nothing else,
+counts it against the limits, then does the same work whatever it will find:
+it purges stale records, looks up the member, looks up the invitation if one
+was sent, generates a code and computes its stored forms. It answers 202 with
+an empty body. Only after that, in the background, does it decide:
+
+- an active member is sent a code to sign in;
+- an address with no account, with a usable invitation and the current
+  versions of the three agreements, is sent a code to sign up;
+- anyone else (an unknown address without an invitation, a suspended member,
+  an invitation that is not valid) is sent nothing, and nothing is stored.
+
+`invalid_request` is decided from the request alone: for a sign-up it includes
+agreement versions that are not the ones in `/v1/config`. If the email cannot
+be delivered, the code is removed again and the failure is logged without the
+address; the person sees the same screen and asks again. See [Sending
+email](#sending-email).
+
+**Verification checks everything again.** `POST /v1/sign-in/sessions` counts
+the attempt first, in one conditional update that commits on its own, so no
+more than five attempts are ever compared however many arrive together. The
+code must have been issued for that address, to sign in or sign up, and not
+be expired or replaced. To sign in, the address must still belong to an
+active member. To sign up, using up the code, creating the member, claiming
+the invitation (a conditional update, so two people cannot share one),
+storing the three agreements and starting the session are one transaction.
+Whatever is wrong with a code, the answer is the one `code_not_accepted`.
+
+**One thing at a time for one member.** Signing in, `account:suspend`,
+`account:restore`, `account:end-sessions` and deleting the account each begin
+their transaction by locking the member's row (`select … for update`), and
+only then touch the member's codes and sessions. So for one member they run
+one after another. A sign-in that is under way when the operator suspends
+the account either finishes first, and its session is ended with the others,
+or waits, finds the account suspended and is refused: it can never leave a
+session behind that the command did not see. The member's row is always
+locked first, and that same order everywhere is what keeps two of them from
+waiting on each other for ever. `lockMemberByEmail` and `lockMemberById` in
+the `accounts` module take the lock; anything new that ends sessions or
+changes a member's status must start with one of them.
+
+A code works only for what it was sent for. The stored form covers the
+purpose and the address, and each route looks only at codes of its own
+purpose: a sign-in code does not delete an account, and a deletion code does
+not sign anyone in.
+
+### Sessions
+
+A session is one record, carried one of two ways, fixed when it starts:
+
+- **A browser** is any request with an `Origin` header, whatever platform it
+  claims. It gets the session as the cookie `__Host-session`: `HttpOnly`,
+  `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`, kept for 180 days. The
+  secret is never in a response body sent to a browser. The cookie is always
+  `Secure`; Chromium accepts that on `http://localhost`, Safari does not.
+- **An app** is a request without `Origin`. It gets the secret once, as
+  `sessionToken` in the body, and sends it as `Authorization: Bearer`.
+
+A session is accepted only the way it was issued: a cookie's secret is
+refused as a bearer token and the reverse. It lasts until sign-out, 90 days
+without use, or 180 days since it began; the time of last use is written at
+most once an hour.
+
+A request that carries the cookie is accepted only from `MEMBER_APP_ORIGIN`.
+From any other origin, the public site included, it is answered
+`sign_in_required`, on top of the browser being told nothing about
+credentials for that origin. A request with the cookie and no `Origin` header
+is accepted for `GET` and `HEAD` only: that is how a page reads from an API
+served on its own host, where browsers leave `Origin` out of a `GET` and put
+it in every request that changes something. If such a request carries
+`Sec-Fetch-Site`, in which a browser says where the request started and
+which no page script can set, it must say `same-origin`; `same-site`,
+`cross-site` and `none` are answered `sign_in_required`. A request without
+that header is judged by its method alone, because older browsers do not
+send it. A request that has an `Origin` header is judged by the `Origin`,
+whatever `Sec-Fetch-Site` says, so the member web app may be served from a
+sibling host. A request with an `Origin` header is never signed in by an
+`Authorization` header.
+
+### Limits
+
+Counted in Postgres, per hour:
+
+| What                                                                                                                              | Limit                        |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Codes requested for one email address, to sign in or sign up                                                                      | 5                            |
+| Codes requested for one email address, to delete the account (counted separately)                                                 | 5                            |
+| Requests from one network origin to each of: asking for a code, trying a code, checking an invitation, asking for a deletion code | 20                           |
+| Wrong attempts on one code                                                                                                        | 5, then the code is finished |
+
+Beyond a limit the answer is 429 `too_many_requests` with the seconds to wait,
+the same for every address. The network origin is the value of
+`TRUSTED_PROXY_HEADER`, the last entry if it holds a list. An IPv4 address
+is counted as itself. An IPv6 address is counted by its network, the first
+64 bits (its /64), because one subscriber is normally given a whole such
+network and can use any address in it. An IPv4 address written as IPv6
+(`::ffff:203.0.113.7`) is counted as that IPv4 address. What is stored is a
+keyed hash of the address or network under a key that changes daily, never
+the email address or the network address. The table has an index on the
+start of each count's hour, which is what the purge deletes by.
+
+**The header must hold an address and nothing more.** A value that is not an
+IPv4 or an IPv6 address has no known origin: text, an empty value, an address
+in square brackets, and an address with its port, such as `203.0.113.7:44321`.
+With the port included, every new connection would be a caller of its own
+and the limits would count nothing, so such a value is not counted as it is.
+Requests with no known origin share one count for each limited route: those
+whose header is missing or is not an address, and all requests when no header
+is configured. For the first two the service also writes one warning for
+each such request to a limited route:
+
+```json
+{ "level": "warn", "time": "…", "event": "caller_address_unusable", "reason": "not_an_address" }
+```
+
+`reason` is `missing` or `not_an_address`. The value is never logged. One of
+these lines means the web server in front is not set up as the service was
+told; many of them means every caller is sharing one allowance of 20 an hour,
+and people will soon be refused. With no header configured, which only the
+`development` sender on this machine allows, nothing is logged.
+
+### What is stored, and for how long
+
+| Record           | Holds                                                                                            | Deleted                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `member`         | Email address, status (`active` or `suspended`), date of joining.                                | When the account is deleted.                                  |
+| `agreement`      | The three agreements: kind, version shown, time.                                                 | With the member.                                              |
+| `session`        | Hash of the secret, channel, kind of client, start, last use, expiry. No address, no device.     | With the member; otherwise 30 days after it ended or expired. |
+| `sign_in_code`   | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours.             |
+| `invitation`     | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
+| `rate_limit`     | Keyed hash, start of the hour, count.                                                            | Within 24 hours.                                              |
+| `account_event`  | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
+| `closed_account` | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
+
+**Purging.** Whatever is past its time is deleted, one statement per table,
+on three occasions:
+
+- **On a schedule, inside the service**: five seconds after it has started
+  listening and every six hours from then on, for as long as the process
+  runs, whether or not anyone signs in. There is no setting for it and
+  nothing outside the process to set up. Each run writes one log line:
+  `purge_finished` with how many records of each kind were removed (six
+  numbers), or `purge_failed` with the name and code of the error and
+  nothing else. A failed run is tried again five minutes after it failed,
+  the first run after start included, and again every five minutes until one
+  succeeds; the next run is then six hours after that one, as after any
+  success. So a database that was away for a moment costs minutes, not six
+  hours, and a `purge_failed` line every five minutes means it is still
+  failing. The schedule ends first when the service is told to stop, and a
+  run under way is allowed to finish before the database is closed; if that
+  run fails, nothing more is scheduled.
+- **On every request for a code**, as before, after the limits have passed.
+  This is kept: it costs one statement per table, and it means the periods
+  hold even if the schedule should stop.
+- **By hand**, with `data:purge`.
+
+`GET /v1/health/ready` reports when the scheduled purge last succeeded, as
+`lastPurgeAt`. Only scheduled runs that succeeded count for it, retries
+among them, so that it shows whether the schedule itself is alive. It starts
+again from nothing when the process restarts, and is back about five seconds
+later, or five minutes after that if the first run failed and the retry did
+not.
+
+`closed_account` is written when an account is deleted and deleted 180 days
+later, by the `accounts` module. No route and no other module reads it.
+
+Deleting an account also deletes the events recorded for it until then, in
+the same transaction, and then records the deletion. So after a deletion two
+things are left: the closed-account record, which does not hold the account's
+identifier, and one `account_deleted` event, which holds the identifier and
+not the address. Nothing links the two but the time.
+
+Codes, invitation codes, session secrets, email addresses, network addresses
+and the sending credential are never logged and never appear in an error
+answer. The one place an address and a code are written out is the
+development email sender's line on standard output, which is not a log line;
+with the real sender nothing prints them at all. `test/no-leaks.test.ts`
+holds the service to this, through every flow and with both senders.
+
+### Sending email
+
+The `sign-in` module sends through one interface, `EmailSender`, and
+`EMAIL_SENDER` chooses what is behind it. Every email is plain text, and its
+wording comes from `@app/i18n`.
+
+**What a locked phone shows.** A phone's lock screen and the delivery
+service's own list of sent emails show the subject and how the message
+starts, about 50 to 140 characters of it. So each of the two emails is put
+together, in `src/modules/sign-in/email.ts`, in this order:
+
+1. a neutral subject (`Your sign-in code`, `Your confirmation code`);
+2. a neutral first line: `Here is the code you asked for.`;
+3. how long the code works;
+4. that it must be given to nobody, not even to someone who says they are
+   from us;
+5. only then the line with the code, which is the first to name the product
+   and ends with the code;
+6. what to do if the code was not asked for, the contact address and how
+   soon a reply can be expected.
+
+Everything before the code is longer than 150 characters, also when a
+preview runs the paragraphs together, and holds neither the code nor the
+product's name nor a word for what the product is. The email holds exactly
+one six-digit number, the code. `test/email.test.ts` renders both emails with
+a code and holds them to all of this.
+
+| Sender        | What it does                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `development` | Sends nothing. Prints the message, with its code, as one `development_email` line on standard output.              |
+| `resend`      | Hands the message to [Resend](https://resend.com) with one HTTPS request. Needs `RESEND_API_KEY` and `EMAIL_FROM`. |
+
+What the `resend` sender does, in `src/modules/sign-in/resend.ts`:
+
+- **One request**: `POST https://api.resend.com/emails`, made with Node's own
+  `fetch`. There is no vendor library.
+- **That address is a constant.** No setting, and nothing else in the
+  configuration, changes where a sign-in code is sent. A variable such as
+  `RESEND_API_URL` is not read.
+- **One recipient.** `to` is a list of exactly one address: the one the code
+  was requested for, after it has passed the contract's grammar for an
+  address once more. It is never built into a header by hand. A recipient
+  that does not pass is not sent to (`EmailRecipientError`, without the
+  address).
+- **The body** is `from`, `to`, `subject`, `text` and `reply_to`
+  (`CONTACT_EMAIL`), and nothing else: no HTML, no tags, no tracking option,
+  nothing scheduled. The credential travels as `Authorization: Bearer`.
+- **The sender has a name.** `from` is the product's display name, a space,
+  and the address from `EMAIL_FROM` in angle brackets: with the name
+  `Example Name` and `EMAIL_FROM=signin@example.com` it is
+  `Example Name <signin@example.com>`. The name is not a setting. It is the
+  `product.name` entry of the message catalogue, through the same lookup the
+  text of the emails uses, so the sender's name and the name in the text
+  cannot differ, and it is written nowhere in this service. `EMAIL_FROM`
+  stays one bare address.
+- **A name that would need quoting is refused, not quoted.** The delivery
+  service takes that line apart again into a name and an address, so a comma
+  in the name could become a second sender, an angle bracket or a quotation
+  mark a different address, and a line break a header of its own. The name
+  may hold unaccented letters, digits and single spaces between words, and
+  nothing else: no punctuation, no accented or non-Latin letter. With any
+  other name `senderLine` throws `EmailSenderLineError`, no sender is built,
+  and the service stops before it listens, with an error that repeats neither
+  the name nor the address. (The `development` sender has no "from" line and
+  starts under any name.) The address is checked against the contract's
+  grammar once more in the same place. A name with punctuation is a decision
+  to take first: quoting it would rest on how the delivery service reads a
+  quoted name, which has to be tried against the real service.
+  `test/resend-sender.test.ts` fails as soon as the catalogue's name is one
+  the sender would refuse, so this is found on the change that renames the
+  product and not at start-up. The same file starts the real service under
+  such names, which no setting can do: it replaces the catalogue's name in
+  that one process from outside, with an option of the node command
+  (`--import ./test/support/product-name-preload.ts`).
+- **Redirects are refused** (`redirect: 'error'`), so the credential and the
+  message go to that one address or nowhere.
+- **Twenty seconds**, then the request is aborted and the send has failed.
+  This is the one limit that already applied to every sender
+  (`EMAIL_SEND_TIMEOUT_MS`); the request is given its signal.
+- **No retry.** "Send again" on the screen is the retry.
+- **The answer's body is not read**, on success or failure. It can repeat the
+  recipient's address, so it must not reach a log line or an error. Only the
+  status is looked at.
+
+A send that fails is logged once, by the background helper, with the kind of
+failure and nothing about the person or from the delivery service:
+
+```json
+{
+  "level": "error",
+  "time": "…",
+  "event": "background_task_failed",
+  "task": "send_sign_in_code",
+  "requestId": "…",
+  "errorName": "EmailDeliveryError",
+  "reason": "email_refused"
+}
+```
+
+| `reason`                | When                                                                                                                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `email_refused`         | The delivery service answered with anything but success or 429: a credential it does not accept, a sending domain that is not verified, a fault of its own (5xx).                   |
+| `email_quota_exhausted` | It answered 429. It does that when the day's or the month's allowance is spent, and also when requests come faster than it allows; the body that would tell them apart is not read. |
+| `email_timeout`         | It did not answer within 20 seconds (`errorName` is then `EmailTimeoutError`).                                                                                                      |
+| `email_network`         | No answer could be had: the name did not resolve, the connection or the certificate failed, or the answer was a redirect.                                                           |
+
+`task` is `send_sign_in_code` or `send_deletion_code`. In every case the code
+that was to be sent is removed again, the person has already been answered
+as always, and members who are signed in are not affected.
+
+**The delivery service keeps its own record** of each email, with its text
+and the recipient's address, for up to 30 days, and deleting an account
+cannot remove it. The delete-account screen says so, with the number taken
+from `EMAIL_SERVICE_RETENTION_DAYS` in `@app/contract`. Whoever can open the
+delivery service's dashboard can read those emails, codes included.
+
+**The delivery service also keeps a do-not-send list**, which is outside
+those 30 days: an address to which an email bounced, or whose owner reported
+one as unwanted, stays on it until somebody removes it, also after the
+account is deleted. Nothing in this service reads or changes that list, and
+a send to a listed address looks to it like any other. The operator looks at
+the list every week and removes a person's entry when their account is
+deleted (`deploy/RUNBOOK.md`, sections 17 and 19).
+
+**Tests never reach the delivery service.** The sender takes the function it
+makes its request with as a second argument, which only tests pass: they give
+it one that leads to a stub, a real HTTP server on this machine
+(`test/support/resend-stub.ts`). The running service creates its sender in
+one place, `createConfiguredEmailSender`, from the validated configuration,
+which has no field for it. The tests that start the real service with the
+real sender replace `fetch` from outside instead, with an option of the node
+command (`--import ./test/support/resend-stub-preload.ts`).
+
+## Operator commands
+
+Run from the repository root. They are the only way to create or revoke an
+invitation and to suspend an account: no route does either.
+
+**On the server they are run through a wrapper**, `sudo pilot-operator
+<command>` (`deploy/server/operator`), in a container that is removed
+afterwards and whose output is stored nowhere. `deploy/RUNBOOK.md` (sections
+8 and 9) is written for the person who types them there. The wrapper differs
+from the commands below in three ways: `--label` takes nothing after it and
+the label is asked for at a question, so that it is not typed after a
+command; `account:delete` asks for the word `DELETE` before it runs; and
+`invite:create` refuses to run unless its output is a terminal.
+
+There is no command that lists accounts, that ends every member's sessions at
+once, that produces a copy of what is held about one person, or that revokes
+an invitation by anything but its code.
+
+| Command                                                          | What it does                                                                                                                           |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days.                                      |
+| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name.                          |
+| `pnpm --filter @app/api invite:revoke`                           | Asks for an invitation's code, or its whole link, and revokes it if it is unused. It is refused from then on.                          |
+| `pnpm --filter @app/api account:suspend`                         | Asks for an email address. Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.      |
+| `pnpm --filter @app/api account:restore`                         | Asks for an email address. Lifts the suspension.                                                                                       |
+| `pnpm --filter @app/api account:end-sessions`                    | Asks for an email address. Signs the person out everywhere. They can sign in again.                                                    |
+| `pnpm --filter @app/api account:delete`                          | Asks for an email address. Deletes the account, exactly as its owner can from the app. It cannot be undone, and it does not ask twice. |
+| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much. The service also does this by itself every six hours.                     |
+
+**An email address or an invitation code is read from standard input, never
+from the command line.** What is typed after a command stays in the shell's
+history and can be read in the machine's list of running programs while the
+command runs.
+
+- Run the command by itself. At a terminal it asks, on standard error
+  (`Email address of the account:` or `Invitation code or link:`), and you
+  type the answer. Only the question is written by the command; what you
+  type is shown by the terminal and goes nowhere else.
+- Or send it as one line on standard input, which is how a script gives it:
+  `printf '%s\n' "$address" | pnpm --filter @app/api account:suspend`, with
+  the address read into a variable by the script (`read -r address`) and not
+  typed into the command. The first line is taken, with or without a line
+  ending, and nothing after it is read. No question is shown.
+- An address or a code put after the command is refused, with a message that
+  says to use standard input, and nothing is done, even if the same value is
+  also on standard input. The message does not repeat what was typed.
+
+**What each command needs from the environment**, which `apps/api/.env`
+supplies on a development machine. No command reads anything else: not the
+signing key, not the sending credential, not the sender. So a command can run
+in a place that holds no other secret.
+
+| Command                                                                                         | Needs                              |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `migrate`                                                                                       | `DATABASE_URL`                     |
+| `data:purge`                                                                                    | `DATABASE_URL`                     |
+| `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `account:delete` | `DATABASE_URL`, and standard input |
+| `invite:create`                                                                                 | `DATABASE_URL`, `MEMBER_APP_URL`   |
+
+Without a container's package manager the same commands are
+`node src/migrate.ts` and `node src/operator.ts <command>`, run in
+`apps/api`. A command that does not exist prints the list of commands and
+needs no setting at all.
+
+A link is `MEMBER_APP_URL/invitation#CODE`. The code is in the fragment, which
+a browser does not send to a server or put in a referrer header. Codes are
+shown once: only their hashes are stored. The four account commands record an
+account event, and none of them prints the address it was given. A command
+exits 0 when it did what was asked and 1 when it was asked wrongly or found
+nothing to act on, in which case nothing was changed.
+
+**`account:delete`** is for a person who asks to have their account deleted
+and cannot do it themselves, for example because it is suspended. Be sure
+the request comes from the account's own address before running it. It runs
+the same code as `DELETE /v1/account`, so it leaves the same behind: the
+closed-account record with its date 180 days ahead, and one `account_deleted`
+event; the member, the agreements, every session, any code waiting for the
+address and every earlier event are gone. It prints the date until which the
+closed-account record is kept. It works on a suspended account. It does not
+ask for confirmation: an address that has no account changes nothing, and an
+address that has one is deleted.
+
+Two things to know before running them anywhere but on your own machine:
+
+- **`invite:create` prints invitation codes.** Whoever reads its output can
+  create an account. Copy each link to the person it is for and keep the
+  output nowhere: not in a file, a log, a chat or a terminal recording.
+- **A label must not be a person's name**, or anything else that describes
+  one, such as initials or a place of work. An invitation record is meant to
+  hold nothing about the invited person, and the command cannot tell a name
+  from a note: `asha-rao` passes its check. Use `pilot-1`, `batch-2`.
 
 ## Database migrations
 
@@ -125,11 +797,14 @@ pnpm --filter @app/api migrate
 ```
 
 applies the migrations in `apps/api/drizzle` that have not been applied yet.
-It is safe to run any number of times and succeeds when there are none, which
-is the case today: no tables exist yet.
+It is safe to run any number of times. It reads `DATABASE_URL` and nothing
+else, so it can run where no other secret is present. The first migration,
+`0000_sign_in_and_accounts`, creates the eight tables listed above.
 
 To add a table, declare it in the owning module as
-`src/modules/<name>/schema.ts`, then generate the SQL migration and commit it:
+`src/modules/<name>/schema.ts`, then generate the SQL migration and commit it.
+A schema file may name another module's table as the target of a foreign
+key, and for nothing else:
 
 ```sh
 pnpm --filter @app/api db:generate
@@ -153,6 +828,84 @@ pnpm exec prettier --check apps/api
 
 Scenarios that need the database to be unreachable point the service at a
 port where nothing listens. They never stop your Postgres.
+
+### What the tests are given
+
+Test files run at the same moment against the one test database, so each file
+works in a Postgres schema of its own. `test/support/isolated-schema.ts`
+creates it before the file runs and drops it afterwards, and
+`test/support/database.ts` is how a test reaches it:
+
+| Helper                    | What it does                                                                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `testDatabaseUrl()`       | The connection string for the running file. Every connection made with it works in the file's schema (`search_path`), so the code under test runs unchanged. Give it to `createDatabase`, to the service or to a command. |
+| `createTestDatabase()`    | The service's own database access for the running file. Close it in `afterAll`.                                                                                                                                           |
+| `fileTestDatabase()`      | The one database access a test file shares, opened on first use and closed for you when the file ends. `createTestApp` uses it.                                                                                           |
+| `migrateTestSchema()`     | Creates the tables in the file's schema by applying the repository's migrations, with the record of what was applied kept in the same schema. Call it in `beforeAll` in a file that needs tables.                         |
+| `sharedTestDatabaseUrl()` | The test database with no schema chosen. Only for tests about the database as a whole, such as the migrate command.                                                                                                       |
+
+`migrateTestSchema` applies a copy of the migrations in which `"public".` is
+replaced by the file's schema. drizzle-kit writes most names without a schema,
+but writes the target of a foreign key as `"public"."table"`, which would
+otherwise point out of the file's schema. The migrations in `drizzle/` are
+never changed, and `database.test.ts` applies them as they are.
+
+The role in `TEST_DATABASE_URL` must be able to create schemas in the test
+database, which it can when it owns the database, as in the set-up above. A
+run that is stopped half-way leaves its schemas (`test_...`) behind; the next
+run removes those that are more than an hour old.
+
+`createTestApp(options)` in `test/support/app.ts` builds the API with what a
+test needs to control:
+
+| Option               | Default in tests                                                                                                                                                                                                  | In the running service                                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `clock`              | A clock that stands still at `TEST_START_TIME` until the test calls `testApp.clock.advance(ms)` or `.set(date)`.                                                                                                  | The system time.                                                      |
+| `limits`             | `defaultLimitSizes`: 5 codes per address, 20 requests per network origin, 5 wrong attempts per code. Pass smaller numbers to reach a limit quickly.                                                               | `defaultLimitSizes`.                                                  |
+| `networkOrigin`      | Reads the `X-Test-Network-Origin` header of the request, so one test can act as several callers; unknown without it.                                                                                              | The header named by `TRUSTED_PROXY_HEADER`; unknown when none is set. |
+| `db`                 | The test file's own schema (`fileTestDatabase()`), opened on first use and closed when the file ends.                                                                                                             | The database in `DATABASE_URL`.                                       |
+| `emails`             | A stand-in that keeps what it is asked to send (`testApp.emails.sent`), can refuse (`failWith`) and can be slow (`hold`).                                                                                         | The sender chosen by `EMAIL_SENDER`.                                  |
+| `emailSender`        | Not set: the stand-in above. A test of the real sender passes `createResendEmailSender(settings, stub.transport)`, which leads to a stub server on this machine; `settings` names the sender itself (`fromName`). | The sender chosen by `EMAIL_SENDER`.                                  |
+| `lastPurgeAt`        | Never yet (`null`). A test of readiness passes the function of a purge schedule it drives itself.                                                                                                                 | The schedule the service started.                                     |
+| `emailSendTimeoutMs` | 20 seconds, as in the service.                                                                                                                                                                                    | 20 seconds.                                                           |
+
+They reach a handler through `AppDependencies` in `src/app.ts`, never through
+the system time, a socket or a real mailbox.
+
+Work the API does after a response runs through the real helper.
+`await testApp.settle()` waits for it; `testApp.background.hold()` keeps it
+from starting, to look at what exists when the response arrives, until
+`release()`.
+
+`test/support/flows.ts` has the steps a person goes through, as requests to
+the real routes: `invite`, `requestCode`, `signUp`, `signIn`, `verify`,
+`deletionCode`, and `call(testApp, routeName, options)` for a single request
+as `browser`, `androidApp` or a signed-in person's `client`. Each call comes
+from a network address of its own unless the test names one.
+`test/support/operator.ts` runs an operator command against a test API:
+`runCommand(testApp, ['account:suspend'], 'asha@example.com')`, where the
+third argument is the line the command finds on standard input.
+`test/support/process.ts` runs the real commands and the real service as
+processes: `runNode` takes what to put on standard input, and can stop a
+process that should have ended by itself (`killAfterMs`), so that a failing
+test leaves nothing running.
+
+`test/support/encrypted-database.ts` puts an encrypted door, with a
+certificate from an authority made for the test, in front of the test
+database, for a test that runs the real service with the real sender. It
+needs the `openssl` command. `test/support/crash-preload.ts` makes the real
+service fail outside any request, the way a database statement fails, for
+the test of what is then logged.
+
+`test/support/resend-stub.ts` stands in for the email delivery service: a
+real HTTP server on this machine that keeps each request and answers as the
+test tells it (accept, refuse with a status, redirect, never answer). Its
+refusals repeat the recipient and the credential on purpose, so a test can
+check that neither reaches a log line.
+
+`test/contract-routes.test.ts` checks every route in the contract through a
+fixture in `test/support/route-fixtures.ts`: the body to send, how to get a
+session, and a failing call for each of the route's error codes.
 
 ## Contract compatibility check
 
@@ -198,8 +951,9 @@ because clients keep an error code they do not know and ignore unknown flags.
 ## Layout
 
 ```
-src/main.ts        starts the service
+src/main.ts        starts the service, and with it the purge schedule
 src/migrate.ts     the migrate command
+src/operator.ts    the operator commands
 src/app.ts         puts the steps and the routes together
 src/modules/       one folder per module
 drizzle/           SQL migrations and their journal, written by drizzle-kit
@@ -210,20 +964,41 @@ test/              one file per area, plus shared support
 A module exposes what others may use from its `index.ts`. A module reaches
 another only through those exports, never through its tables.
 
-| Module                 | What it owns                                                         |
-| ---------------------- | -------------------------------------------------------------------- |
-| `configuration`        | Reading and validating the environment.                              |
-| `logging`              | The structured logger.                                               |
-| `request-context`      | The request identifier and the request log.                          |
-| `errors`               | The standard error shape, input validation, 404 and 500 handling.    |
-| `browser-access`       | Which browser origins may read responses.                            |
-| `client-compatibility` | Client identification and the minimum-version rule.                  |
-| `database`             | The Postgres connection, the readiness probe and running migrations. |
-| `health`               | `GET /v1/health` and `GET /v1/health/ready`.                         |
-| `client-config`        | `GET /v1/config`.                                                    |
+| Module                 | What it owns                                                                                                                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `configuration`        | Reading and validating the environment, including the rules that depend on the email sender and, with the development sender, on whether the service listens on this machine alone. Also what `migrate` and each operator command read, which is less. |
+| `last-resort`          | Ending the process on a failure that nothing caught, with its name and code in the log and nothing else.                                                                                                                                               |
+| `logging`              | The structured logger.                                                                                                                                                                                                                                 |
+| `request-context`      | The request identifier and the request log.                                                                                                                                                                                                            |
+| `errors`               | The standard error shape, input validation, 404, 429 and 500 handling, and what may be logged about a failure.                                                                                                                                         |
+| `browser-access`       | Which browser origins may read responses, and which one may send credentials.                                                                                                                                                                          |
+| `client-compatibility` | Client identification and the minimum-version rule.                                                                                                                                                                                                    |
+| `database`             | The Postgres connection, the readiness probe and running migrations.                                                                                                                                                                                   |
+| `health`               | `GET /v1/health` and `GET /v1/health/ready`, which also reports when the scheduled purge last succeeded.                                                                                                                                               |
+| `client-config`        | `GET /v1/config`.                                                                                                                                                                                                                                      |
+| `clock`                | The time now, as something a test can replace.                                                                                                                                                                                                         |
+| `secrets`              | Generating secrets and codes, their stored forms, the daily key for the limits, constant-time comparison. No database, no logging.                                                                                                                     |
+| `rate-limits`          | The `rate_limit` table: counting per address and per network origin (an IPv6 origin by its /64), and how the origin is found: from the trusted header, and only when it holds an address.                                                              |
+| `accounts`             | The `member`, `agreement` and `closed_account` tables, and `GET /v1/account`.                                                                                                                                                                          |
+| `invitations`          | The `invitation` table: creating, checking, claiming and revoking, and `POST /v1/invitations/check`.                                                                                                                                                   |
+| `sign-in`              | The `sign_in_code` table, the email senders (the development one and the one that sends through Resend), the two emails, the name and address email is sent from, and the routes that ask for a code and exchange one for a session.                   |
+| `sessions`             | The `session` table, the cookie, and reading a session from a request.                                                                                                                                                                                 |
+| `signed-in`            | The check that a request is made by an active member with an acceptable session, and `DELETE /v1/sign-in/sessions/current`.                                                                                                                            |
+| `account-deletion`     | `POST /v1/account/deletion-codes` and `DELETE /v1/account`, and the one function that deletes an account, which the operator's `account:delete` uses too.                                                                                              |
+| `account-events`       | The `account_event` table.                                                                                                                                                                                                                             |
+| `background`           | Running work after a response: failures caught and logged, and a way to wait for it all.                                                                                                                                                               |
+| `retention`            | Purging what is past its time, by calling each module in turn, and the schedule that does it inside the service every six hours, and again five minutes after a run that failed.                                                                       |
+| `shutdown`             | Stopping in order: the purge schedule ended, no new requests, background work finished, database closed.                                                                                                                                               |
+| `operator`             | The operator commands, and reading the one line a command is given on standard input.                                                                                                                                                                  |
 
 To add a route: add it to the contract (see the contract's README), write its
-handler in a module, and add it to the `handlers` table in `src/app.ts`.
-TypeScript refuses to compile until every route in the contract has a handler.
-Validate any input with `parseInput` from the `errors` module and a strict
-schema from the contract.
+handler in a module, add it to `openRoutes` or `memberRoutes` in `src/app.ts`
+(the contract's session rule decides which, and TypeScript holds you to it),
+and give it a fixture in `test/support/route-fixtures.ts`. TypeScript refuses to
+compile until every route in the contract has a handler and a fixture.
+Read the body with `readJsonBody` and validate it with `parseInput`, both from
+the `errors` module, and the route's strict request schema from the contract.
+`readJsonBody` is also what refuses a body that is not sent as
+`application/json`, so never read a body any other way. Answer every success
+with a JSON body, `{}` when there is nothing to return, and the status the
+contract gives the route.

@@ -7,13 +7,20 @@
  * The product's display name is written here once, in `product.name`, and
  * nowhere else in the code. The current name is a codename: renaming the
  * product is a change to that one line.
+ *
+ * The name is also the name emails are sent under, written before the
+ * sending address. For that it may hold only unaccented letters, digits and
+ * single spaces between words: the API's real email sender refuses any other
+ * name, and its tests say so first.
  */
 export const en = {
   'product.name': 'Veo',
 
-  // Member app: home screen, shown until member features exist.
+  // Member app: home screen of a signed-in person, shown until member features exist.
   'member.home.title': '{productName}',
   'member.home.body': 'We are getting {productName} ready. Please check back soon.',
+  'member.home.signedInAs': 'You are signed in as {email}.',
+  'member.home.account': 'Your account',
 
   // Member app: start-up, while the app reads its configuration.
   'member.loading.label': 'Loading. Please wait.',
@@ -30,6 +37,214 @@ export const en = {
     'This version of {productName} is no longer supported. Update the app to keep using it.',
   'member.updateRequired.action.android': 'Update on Google Play',
   'member.updateRequired.action.ios': 'Update on the App Store',
+
+  // Member app: used on more than one screen.
+
+  // The field for an email address. The advice is shown beside the field
+  // wherever an address is asked for.
+  'member.email.label': 'Email address',
+  'member.email.advice':
+    'Use your personal email address, not one from an employer. An employer can read a work mailbox and may close it.',
+  'member.email.invalid': 'Enter an email address, for example name@example.com.',
+
+  // How to reach us. Shown on the sign-in screen; the short notice and the
+  // account screen have their own sentences with the same address.
+  // The address and the number of days come from configuration.
+  'member.contact.address': 'Need help? Write to us at {contactAddress}.',
+  'member.contact.replyTime.one': 'We reply within 1 working day.',
+  'member.contact.replyTime.many': 'We reply within {days} working days.',
+
+  // Links to the documents, whose addresses come from the API.
+  'member.documents.terms': 'Read the terms',
+  'member.documents.privacyNotice': 'Read the full privacy notice',
+
+  // While a form is being sent, announced to screen readers.
+  'member.form.sending': 'Sending. Please wait.',
+
+  // Answers that can follow any form. The wait is given in whole minutes. When
+  // the service cannot be reached, a form says `member.cannotConnect.body`.
+  'member.error.tooManyRequests.one':
+    'You have tried too many times. Please wait 1 minute and try again.',
+  'member.error.tooManyRequests.many':
+    'You have tried too many times. Please wait {minutes} minutes and try again.',
+  'member.error.tooManyRequests.later':
+    'You have tried too many times. Please wait a while and try again.',
+  'member.error.unexpected': 'Something went wrong. Please try again.',
+
+  // Member app: the invitation screen. On the web it opens from the invitation
+  // link; on Android and iOS the person pastes the code.
+  'member.invitation.title': 'Join {productName}',
+  'member.invitation.body':
+    'You need an invitation to join {productName}. Paste the code from your invitation below.',
+  'member.invitation.codeLabel': 'Invitation code',
+  'member.invitation.codeMissing': 'Enter the code from your invitation.',
+  'member.invitation.submit': 'Continue',
+  'member.invitation.checking': 'Checking your invitation. Please wait.',
+  // One message for an invitation that is used, expired, revoked or unknown.
+  'member.invitation.notValid.title': 'This invitation is no longer valid',
+  'member.invitation.notValid.body':
+    'You cannot use this invitation to join. If you already have an account, you can sign in.',
+  'member.invitation.signIn': 'Sign in',
+
+  // Member app: the sign-up screen, reached with a valid invitation.
+  'member.signUp.title': 'Create your account',
+  'member.signUp.intro':
+    'Your invitation is valid. To create your account we only need your email address.',
+  // The short notice. It is information for the person; they are not asked to accept it.
+  //
+  // The notice and the labels of the three boxes below are what a person is
+  // shown and agrees to, and the versions recorded with their agreement stand
+  // for these exact words. Changing any of them means raising the document
+  // versions in the API's settings; `test/agreed-wording.test.ts` holds the
+  // words and fails until that has been thought about.
+  //
+  // "the Your account page" in `withdraw` is the title of the account screen,
+  // `member.account.title`. A test keeps the two the same.
+  'member.signUp.notice.title': 'What we do with your details',
+  'member.signUp.notice.collected':
+    'We keep your email address and a record of what you agree to on this page. We also keep the times you sign in and last used {productName}, whether you used the website or the app, and changes to your account, such as closing it.',
+  'member.signUp.notice.use':
+    'We use your email address to send you sign-in codes and essential messages about your account. We use the other records to keep you signed in, to keep your account safe and to show what you agreed to. To stop misuse, we count sign-in attempts for up to a day, using a coded form of your email address and internet address.',
+  'member.signUp.notice.withdraw':
+    'You can change your mind at any time. Delete your account from the Your account page, or write to us. After that we keep a small record for up to {days} days and then delete it. The delete page says what it holds.',
+  'member.signUp.notice.contact': 'Our address for questions is {contactAddress}.',
+  'member.signUp.notice.complain':
+    'To complain about how we handle your details, write to us at that address. The full privacy notice explains what else you can do.',
+  // The three boxes. None is ticked in advance.
+  'member.signUp.age.label': 'I am 18 years old or older.',
+  'member.signUp.age.missing': 'Tick this box to confirm that you are 18 or older.',
+  'member.signUp.emailUse.label':
+    'I agree that {productName} may use my email address to create my account, to sign me in and to send me essential messages about my account.',
+  'member.signUp.emailUse.missing':
+    'Tick this box to agree to the use of your email address. We cannot create your account without it.',
+  'member.signUp.terms.label': 'I accept the terms.',
+  'member.signUp.terms.missing': 'Tick this box to accept the terms.',
+  'member.signUp.submit': 'Send me a code',
+  // The terms or the privacy notice changed while the screen was open.
+  'member.signUp.outOfDate':
+    'The terms or the privacy notice have changed since you opened this page. Please read them again, tick the boxes and try once more.',
+  // The service has not said which documents are current, so sign-up cannot be offered.
+  'member.signUp.unavailable': 'We cannot create accounts at the moment. Please try again later.',
+  'member.signUp.signIn': 'I already have an account',
+
+  // Member app: the sign-in screen, shown to anyone who is not signed in.
+  'member.signIn.title': 'Sign in to {productName}',
+  'member.signIn.intro': 'Enter your email address and we will send you a code to sign in.',
+  'member.signIn.submit': 'Send me a code',
+  // Shown when a session ended while the person was using the app.
+  'member.signIn.again': 'You have been signed out. Please sign in again.',
+  'member.signIn.invitationNote': 'New here? You need an invitation to join.',
+  'member.signIn.invitation': 'I have an invitation',
+
+  // Member app: entering the code that was sent by email. The screen is the
+  // same whether or not the address can sign in, so it never says outright
+  // that an email was sent.
+  'member.code.title': 'Enter your code',
+  'member.code.body':
+    'Check your email. If {email} can sign in to {productName}, we have sent it a six-digit code.',
+  'member.code.validity': 'The code works for {minutes} minutes.',
+  'member.code.label': 'Six-digit code',
+  'member.code.invalid': 'Enter the six digits from the email.',
+  'member.code.submit': 'Continue',
+  // One message for a code that is wrong, expired, used or replaced.
+  'member.code.notAccepted':
+    'That code did not work. Check it and try again, or ask for a new code.',
+  // Said by the app itself when the time above has passed.
+  'member.code.expired': 'This code has expired. Ask for a new code.',
+  'member.code.sendAgain': 'Send a new code',
+  'member.code.sentAgain':
+    'If this address can sign in, a new code is on its way. Any earlier code no longer works.',
+  'member.code.noEmail':
+    'No email? Look in your spam folder and check the address. You need an invitation before you can create an account.',
+  'member.code.changeEmail': 'Use a different email address',
+
+  // Member app: the account screen.
+  'member.account.title': 'Your account',
+  'member.account.email': 'Email address',
+  'member.account.joined': 'Joined on {date}',
+  'member.account.agreements.title': 'What you agreed to',
+  'member.account.agreements.age18OrOver': 'You declared that you are 18 years old or older.',
+  'member.account.agreements.emailUse':
+    'You agreed that {productName} may use your email address to create your account, to sign you in and to send you essential messages about your account.',
+  'member.account.agreements.terms': 'You accepted the terms.',
+  'member.account.agreements.when': 'On {date}. Version {version}.',
+  // How a signed-in person reaches us, and asks for a copy of what we hold.
+  'member.account.contact':
+    'To get a copy of what we hold about you, or to ask a question, write to us at {contactAddress}.',
+  'member.account.signOut': 'Sign out',
+  'member.account.delete': 'Delete your account',
+  'member.account.home': 'Back to home',
+
+  // Member app: deleting the account. The first screen explains before any
+  // code is requested; the second asks for the code.
+  'member.deleteAccount.title': 'Delete your account',
+  'member.deleteAccount.removed':
+    'If you delete your account, we remove it straight away. You are signed out on every phone and computer, and your email address can no longer be used to sign in.',
+  'member.deleteAccount.kept':
+    'We keep one record for {days} days and then delete it too. It holds your email address, the date you joined, the date you deleted your account, and what you agreed to when you joined.',
+  // Both reasons, and that the first is not settled: whether the rule applies
+  // to us is a question for a lawyer. Reword when it is answered. "It" is the
+  // record of `kept`, so this is shown straight after that entry.
+  'member.deleteAccount.why':
+    'We keep it for two reasons. Indian rules for online services can require registration details to be kept for this long after an account is closed. We are not yet sure that rule applies to us, so we keep the record to be safe. It also lets us show what you agreed to if a question comes up later. It cannot be seen in {productName} and cannot be used to sign in.',
+  // What deleting an account cannot remove at once: copies outside our own
+  // database. Shown after the reasons, which are about the record above and
+  // not about these. The email service's number comes from the contract,
+  // where it is changed together with the service.
+  'member.deleteAccount.copies':
+    'Backup copies of our database are overwritten within about a week, and the company that delivers our emails keeps its record of emails sent to you for up to {emailDays} days.',
+  'member.deleteAccount.cannotUndo':
+    'This cannot be undone. To come back you would need a new invitation, and you would start again with a new account.',
+  'member.deleteAccount.confirmation': 'To confirm, we will send a code to {email}.',
+  'member.deleteAccount.sendCode': 'Send me a code',
+  'member.deleteAccount.cancel': 'Keep my account',
+  'member.deleteAccount.code.title': 'Confirm deleting your account',
+  'member.deleteAccount.code.body':
+    'We have sent a six-digit code to {email}. Enter it here to delete your account.',
+  'member.deleteAccount.code.sentAgain':
+    'A new code is on its way. Any earlier code no longer works.',
+  'member.deleteAccount.code.submit': 'Delete my account',
+  'member.deleteAccount.done.title': 'Your account has been deleted',
+  'member.deleteAccount.done.body':
+    'You have been signed out everywhere. The one record we keep will be deleted after {days} days.',
+  'member.deleteAccount.done.action': 'Go to the sign-in page',
+
+  // Emails. Subjects are neutral: they never contain the code, the product
+  // name or what the product is for, because a subject can be read on a locked
+  // phone. Each body is plain text, one entry per paragraph, with no tracking
+  // image and no link other than to the product.
+  //
+  // A locked phone and the email service's own list of sent emails also show
+  // how a message starts: about 50 to 140 characters of it. So a body is
+  // sent in this order: `opening`, `validity`, `neverShare`, and only then
+  // `code`. The three entries before the code are neutral in the same way as
+  // a subject, take no `{productName}`, and together are longer than 150
+  // characters. Tests hold them to that; keep it in mind when rewording one.
+
+  // The email carrying a code to sign in or to finish creating an account.
+  'email.signIn.subject': 'Your sign-in code',
+  'email.signIn.opening': 'Here is the code you asked for.',
+  'email.signIn.validity': 'It works for {minutes} minutes and can be used once.',
+  'email.signIn.neverShare':
+    'Do not give this code to anyone, not even to someone who says they are from us. We will never ask you for it.',
+  'email.signIn.code': 'Your code for signing in to {productName} is {code}',
+  'email.signIn.notRequested':
+    'If you did not ask for this code, you can ignore this email. Nobody can sign in without the code.',
+
+  // The email carrying a code to confirm deleting an account.
+  'email.deleteAccount.subject': 'Your confirmation code',
+  'email.deleteAccount.opening': 'Here is the code you asked for.',
+  'email.deleteAccount.validity': 'It works for {minutes} minutes and can be used once.',
+  'email.deleteAccount.neverShare':
+    'Do not give this code to anyone, not even to someone who says they are from us. We will never ask you for it.',
+  'email.deleteAccount.code': 'Your code for deleting your {productName} account is {code}',
+  'email.deleteAccount.notRequested':
+    'If you did not ask to delete your account, do not use this code, and write to us at the address below. Your account stays as it is.',
+
+  // The end of every email: how to reach us.
+  'email.contact.address': 'Questions? Write to us at {contactAddress}.',
+  'email.contact.replyTime.one': 'We reply within 1 working day.',
+  'email.contact.replyTime.many': 'We reply within {days} working days.',
 
   // Public site: landing page.
   'site.landing.title': '{productName}',

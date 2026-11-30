@@ -6,6 +6,8 @@ context: |
   Veo is one product delivered on two surfaces: a website and a companion mobile app.
   Every requirement states which surface it applies to: web, mobile, or both.
   The server is the source of truth; behavior enforced only in a client does not count as enforced.
+  Members mostly use the web on a phone: every web screen must work at a width of 360 CSS pixels, and its browser tests run at phone size.
+  The first release is an invite-only pilot run by a solo founder with no registered company; keep each change small enough to build and check in a day or two.
   Released mobile app versions stay in use for months, so API changes must keep older app versions working or say how they are retired.
   The technology stack is recorded in CLAUDE.md. If CLAUDE.md says it is undecided, do not assume one.
   Specialist personas in .claude/agents/ review changes; CLAUDE.md says which persona covers what.

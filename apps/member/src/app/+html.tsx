@@ -18,8 +18,17 @@ export default function Root({ children }: PropsWithChildren) {
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
-        {/* No zoom limit: people must be able to enlarge the page. */}
-        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+        {/*
+          No zoom limit: people must be able to enlarge the page.
+          `interactive-widget=resizes-content` asks a phone browser to make the
+          page shorter when its keyboard opens, instead of laying the keyboard
+          over the page, so the field being typed in and the button under it
+          can be kept in view. Chrome on Android follows it; Safari ignores it.
+        */}
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1, shrink-to-fit=no, interactive-widget=resizes-content"
+        />
         {/*
           Member areas must never appear in search results. The instruction is
           in the page itself so it holds wherever the export is hosted; the

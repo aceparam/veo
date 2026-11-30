@@ -1,52 +1,77 @@
 import type {
-  ClientIdentification,
-  ClientPlatform,
+  AccountResponse,
+  CheckInvitationRequest,
   ConfigResponse,
+  DeleteAccountRequest,
+  EmptyResponse,
   HealthResponse,
+  SessionResponse,
+  SignInCodeRequest,
+  VerifySignInCodeRequest,
 } from '@app/contract';
-import {
-  apiPaths,
-  clientIdentificationHeaders,
-  clientIdentificationSchema,
-  configResponseSchema,
-  healthResponseSchema,
-  isErrorCode,
-  receivedErrorResponseSchema,
-} from '@app/contract';
+import { routes } from '@app/contract';
 
 import type { ApiResult } from './result.ts';
-
-/** How long a request may take, from sending it to reading the whole answer. */
-export const REQUEST_TIMEOUT_MS = 10_000;
-
-export interface ApiClientOptions {
-  /** Origin of the API, for example `https://api.example.test`. Paths such as `/v1/config` are added to it. */
-  readonly baseUrl: string;
-  /** The platform this client runs on. Sent with every request. */
-  readonly platform: ClientPlatform;
-  /** The installed app version as a semantic version. Sent with every request. */
-  readonly version: string;
-  /**
-   * Called whenever any request is answered with `update_required`, so the
-   * app can replace its content with the update prompt in one place.
-   */
-  readonly onUpdateRequired?: () => void;
-  /** Replaces the global `fetch`. For tests and unusual runtimes. */
-  readonly fetch?: typeof fetch;
-  /** Replaces `REQUEST_TIMEOUT_MS`. For tests. */
-  readonly timeoutMs?: number;
-}
+import type { ApiClientOptions } from './send.ts';
+import { createSender } from './send.ts';
 
 export interface ApiClient {
-  /** `GET /v1/config`: minimum supported versions and feature flags. */
+  /** `GET /v1/config`: minimum supported versions, feature flags, and the documents shown at sign-up. */
   readonly getConfig: () => Promise<ApiResult<ConfigResponse>>;
   /** `GET /v1/health`: whether the service is running. */
   readonly getHealth: () => Promise<ApiResult<HealthResponse>>;
-}
 
-/** The part of a schema the client relies on: parse leniently, never throw. */
-interface ResponseSchema<T> {
-  safeParse(input: unknown): { success: true; data: T } | { success: false };
+  /**
+   * `POST /v1/invitations/check`: whether an invitation can be used now.
+   * Succeeds when it can. Fails with `invitation_not_valid` when it is used,
+   * expired, revoked or unknown, without saying which.
+   */
+  readonly checkInvitation: (input: CheckInvitationRequest) => Promise<ApiResult<EmptyResponse>>;
+  /**
+   * `POST /v1/sign-in/codes`: asks for a code to be sent to an email address.
+   * With `email` alone the code is for signing in; with `signUp` it is for
+   * creating an account. Success says only that the request was taken: the
+   * answer is the same whether or not a code is sent, so show the code screen
+   * either way.
+   */
+  readonly requestSignInCode: (input: SignInCodeRequest) => Promise<ApiResult<EmptyResponse>>;
+  /**
+   * `POST /v1/sign-in/sessions`: exchanges the address and the code sent to
+   * it for a session, creating the account when the code was sent for
+   * sign-up. Fails with `code_not_accepted` for a code that is wrong,
+   * expired, used or replaced, and with `invitation_not_valid` when the
+   * invitation stopped being valid in the meantime.
+   *
+   * On web the browser keeps the session and `sessionToken` is absent. On
+   * Android and iOS `sessionToken` is in the answer, once: store it in the
+   * device's protected storage, where `getSessionToken` reads it from.
+   */
+  readonly verifySignInCode: (
+    input: VerifySignInCodeRequest,
+  ) => Promise<ApiResult<SessionResponse>>;
+  /**
+   * `DELETE /v1/sign-in/sessions/current`: signs out. Needs a session. On
+   * Android and iOS, remove the stored token afterwards whatever the result.
+   */
+  readonly signOut: () => Promise<ApiResult<EmptyResponse>>;
+  /**
+   * `GET /v1/account`: the signed-in person's email address, date of joining
+   * and agreements. Needs a session, so `sign_in_required` here means the
+   * person is not signed in.
+   */
+  readonly getAccount: () => Promise<ApiResult<AccountResponse>>;
+  /**
+   * `POST /v1/account/deletion-codes`: sends the signed-in person a fresh
+   * code to confirm deleting their account. Needs a session.
+   */
+  readonly requestAccountDeletionCode: () => Promise<ApiResult<EmptyResponse>>;
+  /**
+   * `DELETE /v1/account`: deletes the account, given the code from the
+   * deletion email. Needs a session. Fails with `code_not_accepted` for any
+   * code that does not work, and then nothing is deleted. After a success
+   * every session has ended; on Android and iOS, remove the stored token.
+   */
+  readonly deleteAccount: (input: DeleteAccountRequest) => Promise<ApiResult<EmptyResponse>>;
 }
 
 /**
@@ -56,84 +81,28 @@ interface ResponseSchema<T> {
  * a fixed time limit, and resolves to a result whose failures carry a code to
  * switch on.
  *
+ * Each call names its route in the contract, which supplies the method, the
+ * path, whether a session is needed and the shape of the answer. `send` in
+ * `send.ts` does the rest.
+ *
  * Throws only for a programming error in `options`, such as a version that is
  * not a semantic version.
  */
 export function createApiClient(options: ApiClientOptions): ApiClient {
-  const identification: ClientIdentification = clientIdentificationSchema.parse({
-    platform: options.platform,
-    version: options.version,
-  });
-  const baseUrl = options.baseUrl.replace(/\/+$/, '');
-  const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
-  const headers = { Accept: 'application/json', ...clientIdentificationHeaders(identification) };
-
-  async function attempt<T>(path: string, schema: ResponseSchema<T>): Promise<ApiResult<T>> {
-    const send = options.fetch ?? fetch;
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
-
-    const unexpected = (status: number): ApiResult<T> => ({
-      ok: false,
-      error: { source: 'client', code: 'unexpected_response', status },
-    });
-
-    try {
-      const response = await send(`${baseUrl}${path}`, {
-        method: 'GET',
-        headers,
-        signal: controller.signal,
-      });
-      const status = response.status;
-
-      // The time limit also covers reading the body.
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch (error) {
-        if (timedOut) throw error;
-        return unexpected(status);
-      }
-
-      if (response.ok) {
-        const parsed = schema.safeParse(body);
-        return parsed.success ? { ok: true, data: parsed.data } : unexpected(status);
-      }
-
-      const received = receivedErrorResponseSchema.safeParse(body);
-      if (!received.success || !isErrorCode(received.data.code)) return unexpected(status);
-      const { code, message, requestId, fields } = received.data;
-      return {
-        ok: false,
-        error: {
-          source: 'server',
-          code,
-          status,
-          message,
-          requestId,
-          ...(fields ? { fields } : {}),
-        },
-      };
-    } catch {
-      const code = timedOut ? 'timeout' : 'network_error';
-      return { ok: false, error: { source: 'client', code } };
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function get<T>(path: string, schema: ResponseSchema<T>): Promise<ApiResult<T>> {
-    const result = await attempt(path, schema);
-    if (!result.ok && result.error.code === 'update_required') options.onUpdateRequired?.();
-    return result;
-  }
+  const send = createSender(options);
 
   return {
-    getConfig: () => get(apiPaths.config, configResponseSchema),
-    getHealth: () => get(apiPaths.health, healthResponseSchema),
+    getConfig: () => send(routes.config),
+    getHealth: () => send(routes.health),
+
+    checkInvitation: (input) => send(routes.checkInvitation, input),
+    requestSignInCode: (input) => send(routes.requestSignInCode, input),
+    // The answer sets the session cookie in a browser, which keeps it only
+    // for a request that was sent with credentials.
+    verifySignInCode: (input) => send(routes.verifySignInCode, input, { startsSession: true }),
+    signOut: () => send(routes.signOut),
+    getAccount: () => send(routes.account),
+    requestAccountDeletionCode: () => send(routes.requestAccountDeletionCode),
+    deleteAccount: (input) => send(routes.deleteAccount, input),
   };
 }

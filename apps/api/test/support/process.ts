@@ -26,12 +26,45 @@ function baseEnvironment(): Record<string, string> {
   return environment;
 }
 
-function start(file: string, args: readonly string[], environment: Record<string, string>) {
-  return spawn(process.execPath, [file, ...args], {
+export interface ProcessOptions {
+  /**
+   * What the process finds on its standard input. Without it the process has
+   * no standard input at all, as before.
+   */
+  readonly input?: string;
+  /**
+   * Leaves standard input open after `input` was written, as when a person
+   * or a wrapper script is still attached to it. Default: it is closed.
+   */
+  readonly keepInputOpen?: boolean;
+  /** Options for Node itself, before the file: for example `--import` and a module. */
+  readonly nodeOptions?: readonly string[];
+  /**
+   * Stops the process if it is still running after this long, and reports
+   * `exitCode: null`. For a test that expects the process to end by itself:
+   * should it listen instead, the test fails without leaving it behind.
+   */
+  readonly killAfterMs?: number;
+}
+
+function start(
+  file: string,
+  args: readonly string[],
+  environment: Record<string, string>,
+  options: ProcessOptions = {},
+) {
+  const child = spawn(process.execPath, [...(options.nodeOptions ?? []), file, ...args], {
     cwd: API_DIRECTORY,
     env: { ...baseEnvironment(), ...environment },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   });
+  if (options.input !== undefined) {
+    // The process may end without reading: that is not this test's failure.
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.write(options.input);
+    if (!options.keepInputOpen) child.stdin?.end();
+  }
+  return child;
 }
 
 /** Runs `node <file>` in `apps/api` with exactly the given environment and waits for it to end. */
@@ -39,15 +72,24 @@ export function runNode(
   file: string,
   environment: Record<string, string> = {},
   args: readonly string[] = [],
+  options: ProcessOptions = {},
 ): Promise<Finished> {
   return new Promise((resolve, reject) => {
-    const child = start(file, args, environment);
+    const child = start(file, args, environment, options);
     let stdout = '';
     let stderr = '';
     child.stdout?.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
     child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
     child.on('error', reject);
-    child.on('close', (exitCode) => resolve({ exitCode, stdout, stderr }));
+    const kill =
+      options.killAfterMs === undefined
+        ? undefined
+        : setTimeout(() => child.kill('SIGKILL'), options.killAfterMs);
+    child.on('close', (exitCode) => {
+      clearTimeout(kill);
+      child.stdin?.destroy();
+      resolve({ exitCode, stdout, stderr });
+    });
   });
 }
 
@@ -68,13 +110,17 @@ export interface RunningService {
 }
 
 /** Starts the real service (`node src/main.ts`) and waits until it is listening. */
-export async function startService(environment: Record<string, string>): Promise<RunningService> {
+export async function startService(
+  environment: Record<string, string>,
+  options: Pick<ProcessOptions, 'nodeOptions'> = {},
+): Promise<RunningService> {
   const port = await freePort();
-  const child: ChildProcess = start('src/main.ts', [], {
-    ...environment,
-    HOST: '127.0.0.1',
-    PORT: String(port),
-  });
+  const child: ChildProcess = start(
+    'src/main.ts',
+    [],
+    { ...environment, HOST: '127.0.0.1', PORT: String(port) },
+    options,
+  );
 
   let stdout = '';
   let stderr = '';

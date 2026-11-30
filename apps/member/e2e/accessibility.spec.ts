@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
 import { stubApi } from './support/api';
-import { expectScreenShown, screens } from './support/screens';
+import { controlsOn, openScreen, screens, showWholeScreen } from './support/screens';
 import { t } from './support/wording';
 
 /** Contrast ratio between two CSS colours, as WCAG defines it, worked out in the page. */
@@ -44,19 +44,22 @@ test.describe('accessibility on web', () => {
   for (const screen of screens) {
     test.describe(`the ${screen.name} state`, () => {
       test.beforeEach(async ({ page }) => {
-        const api = await stubApi(page);
-        screen.arrange(api);
-        await page.goto('/');
-        await expectScreenShown(page, screen);
+        await openScreen(page, screen);
       });
 
       test('passes the automated accessibility check, contrast included', async ({ page }) => {
+        // First as the person sees it, with a long screen scrolling.
+        expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+        // Then with all of it in view, so the contrast of every text is judged.
+        await showWholeScreen(page, screen);
         const results = await new AxeBuilder({ page }).analyze();
 
         expect(results.violations).toEqual([]);
-        // The contrast rule really looked at this screen's text.
+        // The contrast rule really looked at this screen's text, and found
+        // none of it too hard to judge.
         const contrast = results.passes.find((rule) => rule.id === 'color-contrast');
         expect(contrast?.nodes.length).toBeGreaterThanOrEqual(screen.text.length);
+        expect(results.incomplete.filter((rule) => rule.id === 'color-contrast')).toEqual([]);
       });
 
       test('is announced to screen readers when it appears', async ({ page }) => {
@@ -64,6 +67,25 @@ test.describe('accessibility on web', () => {
 
         await expect(announcer).toHaveAttribute('aria-live', 'polite');
         await expect(announcer).toHaveText(screen.announcement);
+      });
+
+      test('gives every control a role and a name that says what it does', async ({ page }) => {
+        const controls = await controlsOn(page, screen).all();
+
+        for (const control of controls) {
+          await expect(control).toHaveAccessibleName(/\S/);
+          const role = await control.evaluate(
+            (element) =>
+              element.getAttribute('role') ??
+              { A: 'link', BUTTON: 'button', INPUT: 'textbox' }[element.tagName] ??
+              '',
+          );
+          expect(['button', 'link', 'checkbox', 'textbox']).toContain(role);
+        }
+        // One heading says what the screen is.
+        await expect(
+          page.getByTestId(screen.testId).getByRole('heading', { level: 1 }),
+        ).toHaveCount(1);
       });
 
       test('declares its language and lets the person zoom', async ({ page }) => {

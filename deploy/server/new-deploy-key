@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Makes the key the deploy workflow logs in with, and replaces any earlier one.
+#
+#   sudo pilot-new-deploy-key
+#
+# It makes a new key pair on the server, ties the public half to the deploy
+# script and nothing else, shows the private half ONCE on this terminal, and
+# removes it from the server. Copy what is shown into the `production`
+# environment of the repository on GitHub, as the secret DEPLOY_SSH_KEY, and
+# nowhere else. It also shows the line that identifies this server, for the
+# secret SERVER_HOST_KEY.
+#
+# Run it again to replace the key: the old one stops working at once.
+set -euo pipefail
+
+KEYS_FILE=/etc/ssh/pilot-deploy-keys
+GATE=/opt/pilot/bin/deploy-gate
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "This must be run as root. Put \"sudo\" in front of the command." >&2
+  exit 1
+fi
+if [[ ! -t 1 ]]; then
+  echo "This shows a private key, so it only runs with its output on a terminal: not into a file or a pipe." >&2
+  exit 1
+fi
+
+work="$(umask 077 && mktemp -d /dev/shm/pilot-key.XXXXXXXX)"
+trap 'rm -rf "$work"' EXIT
+ssh-keygen -q -t ed25519 -N '' -C 'deploy workflow' -f "$work/key"
+
+# The public half, tied to the one script. `restrict` switches off everything
+# else a key can do: a terminal, forwarding of any kind, the user's own files.
+(umask 022 && printf 'restrict,command="%s" %s\n' "$GATE" "$(cat "$work/key.pub")" > "$KEYS_FILE.new")
+chown root:root "$KEYS_FILE.new"
+chmod 0644 "$KEYS_FILE.new"
+mv -f "$KEYS_FILE.new" "$KEYS_FILE"
+
+echo
+echo "1. The secret DEPLOY_SSH_KEY. Copy every line, from the first dashes to the last:"
+echo
+cat "$work/key"
+echo
+echo "2. The secret SERVER_HOST_KEY. Copy this one line:"
+echo
+printf '%s\n' "$(cut -d ' ' -f 1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
+echo
+echo "The private key is now removed from this server. If it was not copied, run this again."

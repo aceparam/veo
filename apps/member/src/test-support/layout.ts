@@ -10,6 +10,16 @@ export function styleOf(element: Rendered): ViewStyle & TextStyle {
   return StyleSheet.flatten(element.props.style as ViewStyle) ?? {};
 }
 
+/** The words of a rendered piece of text, as a person reads them. */
+export function wordsOf(text: Rendered): string {
+  return text.children.filter((child) => typeof child === 'string').join('');
+}
+
+/** The words of every piece of text inside `root`, in the order they appear. */
+export function everythingSaidIn(root: Rendered): string[] {
+  return root.queryAll((element) => element.type === 'Text').map(wordsOf);
+}
+
 function ancestorsOf(element: Rendered): Rendered[] {
   const ancestors: Rendered[] = [];
   for (let current = element.parent; current; current = current.parent) ancestors.push(current);
@@ -22,10 +32,11 @@ function ancestorsOf(element: Rendered): Rendered[] {
  * stop it growing, which is what makes text survive a large font size on a
  * device:
  *
- * - every piece of text keeps font scaling on, with no cap on the scale;
+ * - every piece of text, and every field a person types in, keeps font
+ *   scaling on, with no cap on the scale;
  * - no text is limited to a number of lines or shrunk to fit;
- * - neither a text nor anything around it has a fixed or maximum height, or
- *   clips what overflows;
+ * - neither a text or a field nor anything around it has a fixed or maximum
+ *   height, or clips what overflows;
  * - everything sits in a scrolling area, so content taller than the display
  *   can still be reached.
  *
@@ -33,8 +44,9 @@ function ancestorsOf(element: Rendered): Rendered[] {
  */
 export function expectTextCanGrowWithoutBeingCutOff(root: Rendered): Rendered[] {
   const texts = root.queryAll((element) => element.type === 'Text');
+  const fields = root.queryAll((element) => element.type === 'TextInput');
 
-  for (const text of texts) {
+  for (const text of [...texts, ...fields]) {
     expect(text.props.allowFontScaling).not.toBe(false);
     expect(text.props.maxFontSizeMultiplier ?? null).toBeNull();
     expect(text.props.numberOfLines ?? null).toBeNull();
@@ -50,4 +62,35 @@ export function expectTextCanGrowWithoutBeingCutOff(root: Rendered): Rendered[] 
     expect(ancestors.map((element) => element.type)).toContain('RCTScrollView');
   }
   return texts;
+}
+
+/** The roles a control of this app can have. */
+export const controlRoles = ['button', 'link', 'checkbox'] as const;
+
+/**
+ * Everything a person can press or type into: every element the system
+ * treats as one accessible thing that is not plain text, and every text
+ * field.
+ */
+export function controlsIn(root: Rendered): Rendered[] {
+  return root.queryAll(
+    (element) =>
+      element.type === 'TextInput' ||
+      (element.type === 'View' && element.props.accessible === true),
+  );
+}
+
+/**
+ * A control offers a target of at least 48 by 48 density-independent pixels:
+ * that is its own smallest size, with no fixed size that large text could
+ * outgrow and no enlarged hit area standing in for a small control.
+ */
+export function expectTouchTarget(control: Rendered): void {
+  const style = styleOf(control);
+  expect(style.minWidth).toBeGreaterThanOrEqual(48);
+  expect(style.minHeight).toBeGreaterThanOrEqual(48);
+  expect(style.width).toBeUndefined();
+  expect(style.height).toBeUndefined();
+  expect(style.maxHeight).toBeUndefined();
+  expect(control.props.hitSlop ?? null).toBeNull();
 }

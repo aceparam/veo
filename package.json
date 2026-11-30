@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Workspace root: API, member app, public site and the packages they share.",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975",
   "engines": {
     "node": ">=22.20.0"
   },
@@ -14,7 +14,10 @@
     "typecheck": "pnpm --recursive --if-present run typecheck",
     "test": "pnpm run test:tools && pnpm --recursive --if-present run test",
     "test:tools": "node --test \"scripts/*.test.mjs\"",
+    "test:images": "node --test deploy/test/images.test.mjs",
+    "test:arrangement": "node deploy/test/as-root.mjs deploy/test/arrangement.test.mjs deploy/test/monitor.test.mjs",
     "check:licences": "node scripts/licence-check.mjs",
+    "check:migrations": "node scripts/migration-check.mjs",
     "check:secrets": "node scripts/secret-scan.mjs",
     "secrets:install-tool": "node scripts/install-gitleaks.mjs"
   },

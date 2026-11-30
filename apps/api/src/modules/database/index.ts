@@ -1,8 +1,9 @@
 import { fileURLToPath } from 'node:url';
 
 import { sql } from 'drizzle-orm';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { NodePgDatabase, NodePgQueryResultHKT } from 'drizzle-orm/node-postgres';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client, Pool } from 'pg';
 
@@ -28,11 +29,26 @@ export interface DatabaseOptions {
    * and never the connection string.
    */
   readonly onConnectionProblem?: (reason: string) => void;
+  /**
+   * Told the text of every statement as it is sent, without its values. For
+   * tests that check which work a request does.
+   */
+  readonly onStatement?: (text: string) => void;
 }
+
+/** Typed queries on the connection pool. Modules use this for their own tables only. */
+export type Db = NodePgDatabase;
+
+/**
+ * What a query can be run on: the pool, or a transaction that is open. A
+ * module function takes this, so the caller decides whether it is part of a
+ * transaction.
+ */
+export type Executor = PgDatabase<NodePgQueryResultHKT, Record<string, never>>;
 
 export interface Database {
   /** Typed queries. Modules use this for their own tables only. */
-  readonly db: NodePgDatabase;
+  readonly db: Db;
   /** Whether a query reaches the database right now. Never throws. */
   isReachable(): Promise<boolean>;
   /** Closes every connection. Call once, when the service stops. */
@@ -67,7 +83,11 @@ export function createDatabase(options: DatabaseOptions): Database {
   // Without a listener, an error on an idle connection would stop the process.
   pool.on('error', (error) => options.onConnectionProblem?.(reasonOf(error)));
 
-  const db = drizzle({ client: pool });
+  const { onStatement } = options;
+  const db = drizzle({
+    client: pool,
+    ...(onStatement ? { logger: { logQuery: (text: string) => onStatement(text) } } : {}),
+  });
 
   return {
     db,

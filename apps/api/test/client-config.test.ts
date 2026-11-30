@@ -2,7 +2,13 @@ import type { ConfigResponse } from '@app/contract';
 import { apiPaths, configResponseSchema } from '@app/contract';
 import { describe, expect, it } from 'vitest';
 
-import { createTestApp, identifiedAs, testConfiguration, webClient } from './support/app.ts';
+import {
+  createTestApp,
+  identifiedAs,
+  TEST_DOCUMENTS,
+  testConfiguration,
+  webClient,
+} from './support/app.ts';
 
 async function getConfig(headers: Record<string, string>, options = {}) {
   const response = await createTestApp(options).app.request(apiPaths.config, { headers });
@@ -10,14 +16,44 @@ async function getConfig(headers: Record<string, string>, options = {}) {
 }
 
 describe('GET /v1/config', () => {
-  it('returns the minimum supported version per platform and the feature flags', async () => {
+  it('returns the minimum supported version per platform, the feature flags and the documents', async () => {
     const { response, json } = await getConfig(webClient);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('application/json');
     expect(json).toEqual({
       minimumVersions: { android: '1.4.0', ios: '1.2.0' },
       featureFlags: { newHome: true, groupChat: false },
+      documents: {
+        terms: { version: '2026-12-01', url: 'https://site.example.test/terms' },
+        privacyNotice: { version: '2026-12-02', url: 'https://site.example.test/privacy' },
+        ageDeclaration: { version: '2026-12-03' },
+      },
     });
+  });
+
+  it('takes the documents shown at sign-up, with their current versions, from the service configuration', async () => {
+    const documents = {
+      terms: { version: 'terms-7', url: 'https://site.example.test/terms/7' },
+      privacyNotice: { version: 'privacy-4', url: 'https://site.example.test/privacy/4' },
+      ageDeclaration: { version: 'age-2' },
+    };
+    const { json } = await getConfig(webClient, { configuration: { documents } });
+    expect(configResponseSchema.parse(json).documents).toEqual(documents);
+  });
+
+  it('leaves the documents out altogether when none is configured, so the app knows sign-up is unavailable', async () => {
+    const { response, json } = await getConfig(webClient, { configuration: { documents: null } });
+    expect(response.status).toBe(200);
+    expect(json).toEqual({
+      minimumVersions: { android: '1.4.0', ios: '1.2.0' },
+      featureFlags: { newHome: true, groupChat: false },
+    });
+    expect(json).not.toHaveProperty('documents');
+  });
+
+  it('carries no cookie and needs no session, so it is sent without credentials', async () => {
+    const { response } = await getConfig(webClient);
+    expect(response.headers.get('Set-Cookie')).toBeNull();
   });
 
   it('answers in the shape the contract publishes, with nothing extra', async () => {
@@ -36,6 +72,7 @@ describe('GET /v1/config', () => {
     expect(json).toEqual({
       minimumVersions: { android: '3.0.0', ios: '2.5.1' },
       featureFlags: { onlyThis: true },
+      documents: TEST_DOCUMENTS,
     });
   });
 

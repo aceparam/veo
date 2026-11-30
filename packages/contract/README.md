@@ -23,26 +23,41 @@ public site. It is consumed as source: there is no build step.
   `cursorSchema`, and never add a format, pattern or length to them.
 - **Clients switch on error codes,** never on message text. `message` is for
   developers and logs.
+- **A route is its method and path together.** `GET /v1/account` and
+  `DELETE /v1/account` are two routes. `routeKey` gives that pair.
+- **Every success has a JSON body,** an empty object when there is nothing to
+  return, so a client reads every response the same way.
 
 ## Entry points
 
 ### `@app/contract`
 
-| Export                                                                                  | What it is                                                                                                                                |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `API_PREFIX`, `apiPaths`, `routes`, `routeErrorCodes`                                   | The `/v1` prefix, the path of each route, and each route's method, identification rule, response and error codes.                         |
-| `errorCodes`, `ErrorCode`, `errorCodeSchema`, `isErrorCode`                             | The closed list: `not_found`, `invalid_request`, `internal_error`, `not_ready`, `client_identification_required`, `update_required`.      |
-| `errorStatus`                                                                           | The HTTP status sent with each code (404, 400, 500, 503, 400, 426).                                                                       |
-| `errorResponseSchema`, `ErrorResponse`, `invalidFieldSchema`, `InvalidField`            | The body of every error: `code`, `message`, `requestId`, and `fields` for `invalid_request`.                                              |
-| `receivedErrorResponseSchema`                                                           | The same body as a released client reads it: an unknown `code` is kept as a string instead of failing the parse.                          |
-| `healthResponseSchema`, `readinessResponseSchema`                                       | `GET /v1/health` answers `{ status: 'ok' }`; `GET /v1/health/ready` answers `{ status: 'ready' }`, or 503 with `not_ready`.               |
-| `configResponseSchema`, `minimumVersionsSchema`, `featureFlagsSchema`                   | `GET /v1/config`: `minimumVersions` for `android` and `ios`, and `featureFlags` as named booleans.                                        |
-| `isUpdateRequired`, `isFeatureEnabled`                                                  | Whether an Android or iOS version is below its minimum (never true for web), and whether a flag is present and on.                        |
-| `CLIENT_PLATFORM_HEADER`, `CLIENT_VERSION_HEADER`, `REQUEST_ID_HEADER`                  | `X-Client-Platform`, `X-Client-Version`, `X-Request-Id`.                                                                                  |
-| `clientPlatforms`, `ClientPlatform`, `versionedPlatforms`                               | `android`, `ios`, `web`; the first two are held to a minimum version.                                                                     |
-| `clientIdentificationSchema`, `clientIdentificationHeaders`, `readClientIdentification` | The strict identification schema, the headers a client sends, and the server-side reader that reports which header is missing or invalid. |
-| `versionSchema`, `parseVersion`, `compareVersions`, `isVersionAtLeast`                  | Semantic Versioning 2.0.0 validation and ordering. `compareVersions` throws on input that is not a version.                               |
-| `opaqueIdSchema`, `cursorSchema`                                                        | Plain string schemas for identifiers and pagination cursors.                                                                              |
+| Export                                                                                                                                                 | What it is                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_PREFIX`, `apiPaths`, `routes`, `RouteName`, `RouteDefinition`                                                                                     | The `/v1` prefix, the path of each route, and the route table: each route's method, path, identification, version and session rules, request body, success status and body, and error codes.                                                   |
+| `routeMethods`, `RouteMethod`, `routeKey`, `routeErrorCodes`                                                                                           | `GET`, `POST` and `DELETE`; the method and path that identify a route, such as `GET /v1/config`; and every error code a route can answer with, including the ones its rules imply.                                                             |
+| `emptyResponseSchema`, `EmptyResponse`                                                                                                                 | The body of a success with nothing to return: `{}`.                                                                                                                                                                                            |
+| `errorCodes`, `ErrorCode`, `errorCodeSchema`, `isErrorCode`                                                                                            | The closed list: `not_found`, `invalid_request`, `internal_error`, `not_ready`, `client_identification_required`, `update_required`, `sign_in_required`, `too_many_requests`, `code_not_accepted`, `invitation_not_valid`.                     |
+| `errorStatus`                                                                                                                                          | The HTTP status sent with each code, in that order: 404, 400, 500, 503, 400, 426, 401, 429, 400, 400.                                                                                                                                          |
+| `errorResponseSchema`, `ErrorResponse`, `invalidFieldSchema`, `InvalidField`                                                                           | The body of every error: `code`, `message`, `requestId`, with `fields` for `invalid_request` and `retryAfterSeconds` for `too_many_requests`.                                                                                                  |
+| `receivedErrorResponseSchema`                                                                                                                          | The same body as a released client reads it: an unknown `code` is kept as a string instead of failing the parse.                                                                                                                               |
+| `healthResponseSchema`, `readinessResponseSchema`                                                                                                      | `GET /v1/health` answers `{ status: 'ok' }`; `GET /v1/health/ready` answers `{ status: 'ready', lastPurgeAt? }`, or 503 with `not_ready`. `lastPurgeAt` is when the scheduled purge last succeeded, for monitoring; no app reads it.           |
+| `configResponseSchema`, `minimumVersionsSchema`, `featureFlagsSchema`                                                                                  | `GET /v1/config`: `minimumVersions` for `android` and `ios`, `featureFlags` as named booleans, and optionally `documents`.                                                                                                                     |
+| `documentsSchema`, `documentSchema`, `Documents`, `DocumentReference`                                                                                  | `documents` in the configuration: `terms` and `privacyNotice`, each with `version` and `url`, and `ageDeclaration` with `version`. What a person is shown at sign-up.                                                                          |
+| `isUpdateRequired`, `isFeatureEnabled`                                                                                                                 | Whether an Android or iOS version is below its minimum (never true for web), and whether a flag is present and on.                                                                                                                             |
+| `emailAddressSchema`, `EMAIL_ADDRESS_MAX_LENGTH`                                                                                                       | An email address as typed. Checks the shape only, against a deliberately narrow grammar (below); drops surrounding spaces and lowers capitals, so parsing gives the normalised address.                                                        |
+| `signInCodeSchema`, `SIGN_IN_CODE_LENGTH`, `SIGN_IN_CODE_LIFETIME_MINUTES`                                                                             | A code sent by email: six digits, usable for 10 minutes. The app counts the 10 minutes itself.                                                                                                                                                 |
+| `invitationCodeSchema`                                                                                                                                 | An invitation code as issued. Opaque; only its length is bounded.                                                                                                                                                                              |
+| `checkInvitationRequestSchema`, `CheckInvitationRequest`                                                                                               | `POST /v1/invitations/check`: `{ invitationCode }`.                                                                                                                                                                                            |
+| `signInCodeRequestSchema`, `SignInCodeRequest`, `signUpSchema`, `acceptedAgreementsSchema`, `AcceptedAgreements`, `documentVersionSchema`              | `POST /v1/sign-in/codes`: `{ email }` to sign in, or `{ email, signUp: { invitationCode, agreements } }` to create an account. `agreements` gives the version shown for each of `age18OrOver`, `emailUse` and `terms`; all three are required. |
+| `verifySignInCodeRequestSchema`, `VerifySignInCodeRequest`, `sessionResponseSchema`, `SessionResponse`                                                 | `POST /v1/sign-in/sessions`: `{ email, code }` in; `{ account, sessionToken? }` out. `sessionToken` is given to Android and iOS only, never to a browser.                                                                                      |
+| `accountResponseSchema`, `AccountResponse`, `accountAgreementsSchema`, `recordedAgreementSchema`, `agreementKinds`, `AgreementKind`, `timestampSchema` | `GET /v1/account`: `email`, `joinedAt`, and `agreements` with `{ version, acceptedAt }` for each of `age18OrOver`, `emailUse` and `terms`. Times are ISO 8601 text in UTC.                                                                     |
+| `deleteAccountRequestSchema`, `DeleteAccountRequest`, `CLOSED_ACCOUNT_RETENTION_DAYS`, `EMAIL_SERVICE_RETENTION_DAYS`                                  | `DELETE /v1/account`: `{ code }`. The closed-account record is kept for 180 days. The email delivery service keeps its own record of an email for up to 30 days.                                                                               |
+| `CLIENT_PLATFORM_HEADER`, `CLIENT_VERSION_HEADER`, `REQUEST_ID_HEADER`                                                                                 | `X-Client-Platform`, `X-Client-Version`, `X-Request-Id`.                                                                                                                                                                                       |
+| `clientPlatforms`, `ClientPlatform`, `versionedPlatforms`                                                                                              | `android`, `ios`, `web`; the first two are held to a minimum version.                                                                                                                                                                          |
+| `clientIdentificationSchema`, `clientIdentificationHeaders`, `readClientIdentification`                                                                | The strict identification schema, the headers a client sends, and the server-side reader that reports which header is missing or invalid.                                                                                                      |
+| `versionSchema`, `parseVersion`, `compareVersions`, `isVersionAtLeast`                                                                                 | Semantic Versioning 2.0.0 validation and ordering. `compareVersions` throws on input that is not a version.                                                                                                                                    |
+| `opaqueIdSchema`, `cursorSchema`                                                                                                                       | Plain string schemas for identifiers and pagination cursors.                                                                                                                                                                                   |
 
 ### `@app/contract/openapi`
 
@@ -53,6 +68,67 @@ and tooling import this entry point; clients do not need it.
 ### `@app/contract/openapi/v1.json`
 
 The committed document. It is generated, so do not edit it by hand.
+
+## Routes
+
+Every route except the two health routes needs the client identification
+headers, and every route except those two and `/v1/config` refuses an outdated
+Android or iOS app with `update_required`. Those codes, and `internal_error`,
+are left out of the last column.
+
+| Name                         | Route                                 | Session  | Request body         | Success                                             | Other error codes                                                                   |
+| ---------------------------- | ------------------------------------- | -------- | -------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `health`                     | `GET /v1/health`                      | no       | none                 | 200 `{ status }`                                    | none                                                                                |
+| `readiness`                  | `GET /v1/health/ready`                | no       | none                 | 200 `{ status, lastPurgeAt? }`                      | `not_ready`                                                                         |
+| `config`                     | `GET /v1/config`                      | no       | none                 | 200 `{ minimumVersions, featureFlags, documents? }` | none                                                                                |
+| `checkInvitation`            | `POST /v1/invitations/check`          | no       | `{ invitationCode }` | 200 `{}`                                            | `invalid_request`, `invitation_not_valid`, `too_many_requests`                      |
+| `requestSignInCode`          | `POST /v1/sign-in/codes`              | no       | `{ email, signUp? }` | 202 `{}`                                            | `invalid_request`, `too_many_requests`                                              |
+| `verifySignInCode`           | `POST /v1/sign-in/sessions`           | no       | `{ email, code }`    | 200 `{ account, sessionToken? }`                    | `invalid_request`, `code_not_accepted`, `invitation_not_valid`, `too_many_requests` |
+| `signOut`                    | `DELETE /v1/sign-in/sessions/current` | required | none                 | 200 `{}`                                            | `sign_in_required`                                                                  |
+| `account`                    | `GET /v1/account`                     | required | none                 | 200 `{ email, joinedAt, agreements }`               | `sign_in_required`                                                                  |
+| `requestAccountDeletionCode` | `POST /v1/account/deletion-codes`     | required | none                 | 202 `{}`                                            | `sign_in_required`, `too_many_requests`                                             |
+| `deleteAccount`              | `DELETE /v1/account`                  | required | `{ code }`           | 200 `{}`                                            | `sign_in_required`, `invalid_request`, `code_not_accepted`                          |
+
+What the sign-in routes are careful about:
+
+- `requestSignInCode` answers 202 with an empty body whatever the address, so
+  nobody can learn who has an account. It never answers
+  `invitation_not_valid`; only `checkInvitation` and `verifySignInCode` do.
+- `code_not_accepted` is the one answer for a code that is wrong, expired,
+  used, replaced by a newer one or tried too often. It does not say which.
+- `invitation_not_valid` is the one answer for an invitation that is used,
+  expired, revoked or unknown.
+- A route that needs a session takes it from the session cookie in a browser
+  and from `Authorization: Bearer` on Android and iOS. The contract does not
+  name the cookie: page scripts never read it.
+- The three agreements map to the documents in the configuration:
+  `age18OrOver` is sent at `documents.ageDeclaration.version`, `emailUse` at
+  `documents.privacyNotice.version`, and `terms` at `documents.terms.version`.
+
+### What counts as an email address
+
+`emailAddressSchema` accepts less than the standards for email do, on
+purpose. Once surrounding spaces are dropped, an address is:
+
+- before the `@`, one or more of: unaccented letters, digits and `.` `_` `%`
+  `+` `-`;
+- after it, labels of unaccented letters, digits and `-`, joined by dots, with
+  at least one dot and a last label of two or more letters;
+- at most 254 characters in all.
+
+So `asha.rao+pilot@example.co.in` is an address, and none of these is:
+`a<b>,c;d@x.test`, `victim@x.com,foo.bar`, an address with an accented letter
+or in another script, or anything holding a quotation mark, a bracket, a
+space or a control character. Those are the characters that mean something in
+the header of an email, or that let one mailbox be written in two ways. The
+app and the API use this one schema, so they agree; an address it refuses
+cannot be used with the service.
+
+A label after the `@` cannot be empty, so a domain never starts or ends with
+a dot or has two in a row. Nothing more is policed: not dots before the `@`,
+not hyphens at the ends of a label. The pattern is checked before capitals
+are lowered, because a few characters outside ASCII turn into ASCII letters
+when lowered.
 
 ## Examples
 
@@ -109,6 +185,71 @@ export function readConfig(body: unknown) {
 }
 ```
 
+Asking for a code to create an account:
+
+```ts
+// examples/sign-up.ts
+// How the app asks for a code to create an account. The versions it sends
+// back are the ones `GET /v1/config` gave it and it showed on the screen.
+import type { ConfigResponse, SignInCodeRequest } from '@app/contract';
+import { emailAddressSchema } from '@app/contract';
+
+/** Returns the request to send, or `null` when sign-up cannot be offered or the address is not one. */
+export function signUpRequest(
+  config: ConfigResponse,
+  typedEmail: string,
+  invitationCode: string,
+): SignInCodeRequest | null {
+  // A quick check of the shape, to answer beside the field. The API checks again.
+  const email = emailAddressSchema.safeParse(typedEmail);
+  if (!email.success || !config.documents) return null;
+
+  const { ageDeclaration, privacyNotice, terms } = config.documents;
+  return {
+    email: email.data,
+    signUp: {
+      invitationCode,
+      // One version for each box the person ticked.
+      agreements: {
+        age18OrOver: ageDeclaration.version,
+        emailUse: privacyNotice.version,
+        terms: terms.version,
+      },
+    },
+  };
+}
+```
+
+Serving a route from the table:
+
+```ts
+// examples/route.ts
+// How the API serves a route from the contract's table: the method, the path,
+// the request schema and the success status all come from the route's entry.
+import type { ErrorCode } from '@app/contract';
+import { errorStatus, routeErrorCodes, routeKey, routes } from '@app/contract';
+
+const route = routes.verifySignInCode;
+
+/** "POST /v1/sign-in/sessions": a route is its method and its path together. */
+export const key = routeKey(route);
+
+/** Reads the body strictly: a field the contract does not define is refused. */
+export function readBody(json: unknown) {
+  const parsed = route.request.schema.safeParse(json);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The status to answer with: the route's own for a success, the code's for an error. */
+export function statusFor(outcome: 'success' | ErrorCode): number {
+  if (outcome === 'success') return route.success.status;
+  if (!routeErrorCodes(route).includes(outcome)) {
+    throw new Error(`${key} does not publish ${outcome}`);
+  }
+  return errorStatus[outcome];
+}
+```
+
 Generating the document:
 
 ```ts
@@ -123,11 +264,24 @@ export const publishedDocument = serializeOpenApiDocument(buildOpenApiDocument()
 
 1. Add or extend a schema under `src/`. New response fields must be optional
    for clients that do not know them; new request fields must be optional so
-   older apps can keep calling.
+   older apps can keep calling. A request schema is a `z.strictObject`; a
+   response schema is a `z.object`.
 2. For a new route, add an entry to `routes` in `src/routes.ts` and its path
-   to `apiPaths`.
-3. Run `pnpm --filter @app/contract openapi:generate` and commit the updated
+   to `apiPaths`. The entry gives the method, the path, whether client
+   identification and a session are needed, the request body if there is one,
+   the success status (200, or 202 when the work happens after the answer) and
+   its body, and the error codes particular to the route. Use
+   `emptyResponseSchema` when there is nothing to return. A route that
+   changes something always requires client identification; a test fails
+   otherwise.
+3. For a new error code, add it to `errorCodes` and `errorStatus` in
+   `src/errors.ts`. A code is never removed, so do not add one for a
+   temporary state.
+4. Run `pnpm --filter @app/contract openapi:generate` and commit the updated
    `openapi/v1.json` with the change.
+5. In `apps/api`, give the route a handler in `src/app.ts` and a fixture in
+   `test/support/route-fixtures.ts`. TypeScript refuses to compile until both
+   exist.
 
 ## Commands
 

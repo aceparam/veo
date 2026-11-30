@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# What the `deploy` user's key runs, and the only thing it can run.
+#
+# The deploy workflow logs in with a key that the server ties to this script
+# (`restrict,command=...` on the key, and `ForceCommand` for the user), so
+# whatever the other end asks for, this runs instead. What was asked for is in
+# SSH_ORIGINAL_COMMAND. It must be exactly two image digests; then the deploy
+# script is run as root with them, which is the one thing this user may do as
+# root. Anything else is refused without being repeated.
+set -euo pipefail
+
+DIGEST='sha256:[0-9a-f]{64}'
+if [[ "${SSH_ORIGINAL_COMMAND:-}" =~ ^($DIGEST)\ ($DIGEST)$ ]]; then
+  exec sudo --non-interactive /opt/pilot/bin/deploy.sh "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+fi
+echo "deploy: failed (arguments)"
+exit 1

@@ -101,10 +101,13 @@ Nothing is indexable unless it says so.
 Today only the landing page is public.
 
 Because the pages are static files, the instruction is in the page itself.
-**The deployment should also send the header `X-Robots-Tag: noindex, nofollow`
-for every address that is not public content**, so that responses that are not
-HTML pages carry the instruction too. That belongs to the deployment change;
-nothing here sets it.
+The deployment also sends the header `X-Robots-Tag: noindex, nofollow`, so
+that responses that are not HTML pages carry the instruction too: the web
+server in front of the site sets it on **every** answer, public content
+included, for as long as the pilot runs under a holding name
+(`deploy/Caddyfile`), and the site is built there as a preview, so that no
+page is indexable either. Nothing in this workspace sets the header. Nothing
+is deployed yet except the preview below, whose host cannot send it.
 
 ## No personal data
 

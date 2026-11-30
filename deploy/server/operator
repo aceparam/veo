@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Runs an operator command on the running service (design decision 8).
+#
+#   pilot-operator invite:create --count N [--label]     N is 1 to 50
+#   pilot-operator invite:revoke
+#   pilot-operator account:suspend | account:restore | account:end-sessions | account:delete
+#   pilot-operator data:purge
+#
+# What each command does is in apps/api/README.md, under "Operator commands".
+#
+# AN EMAIL ADDRESS OR AN INVITATION CODE IS NEVER TYPED AFTER THE COMMAND.
+# This script asks for it, and hands it to the command on its standard input.
+# So it is not in the shell's history, not in the list of running programs,
+# and not in anything Docker records about the container. Anything typed
+# after a command that is not one of the options above is refused, and is not
+# repeated in the refusal.
+#
+# The command runs in a container of the running version that is removed when
+# it ends and whose output Docker does not store. What it prints goes to this
+# terminal and nowhere else. `invite:create` prints invitation links, each of
+# which lets its holder create an account, so it refuses to run unless its
+# output is a terminal: a link must not land in a file or a pipe.
+#
+# AN INVITATION'S LABEL IS ASKED FOR TOO. `--label` takes nothing after it:
+# it makes this script ask for the label. Typed after the command it would be
+# kept in the shell's history and in the system's record of every command run
+# with sudo. A label is a note for the operator, such as "pilot-1". It is
+# stored with the invitation, so it must never be a person's name or anything
+# else that describes a person.
+#
+# `account:delete` cannot be undone, so this script asks before it runs it.
+#
+# NOTHING IS RUN, and nothing is asked for, while the file of the stored
+# database address is not what `pilot-set-secret` writes: a file edited by
+# hand could send a command to another database, or without the check of the
+# database's certificate (lib.sh says what is refused).
+set -euo pipefail
+
+# shellcheck source=deploy/server/lib.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+
+usage() {
+  cat >&2 <<'USAGE'
+Usage:
+  pilot-operator invite:create --count N [--label]     N is 1 to 50
+  pilot-operator invite:revoke
+  pilot-operator account:suspend
+  pilot-operator account:restore
+  pilot-operator account:end-sessions
+  pilot-operator account:delete
+  pilot-operator data:purge
+
+An email address, an invitation code or an invitation's label is never
+typed after the command: you are asked for it. `--label` takes nothing after
+it.
+USAGE
+  exit 2
+}
+
+# Reads one line into REPLY_LINE: from the terminal, with a question, when
+# there is one; otherwise from standard input, which is how a check gives it.
+# An invitation code is not shown while it is typed. An email address is, so
+# that a mistake in it can be seen before it is used.
+REPLY_LINE=''
+ask() {
+  local question="$1" hidden="${2:-shown}"
+  REPLY_LINE=''
+  if [[ -t 0 ]]; then
+    if [[ "$hidden" == hidden ]]; then
+      IFS= read -r -s -p "$question" REPLY_LINE || true
+      echo >&2
+    else
+      IFS= read -r -p "$question" REPLY_LINE || true
+    fi
+  else
+    IFS= read -r REPLY_LINE || true
+  fi
+}
+
+require_root
+[[ $# -ge 1 ]] || usage
+command="$1"
+shift
+
+# What the command itself says about a count it does not take
+# (apps/api/src/modules/operator), said here before a container is started.
+bad_count() {
+  echo "--count must be a whole number from 1 to 50." >&2
+  exit 2
+}
+
+needs=''
+options=()
+wants_label=0
+case "$command" in
+  invite:create)
+    # The only command with options. Neither is followed by anything that
+    # could name a person: a count, and a label that is asked for below.
+    counted=0
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --count)
+          [[ $# -ge 2 ]] || usage
+          [[ "$2" =~ ^([1-9]|[1-4][0-9]|50)$ ]] || bad_count
+          options+=("$1" "$2")
+          counted=1
+          shift 2
+          ;;
+        --label)
+          wants_label=1
+          shift
+          ;;
+        *) usage ;;
+      esac
+    done
+    [[ "$counted" -eq 1 ]] || bad_count
+    if [[ ! -t 1 ]]; then
+      echo "invite:create prints invitation links, so it only runs with its output on a terminal: not into a file or a pipe." >&2
+      exit 1
+    fi
+    ;;
+  data:purge) ;;
+  invite:revoke) needs=code ;;
+  account:suspend | account:restore | account:end-sessions | account:delete) needs=address ;;
+  *) usage ;;
+esac
+if [[ "$command" != invite:create && $# -gt 0 ]]; then
+  echo "Nothing is typed after \"$command\". You will be asked for what it acts on." >&2
+  exit 2
+fi
+
+if ! load_pair "$CURRENT_FILE"; then
+  echo "Nothing is deployed yet, so there is no service to run a command on." >&2
+  exit 1
+fi
+if ! database_address_is_protected; then
+  echo "REFUSED: the stored database address is not as \"pilot-set-secret\" writes it. Nothing was run. Set it again with \"sudo pilot-set-secret DATABASE_URL\", never by hand." >&2
+  exit 1
+fi
+
+run() {
+  compose run --rm --no-deps -T operator "$@"
+}
+
+if [[ "$wants_label" -eq 1 ]]; then
+  # Asked again until it is a label, so that nothing typed next lands at the
+  # shell's prompt. An empty line means no label.
+  while true; do
+    ask 'A label for these invitations, such as pilot-1. NEVER A PERSON'"'"'S NAME, and nothing else that describes a person. (Enter for none): '
+    label="$(trimmed "$REPLY_LINE")"
+    if [[ -z "$label" ]]; then
+      echo "No label." >&2
+      break
+    fi
+    if [[ "$label" =~ ^[a-z0-9-]{1,24}$ ]]; then
+      options+=(--label "$label")
+      break
+    fi
+    echo "A label is 1 to 24 lower-case letters, digits or hyphens. Type it again, or press Enter for none." >&2
+  done
+fi
+
+case "$needs" in
+  '')
+    run "$command" "${options[@]:+${options[@]}}" < /dev/null
+    ;;
+  code)
+    ask 'Invitation code or link (not shown while you type): ' hidden
+    printf '%s\n' "$REPLY_LINE" | run "$command"
+    ;;
+  address)
+    ask 'Email address of the account: '
+    address="$REPLY_LINE"
+    if [[ "$command" == account:delete ]]; then
+      echo "This deletes the account for good. It cannot be undone." >&2
+      ask 'Type DELETE in capital letters to go on, or anything else to stop: '
+      if [[ "$REPLY_LINE" != DELETE ]]; then
+        echo "Stopped. Nothing was deleted." >&2
+        exit 1
+      fi
+    fi
+    printf '%s\n' "$address" | run "$command"
+    ;;
+esac
