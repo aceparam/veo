@@ -50,11 +50,11 @@ decisions and, under `## Review`, what was left open.
   sender that prints to its own output and refuses to start on an address
   other machines can reach. The container image can only use the real
   sender (Resend), which refuses to start without a real signing key, the
-  trusted caller's-address header and full verification of the database's
-  certificate. No email has yet been sent through the real service.
+  trusted caller's-address header, full verification of the database's
+  certificate and a product name that is not the codename. No email has yet been sent through the real service.
 - Deployment rules, from `deploy/README.md` and the change's `design.md`:
-  the real domain, the server's address and the contact address are never
-  written in the repository, an issue, a pull request or a commit message;
+  the real domain, the server's address, the contact address and the name
+  the pilot runs under are never written in the repository, an issue, a pull request or a commit message;
   no secret of the running service is in GitHub at all, and none is ever
   pasted into a conversation (the founder types them on the server); a
   deploy happens only when the founder approves it; and a change under
@@ -83,9 +83,14 @@ decisions and, under `## Review`, what was left open.
 - The member web app is known to be heavier than the web performance budget.
   The user chose to keep one codebase for Android, iOS and web for now; the
   measurement and the reasons are in the archived change's `design.md`.
-- "Veo" is a codename and not the product's name. Its display name is
-  written once, in the `product.name` entry of `packages/i18n`; never write it
-  anywhere else in code. Internal packages use the neutral scope `@app/*`.
+- "Veo" is a codename and not the product's name. It is written once in
+  code, as the `product.name` entry of `packages/i18n`, which is the default
+  of every build given no other name; never write it anywhere else in code.
+  The name a deployment runs under is the build setting `PRODUCT_NAME`, a
+  secret of the GitHub environment `pilot-settings`, and is never written
+  in the repository, an issue, a pull request, a commit message or a
+  workflow log. A native Android or iOS build still shows the codename.
+  Internal packages use the neutral scope `@app/*`.
 - Every dependency and tool is pinned to an exact version.
 - Nobody has run the app on an Android or iOS device yet, and iOS has never
   been built; the only Android build is the debug package a CI job compiles.
