@@ -89,7 +89,11 @@ RUN node deploy/tools/content-security-policy.mjs /exports/member /exports/membe
 # settings as the member app above, so that the API which runs beside this
 # image cannot be told anything else (design decision 2). The server gives
 # this file to the API's container; see deploy/compose.yaml. It holds no
-# secret. The settings below are optional: see deploy/settings.example.env.
+# secret. The two minimum versions are optional settings: see
+# deploy/settings.example.env. The three document versions are not settings:
+# the API is told those of the text in this checkout, which the site export
+# above was checked to show. They are declared only so that one given all the
+# same reaches the settings tool, which stops the build if it differs.
 ARG MINIMUM_VERSION_ANDROID
 ARG MINIMUM_VERSION_IOS
 ARG DOCUMENT_TERMS_VERSION

@@ -81,22 +81,43 @@ name and addresses are never committed:
 cp deploy/settings.example.env deploy/settings.env
 ```
 
-| Setting                            | What it is                                                                                                                            |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `DOMAIN`                           | The bare domain. The member app and the API are at `app.DOMAIN`, the public site at `DOMAIN`, and `www.DOMAIN` redirects to `DOMAIN`. |
-| `PRODUCT_NAME`                     | The name the product runs under: on every page and screen, as the sender of its email and in the emails' text. See below.             |
-| `RESPONSIBLE_PERSON_NAME`          | The full legal name of the person who runs the service: the sign-up screen says it, and the terms and the privacy notice will.        |
-| `RESPONSIBLE_PERSON_CITY`          | The city in India where that person is based, for the same two documents. Neither of the two is told to the API. See below.           |
-| `CONTACT_EMAIL`                    | The address people write to. The member app shows it and every email ends with it.                                                    |
-| `CONTACT_REPLY_DAYS`               | Working days within which a reply can be expected, 1 to 99.                                                                           |
-| `HSTS_MAX_AGE`                     | Seconds a browser is told to use HTTPS only. Default 86400, one day; raise it once the first deployment is confirmed.                 |
-| `MINIMUM_VERSION_ANDROID`, `_IOS`  | The oldest app versions the API serves. Default `0.1.0`; no mobile build has been released.                                           |
-| `DOCUMENT_TERMS_VERSION`           | The version of the terms a person accepts at sign-up. The terms are read at `https://DOMAIN/terms`.                                   |
-| `DOCUMENT_PRIVACY_NOTICE_VERSION`  | The version of the privacy notice, read at `https://DOMAIN/privacy`.                                                                  |
-| `DOCUMENT_AGE_DECLARATION_VERSION` | The version of the wording of the declaration of being 18 or older.                                                                   |
+| Setting                           | What it is                                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `DOMAIN`                          | The bare domain. The member app and the API are at `app.DOMAIN`, the public site at `DOMAIN`, and `www.DOMAIN` redirects to `DOMAIN`. |
+| `PRODUCT_NAME`                    | The name the product runs under: on every page and screen, as the sender of its email and in the emails' text. See below.             |
+| `RESPONSIBLE_PERSON_NAME`         | The full legal name of the person who runs the service: the sign-up screen says it, and the terms and the privacy notice will.        |
+| `RESPONSIBLE_PERSON_CITY`         | The city in India where that person is based, for the same two documents. Neither of the two is told to the API. See below.           |
+| `CONTACT_EMAIL`                   | The address people write to. The member app shows it and every email ends with it.                                                    |
+| `CONTACT_REPLY_DAYS`              | Working days within which a reply can be expected, 1 to 99.                                                                           |
+| `HSTS_MAX_AGE`                    | Seconds a browser is told to use HTTPS only. Default 86400, one day; raise it once the first deployment is confirmed.                 |
+| `MINIMUM_VERSION_ANDROID`, `_IOS` | The oldest app versions the API serves. Default `0.1.0`; no mobile build has been released.                                           |
 
-The three `DOCUMENT_` versions are set together or not at all. Without them
-the API serves no documents and nobody can sign up; signing in still works.
+**The versions of the documents are not settings** (task 6.1 of
+`add-terms-and-privacy-notice`). The terms, the privacy notice and the age
+declaration each have a version held with their text, in
+`packages/i18n/src/documents/versions.ts`. `tools/settings.mjs` takes the
+three from there, in the same build that renders the two pages from that
+text, and tells the API them with the pages' addresses,
+`https://DOMAIN/terms` and `https://DOMAIN/privacy`. So the API that runs
+beside a web image records agreement to exactly the text that image's site
+shows, and nobody types a version. Two checks hold it so:
+
+- A value given all the same under the API's names
+  (`DOCUMENT_TERMS_VERSION`, `DOCUMENT_PRIVACY_NOTICE_VERSION`,
+  `DOCUMENT_AGE_DECLARATION_VERSION`: a variable left on GitHub, a copied
+  settings file, a build argument) is compared with the version of the
+  text, and one that differs stops the build, naming the setting and the
+  version of the text, before any image exists.
+- `tools/export-site.mjs` refuses a site export whose `terms.html` and
+  `privacy.html` do not say, in two `<meta>` elements (`document-id`,
+  `document-version`), that they are those documents at the versions the
+  API is told; and one whose privacy notice does not name the company of
+  the email sender the API is told to use (`EMAIL_SENDER=resend`, whose
+  company is in the facts the notice is written from).
+
+A deployment always serves its documents. While a version is a draft, the
+gate is on invitations instead (`invite:create` makes one only for the
+founder; see `apps/api/README.md`).
 
 Everything else follows from these, in `tools/settings.mjs`, so that the
 member app, the API and the web server cannot be told different things:
@@ -113,8 +134,8 @@ workflow passes them from its secrets.
 `CORS_ALLOWED_ORIGINS` (the member app's origin alone), `MEMBER_APP_ORIGIN`,
 `MEMBER_APP_URL`, `PRODUCT_NAME`, `CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`,
 `TRUSTED_PROXY_HEADER=X-Caller-Address`, `EMAIL_SENDER=resend`, `EMAIL_FROM`
-(`signin@DOMAIN`), the two minimum versions and, when the versions are set,
-the five `DOCUMENT_` values. **The web image build writes this into the web
+(`signin@DOMAIN`), the two minimum versions and the five `DOCUMENT_` values
+(the three versions of the text and the two pages' addresses). **The web image build writes this into the web
 image**, at `/etc/deployment/api-settings.env`, and the deploy script reads
 it out of the web image it is about to start, checks every line, and gives
 the lines it checked to the API's container. So nobody types the API's
@@ -230,10 +251,10 @@ under, the contact address and the server's address are written nowhere in
 it. They are held by two environments
 of the repository, which `PROVISIONING.md` (section G) has the founder create:
 
-| Environment      | Holds                                                                                                                                                                                                                                                | Used by                                                             | Rules                                                                                            |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `pilot-settings` | Secrets `DOMAIN`, `PRODUCT_NAME`, `RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`, `CONTACT_EMAIL`, `SERVER_ADDRESS`. Variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE`, the three `DOCUMENT_` versions and, optionally, the two minimum versions. | The `build` job of `deploy.yml`, and `monitor.yml`.                 | Only the branch `main`. No reviewer: neither job can wait for a person.                          |
-| `production`     | Secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else.                                                                                                                                                                     | The `deploy` job of `deploy.yml`, and nothing else in any workflow. | Only the branch `main`. The founder as the only required reviewer. No bypass for administrators. |
+| Environment      | Holds                                                                                                                                                                                                                                     | Used by                                                             | Rules                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `pilot-settings` | Secrets `DOMAIN`, `PRODUCT_NAME`, `RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`, `CONTACT_EMAIL`, `SERVER_ADDRESS`. Variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE` and, optionally, the two minimum versions. No document version. | The `build` job of `deploy.yml`, and `monitor.yml`.                 | Only the branch `main`. No reviewer: neither job can wait for a person.                          |
+| `production`     | Secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else.                                                                                                                                                          | The `deploy` job of `deploy.yml`, and nothing else in any workflow. | Only the branch `main`. The founder as the only required reviewer. No bypass for administrators. |
 
 The job that builds, which checks out the repository and runs its code, is
 never inside the environment that holds the deploy key. No secret of the
@@ -497,9 +518,7 @@ Where the API's configuration comes from is at the top of `compose.yaml`:
 the settings out of the web image, and two files only root can read.
 
 To run it on your own machine, with both images built for `localhost` under
-the name `Pilot Name` (the top of `test/images.test.mjs` gives the commands;
-the web image also needs the three `DOCUMENT_` versions as build
-arguments):
+the name `Pilot Name` (the top of `test/images.test.mjs` gives the commands):
 
 ```sh
 API_IMAGE=app-api:ci WEB_IMAGE=app-web:ci node deploy/test/arrangement.mjs up
@@ -725,10 +744,9 @@ The web image is built for the domain `localhost`, with
 `RESPONSIBLE_PERSON_CITY=Example City`, `CONTACT_EMAIL=help@example.com` and
 `CONTACT_REPLY_DAYS=2`; the first lines of `test/images.test.mjs` give the
 commands. The tests look for exactly those two names, and fail on an image
-built under others. For `test:arrangement` and
-`test:one-origin` it must also be built with `DOCUMENT_TERMS_VERSION`,
-`DOCUMENT_PRIVACY_NOTICE_VERSION` and `DOCUMENT_AGE_DECLARATION_VERSION` (any
-values), or nobody can sign up in them.
+built under others. The image hands the API the document versions of the
+checkout it was built from; `test:images` and `test:one-origin` fail on an
+image built from another checkout whose versions differ.
 
 **The system journal.** Three tests of `test:arrangement` are about the
 journal: that the two long-running containers write to it, that a log line

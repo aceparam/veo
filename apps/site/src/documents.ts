@@ -6,6 +6,7 @@ import type {
 } from '@app/i18n/documents';
 import {
   deploymentProblems,
+  documentPageMeta,
   renderPrivacyNotice,
   renderTerms,
   versionStanding,
@@ -206,4 +207,19 @@ export function changeLogEntries(
       ...(change.freshAgreementNeeded ? [t('site.document.changeLog.freshAgreement')] : []),
     ].join(' '),
   }));
+}
+
+/**
+ * The two `<meta>` elements of a document's page: which document it is, and
+ * the version of the text it was built from. For checks, not for readers: a
+ * deployment's build compares them with the versions the API is given, and
+ * the one-origin journey with the versions the API serves (task 6.1 of
+ * `add-terms-and-privacy-notice`). A draft carries them too; nothing shown
+ * on its page names a version or presents one as in force.
+ */
+export function documentMeta(presented: PresentedDocument): Record<string, string> {
+  return {
+    [documentPageMeta.document]: presented.document.id,
+    [documentPageMeta.version]: presented.document.version.label,
+  };
 }

@@ -330,6 +330,76 @@ export function requireDocumentPages(
   }
 }
 
+/** Each `<meta name="…" content="…">` of a page, as [name, content], in the order written. */
+export function metaElementsOf(html) {
+  return [...html.matchAll(/<meta\b([^>]*)>/gi)].flatMap(([, attributes = '']) => {
+    const name = /\sname="([^"]*)"/i.exec(attributes)?.[1];
+    const content = /\scontent="([^"]*)"/i.exec(attributes)?.[1];
+    return name === undefined || content === undefined
+      ? []
+      : [[decodeEntities(name), decodeEntities(content)]];
+  });
+}
+
+/**
+ * Fails unless each document's page says, in its two meta elements
+ * (`documentPageMeta` in packages/i18n/src/documents/versions.ts), that it
+ * is that document and that its text is at the version given: the version
+ * the API beside these pages is told (settings.mjs). So a page served at a
+ * document's address shows the text the API records agreement to (task 6.1
+ * of add-terms-and-privacy-notice). `pages` maps a page's file to
+ * `{ document, version }`; `meta` names the two elements. Versions are
+ * public, so a message may name them.
+ */
+export function requireDocumentVersions(directory, pages, meta) {
+  const problems = [];
+  for (const [page, expected] of Object.entries(pages)) {
+    const file = path.join(directory, page);
+    if (!existsSync(file)) {
+      problems.push(`there is no ${page}`);
+      continue;
+    }
+    const elements = metaElementsOf(readFileSync(file, 'utf8'));
+    for (const [name, wanted] of [
+      [meta.document, expected.document],
+      [meta.version, expected.version],
+    ]) {
+      const found = elements.filter(([each]) => each === name).map(([, content]) => content);
+      if (found.length !== 1 || found[0] !== wanted) {
+        problems.push(
+          found.length === 0
+            ? `${page} does not say its ${name}`
+            : `${page} says its ${name} is ${found.join(' and ')}, and the API is told ${wanted}`,
+        );
+      }
+    }
+  }
+  if (problems.length > 0) {
+    throw new ExportError(
+      [
+        `The site export in ${directory} does not show the versions the API is told:`,
+        ...problems.map((problem) => `- ${problem}`),
+        'Nothing is shipped from it.',
+      ].join('\n'),
+    );
+  }
+}
+
+/**
+ * Fails unless the privacy notice's page names, as text a person reads, the
+ * company that delivers the emails of the sender the API is told to use
+ * (settings.mjs). The company's name is public.
+ */
+export function requireEmailCompanyNamed(directory, page, company) {
+  const file = path.join(directory, page);
+  const text = existsSync(file) ? readableTextOf(readFileSync(file, 'utf8')) : '';
+  if (!asAWord(company).test(text)) {
+    throw new ExportError(
+      `${page} does not name ${company}, the company that delivers the emails of the sender the API is told to use. The privacy notice must name it. Nothing is shipped from it.`,
+    );
+  }
+}
+
 const asAWord = (name) =>
   new RegExp(`(?<![A-Za-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'i');
 

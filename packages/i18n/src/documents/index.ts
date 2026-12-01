@@ -74,6 +74,7 @@ export {
   currentVersion,
   documentHistory,
   documentIds,
+  documentPageMeta,
   documentVersions,
   documentVersionSettings,
   documentVersionVariables,

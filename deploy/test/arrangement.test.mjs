@@ -16,9 +16,9 @@
 // `pnpm test:arrangement` is that command; it leaves out `sudo` when it is
 // already root. The images are app-api:ci and app-web:ci unless API_IMAGE and
 // WEB_IMAGE name others; the top of images.test.mjs says how to build them.
-// The web image must be built with the three DOCUMENT_ versions, or nobody
-// can sign up, and under the name "Pilot Name", which these tests look for
-// on the pages and in the emails.
+// The web image must be built under the name "Pilot Name", which these tests
+// look for on the pages and in the emails. It hands the API the versions of
+// the documents held with their text, so that people can sign up.
 //
 // WHAT IS NOT PROVED HERE. The journal's 180-day limit is a setting of the
 // server (deploy/server/start-up.sh), and nothing here waits 180 days. On a
@@ -158,7 +158,7 @@ async function signUp() {
   const { documents } = config.json;
   assert.ok(
     documents,
-    'The API serves no documents, so nobody can sign up. Build the web image with the three DOCUMENT_ versions.',
+    'The API serves no documents, so nobody can sign up. Build the web image from this checkout: it hands the API the versions held with the text.',
   );
 
   const asked = await request(running, {

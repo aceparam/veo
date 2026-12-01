@@ -40,7 +40,7 @@ How to read it:
 | See how the service is, or collect what to share for help                 | 2       |
 | Deploy a new version                                                      | 3       |
 | Understand why a deploy failed                                            | 3.4     |
-| Change a setting (reply days, document versions, HTTPS-only)              | 3.5     |
+| Change a setting (reply days, HTTPS-only, your details)                   | 3.5     |
 | Change the name the pilot runs under                                      | 3.6     |
 | Go back to the previous version                                           | 4       |
 | Restart the service, or stop it                                           | 5       |
@@ -381,11 +381,13 @@ itself.
 ### 3.5 Change a setting
 
 The settings that are not secret live on GitHub, in the environment
-`pilot-settings` (checklist steps G.10 and G.11): the reply days, the three
-document versions, the HTTPS-only period (`HSTS_MAX_AGE`), the contact
-address, the name the pilot runs under (`PRODUCT_NAME`) and the domain. They
-are compiled into the web image, so a changed setting takes effect with the
-next deploy.
+`pilot-settings` (checklist steps G.10 and G.11): the reply days, the
+HTTPS-only period (`HSTS_MAX_AGE`), the contact address, the name the pilot
+runs under (`PRODUCT_NAME`), your name and city, and the domain. They are
+compiled into the web image, so a changed setting takes effect with the next
+deploy. The versions of the terms, the privacy notice and the age
+declaration are not settings: each deploy takes them from the text it
+deploys (section 23.2).
 
 1. On GitHub: **Settings** → **Environments** → `pilot-settings`. Change the
    value.
@@ -405,8 +407,7 @@ and city (`RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`), the contact
 address (`CONTACT_EMAIL`), the reply days (`CONTACT_REPLY_DAYS`) and the
 name (`PRODUCT_NAME`). Once the documents are published, changing one of
 these is a new version of both documents: section 23.2, not this section
-alone. The three `DOCUMENT_` versions are changed only as part of section
-23.2.
+alone.
 
 ### 3.6 Change the name the pilot runs under
 
@@ -641,10 +642,10 @@ version still uses it, or going back (section 4) fails with
 
 The repository has two environments (checklist section G):
 
-| Environment      | Holds                                                                                                                                                                                                                                                                                         | Rules                                                                                                              |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `production`     | Three secrets and **nothing else**: `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`. No variables.                                                                                                                                                                                      | Only the branch `main`. You as the only required reviewer. Administrators may not bypass.                          |
-| `pilot-settings` | Six secrets (`DOMAIN`, `PRODUCT_NAME`, `RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`, `CONTACT_EMAIL`, `SERVER_ADDRESS`) and the variables (`CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE`, the three `DOCUMENT_` versions). Read by the job that builds the images and by the monitoring check. | Only the branch `main`. **No** reviewer, ever: the monitoring check runs every 15 minutes and cannot wait for you. |
+| Environment      | Holds                                                                                                                                                                                                                                                                              | Rules                                                                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `production`     | Three secrets and **nothing else**: `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`. No variables.                                                                                                                                                                           | Only the branch `main`. You as the only required reviewer. Administrators may not bypass.                          |
+| `pilot-settings` | Six secrets (`DOMAIN`, `PRODUCT_NAME`, `RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`, `CONTACT_EMAIL`, `SERVER_ADDRESS`) and the variables (`CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE`); no document version. Read by the job that builds the images and by the monitoring check. | Only the branch `main`. **No** reviewer, ever: the monitoring check runs every 15 minutes and cannot wait for you. |
 
 Rules that never change:
 
@@ -1927,8 +1928,8 @@ agreed to and when, and the records of their sign-ins. These rules keep it
 that way. They are rules for you; nothing built enforces them.
 
 1. **Who is invited.** Only people you know. **Nobody but yourself until the
-   privacy notice that names the vendors is published** and the three
-   `DOCUMENT_` settings hold its real versions. Your own account, made on
+   privacy notice that names the vendors is published**, deployed with its
+   approved versions. Your own account, made on
    draft versions to check the deployment, is deleted and made again
    afterwards.
 2. **Invitation links** go to the one person, alone, in one kind of private
@@ -2254,15 +2255,15 @@ after 180 days, or sooner if a flood fills it (section 17.2).
 
 ### On GitHub
 
-| Where                                | Holds                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Environment `production`             | The secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else. Only `main`; you as the only reviewer; no bypass.                                                                                                                                                                                                                                                                                           |
-| Environment `pilot-settings`         | The secrets `DOMAIN`, `PRODUCT_NAME` (the name the pilot runs under, typed here and nowhere else), `RESPONSIBLE_PERSON_NAME` and `RESPONSIBLE_PERSON_CITY` (your full legal name and your city, as the terms and the privacy notice show them, typed here and nowhere else), `CONTACT_EMAIL`, `SERVER_ADDRESS`; the variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE` and the three `DOCUMENT_` versions. Only `main`; no reviewer. |
-| Repository variable `MONITORING`     | `on` while the monitoring check runs. Anything else switches it off.                                                                                                                                                                                                                                                                                                                                                             |
-| Workflow **Deploy**                  | Started by hand on `main`; builds the images, waits for your approval, asks the server to deploy. (Section 3)                                                                                                                                                                                                                                                                                                                    |
-| Workflow **Monitor**                 | Every 15 minutes; opens or updates the issue "The service is not well". (Section 11)                                                                                                                                                                                                                                                                                                                                             |
-| Packages `pilot-api` and `pilot-web` | The images, under your account. **Private**, always: the web image holds the domain and the name.                                                                                                                                                                                                                                                                                                                                |
-| Your account, personal access tokens | The image token `pilot server, read images`: `read:packages` only, 90 days.                                                                                                                                                                                                                                                                                                                                                      |
+| Where                                | Holds                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environment `production`             | The secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else. Only `main`; you as the only reviewer; no bypass.                                                                                                                                                                                                                                                                                |
+| Environment `pilot-settings`         | The secrets `DOMAIN`, `PRODUCT_NAME` (the name the pilot runs under, typed here and nowhere else), `RESPONSIBLE_PERSON_NAME` and `RESPONSIBLE_PERSON_CITY` (your full legal name and your city, as the terms and the privacy notice show them, typed here and nowhere else), `CONTACT_EMAIL`, `SERVER_ADDRESS`; the variables `CONTACT_REPLY_DAYS` and `HSTS_MAX_AGE`; no document version. Only `main`; no reviewer. |
+| Repository variable `MONITORING`     | `on` while the monitoring check runs. Anything else switches it off.                                                                                                                                                                                                                                                                                                                                                  |
+| Workflow **Deploy**                  | Started by hand on `main`; builds the images, waits for your approval, asks the server to deploy. (Section 3)                                                                                                                                                                                                                                                                                                         |
+| Workflow **Monitor**                 | Every 15 minutes; opens or updates the issue "The service is not well". (Section 11)                                                                                                                                                                                                                                                                                                                                  |
+| Packages `pilot-api` and `pilot-web` | The images, under your account. **Private**, always: the web image holds the domain and the name.                                                                                                                                                                                                                                                                                                                     |
+| Your account, personal access tokens | The image token `pilot server, read images`: `read:packages` only, 90 days.                                                                                                                                                                                                                                                                                                                                           |
 
 ### At the vendors, and with you
 
@@ -2544,18 +2545,19 @@ steps 1 to 7, then 14 days of waiting, then one more deploy.
    version and the fingerprint of each document that changed, as for the
    first approval (task 6.2 of add-terms-and-privacy-notice). Nobody else,
    the assistant included, writes that approval. 30 minutes.
-5. **Set the versions on GitHub:** **Settings** → **Environments** →
-   `pilot-settings` → **Environment variables**: `DOCUMENT_TERMS_VERSION`,
-   `DOCUMENT_PRIVACY_NOTICE_VERSION` and `DOCUMENT_AGE_DECLARATION_VERSION`
-   to the new labels, exactly as in the approval. Change a setting the
-   change is about (such as `PRODUCT_NAME`, section 3.6) at the same time,
-   but for a new name send the email of section 22.2 **first**. **Nothing
-   checks yet that these versions match the published text** (task 6.1 of
-   the change is still to be built), so read each one twice. 5 minutes.
+5. **The versions are not set anywhere.** The deploy takes them from the
+   text in the commit it deploys, for the pages and for the service alike,
+   and its build stops if a page would show another version than the
+   service records. Change a setting the change is about (such as
+   `PRODUCT_NAME`, section 3.6) now, but for a new name send the email of
+   section 22.2 **first**. If a variable `DOCUMENT_TERMS_VERSION`,
+   `DOCUMENT_PRIVACY_NOTICE_VERSION` or `DOCUMENT_AGE_DECLARATION_VERSION`
+   is still in `pilot-settings` from an earlier checklist, delete it: the
+   deploy no longer reads it.
 6. **Deploy on the date in the label** (sections 3.1 to 3.3). Then, on your
    phone, open `https://<domain>/terms` and `https://<domain>/privacy`:
    each shows the new version, the day it was published and the day it
-   takes effect. About 30 minutes.
+   takes effect, and it is the version in the approval. About 30 minutes.
 7. **Save the copies** of the new version (section 23.3), the same day. 15
    minutes.
 8. **Tell members, the same day** (section 22.1):

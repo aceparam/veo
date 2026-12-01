@@ -414,10 +414,10 @@ Wording for the hard paragraphs:
 
 ## Migration Plan
 
-Publish the pages, save the copies, configure the versions and addresses in
-the deployed service, have the founder delete and re-create their trial
-account, then invite. Rollback is removing the document settings, which
-switches sign-up off again.
+Publish the pages, save the copies, deploy (the versions come from the
+build since task 6.1), have the founder delete and re-create their trial
+account, then invite. Rollback is to stop inviting and revoke open
+invitations; removing the document settings no longer switches sign-up off.
 
 ## Open Questions
 
@@ -820,6 +820,27 @@ Two lows: a failed dry run exited without a word (a message added), and
 going back to finish an older wording after a newer one was sent does not
 warn (the runbook says never to). The containers were not run by the
 reviewer; the developer ran the arrangement test, 85 of 85.
+
+Raised by the developer who built task 6.1 (2026-12-01):
+
+- **The versions are no longer settings.** The web image build takes them
+  from the catalogue it renders the pages from, so the founder types none;
+  a value given under the old names must equal the text's, or the build
+  stops before any image exists. The page addresses still come from the
+  domain.
+- **A draft page names its version only in a `<meta>` element** nobody is
+  shown, so the check works while drafts are deployed; a published page's
+  visible version line is checked as well.
+- **The export refuses a notice that does not name the configured email
+  sender's company.**
+- **No server-side check was added**: the pages and the API's settings come
+  from one build stage, so nothing under `deploy/server/` changed.
+- **A deployment now always serves its documents.** The Migration Plan's
+  "rollback is removing the document settings" no longer holds; sign-up is
+  held back by invitations, founder-only while anything is a draft, and
+  `invite:revoke`. An explicit off switch could be added if wanted.
+- **`.github/workflows/ci.yml`, `deploy.yml` and `deploy/web.Dockerfile`
+  changed**: sent to the security review.
 
 Unresolved, visible until settled:
 

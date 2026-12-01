@@ -33,10 +33,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import tls from 'node:tls';
+import { parseEnv } from 'node:util';
 
 import { documentsEn } from '../../packages/i18n/src/documents/en.ts';
+import {
+  documentPageMeta,
+  documentVersionVariables,
+} from '../../packages/i18n/src/documents/versions.ts';
 import { en } from '../../packages/i18n/src/en.ts';
-import { readableTextOf } from '../tools/check-export.mjs';
+import { metaElementsOf, readableTextOf } from '../tools/check-export.mjs';
+import { emailCompanyNameOf } from '../tools/settings.mjs';
 import { makeAuthorityAndCertificate } from './lib/certificates.mjs';
 
 const API_IMAGE = process.env.API_IMAGE || 'app-api:ci';
@@ -1159,6 +1165,55 @@ describe('the web image', () => {
       const landing = get(`https://${SITE}/`).text;
       assert.match(landing, /href="\/terms"/);
       assert.match(landing, /href="\/privacy"/);
+    });
+
+    // Task 6.1 of add-terms-and-privacy-notice: the versions the API is
+    // handed are those of the text in this checkout, which nobody typed, and
+    // the pages at the two addresses it is handed are that text.
+    it('hands the API the versions of the text its pages were built from, their addresses, and a sender whose company the notice names', () => {
+      const handed = parseEnv(
+        dockerRun('--entrypoint', 'cat', WEB_IMAGE, '/etc/deployment/api-settings.env').output,
+      );
+      const held = documentVersionVariables();
+      for (const [name, version] of Object.entries(held)) {
+        assert.equal(
+          handed[name],
+          version,
+          `${name}: this test needs an image built from this checkout, with no DOCUMENT_ build argument`,
+        );
+      }
+      for (const [document, address, versionName, addressName] of [
+        ['terms', '/terms', 'DOCUMENT_TERMS_VERSION', 'DOCUMENT_TERMS_URL'],
+        [
+          'privacyNotice',
+          '/privacy',
+          'DOCUMENT_PRIVACY_NOTICE_VERSION',
+          'DOCUMENT_PRIVACY_NOTICE_URL',
+        ],
+      ]) {
+        assert.equal(handed[addressName], `https://${SITE}${address}`);
+        const page = get(`https://${SITE}${address}`);
+        assert.equal(page.status, 200, address);
+        const meta = metaElementsOf(page.text);
+        assert.deepEqual(
+          meta.filter(([name]) => name === documentPageMeta.document),
+          [[documentPageMeta.document, document]],
+          address,
+        );
+        assert.deepEqual(
+          meta.filter(([name]) => name === documentPageMeta.version),
+          [[documentPageMeta.version, handed[versionName]]],
+          address,
+        );
+      }
+      // The sender the API is handed has a company, which the notice names.
+      assert.equal(handed.EMAIL_SENDER, 'resend');
+      const company = emailCompanyNameOf(handed.EMAIL_SENDER);
+      assert.equal(company, 'Resend');
+      assert.match(
+        readableTextOf(get(`https://${SITE}/privacy`).text),
+        new RegExp(`(?<![A-Za-z0-9])${company}(?![A-Za-z0-9])`),
+      );
     });
 
     it("does not reach the API through the public site's name", () => {

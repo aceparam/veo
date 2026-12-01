@@ -256,11 +256,12 @@ jobs:
         run: docker build --provenance=false --file deploy/api.Dockerfile --tag app-api:ci .
 
       # The settings the member app's browser tests assume
-      # (apps/member/.env.example), and made-up versions of the three
-      # documents, without which nobody could sign up in the jobs below.
-      # The product name is made up too, and plainly so: the jobs below look
-      # for it on a page of the site, on a screen of the member app and in an
-      # email, which proves that the setting reaches all three. A real name
+      # (apps/member/.env.example). No document version is passed: the build
+      # takes the three from the text in this commit, as a deployment's does,
+      # and the jobs below check that the pages show the versions the API
+      # serves. The product name is made up too, and plainly so: the jobs
+      # below look for it on a page of the site, on a screen of the member
+      # app and in an email, which proves that the setting reaches all three. A real name
       # is never written here; the deploy workflow takes it from a secret.
       # The name and city of the person who runs the service are made up in
       # the same way: the jobs below look for the name on the sign-up screen.
@@ -277,9 +278,6 @@ jobs:
           --build-arg "RESPONSIBLE_PERSON_CITY=Example City"
           --build-arg CONTACT_EMAIL=help@example.com
           --build-arg CONTACT_REPLY_DAYS=2
-          --build-arg DOCUMENT_TERMS_VERSION=ci-terms-1
-          --build-arg DOCUMENT_PRIVACY_NOTICE_VERSION=ci-privacy-1
-          --build-arg DOCUMENT_AGE_DECLARATION_VERSION=ci-age-1
           .
 
       - name: Test the images

@@ -1,6 +1,8 @@
 import type { DocumentHistory, RenderedDocument } from '@app/i18n/documents';
 import {
   documentHistory,
+  documentPageMeta,
+  documentVersions,
   renderPrivacyNotice,
   renderTerms,
   versionedDocuments,
@@ -162,6 +164,25 @@ for (const { size, use } of sizes) {
           await expect(
             page.getByRole('heading', { name: t('site.document.changeLog.heading') }),
           ).toBeVisible();
+        });
+
+        // Task 6.1: which document and which version of its text the page
+        // was built from, for the deployment's build and the one-origin
+        // journey to compare with what the API serves. Not shown: a draft
+        // still presents no version (the test above).
+        test('says, in two meta elements no reader is shown, which document it is and the version of its text', async ({
+          page,
+        }) => {
+          await page.goto(path);
+          const meta = (name: string) => page.locator(`head meta[name="${name}"]`);
+          await expect(meta(documentPageMeta.document)).toHaveCount(1);
+          await expect(meta(documentPageMeta.document)).toHaveAttribute('content', rendered.id);
+          await expect(meta(documentPageMeta.version)).toHaveCount(1);
+          await expect(meta(documentPageMeta.version)).toHaveAttribute(
+            'content',
+            documentVersions()[rendered.id],
+          );
+          expect(rendered.version.label).toBe(documentVersions()[rendered.id]);
         });
 
         test('shows a placeholder as words in square brackets, set apart but still text', async ({

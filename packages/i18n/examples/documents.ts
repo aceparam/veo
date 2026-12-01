@@ -85,5 +85,5 @@ export function standingOf(document: RenderedDocument, today: `${number}-${numbe
   };
 }
 
-/** `{ DOCUMENT_TERMS_VERSION: 'draft-2', … }`: what a deployment's settings are given. */
+/** `{ DOCUMENT_TERMS_VERSION: 'draft-2', … }`: what a deployment's API is told (deploy/tools/settings.mjs). */
 export const versionsForADeployment = documentVersionVariables();

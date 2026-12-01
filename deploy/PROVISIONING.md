@@ -467,19 +467,19 @@ environment**.
 11. Under **Environment variables** (not secrets) → **Add environment
     variable**, still in `pilot-settings`:
 
-    | Name                               | Value                                                     |
-    | ---------------------------------- | --------------------------------------------------------- |
-    | `CONTACT_REPLY_DAYS`               | the working days within which you answer, for example `3` |
-    | `HSTS_MAX_AGE`                     | `86400`                                                   |
-    | `DOCUMENT_TERMS_VERSION`           | `draft-2`                                                 |
-    | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | `draft-5`                                                 |
-    | `DOCUMENT_AGE_DECLARATION_VERSION` | `draft-1`                                                 |
+    | Name                 | Value                                                     |
+    | -------------------- | --------------------------------------------------------- |
+    | `CONTACT_REPLY_DAYS` | the working days within which you answer, for example `3` |
+    | `HSTS_MAX_AGE`       | `86400`                                                   |
 
-    The three draft values are for your own first sign-up only. Nobody
-    else is invited until the terms and the privacy notice are published and
-    these hold their real versions: until then `pilot-operator
-invite:create` makes one invitation at a time and asks you to type
-    the word FOUNDER to confirm it is for you (runbook, section 8.1).
+    **The versions of the terms, the privacy notice and the age declaration
+    are not entered anywhere.** Each deploy takes them from the text in the
+    commit it deploys, for the pages and for the service alike, and the
+    build stops if a page would show another version than the service
+    records. While they are drafts, nobody but you is invited:
+    `pilot-operator invite:create` makes one invitation at a time and asks
+    you to type the word FOUNDER to confirm it is for you (runbook, section
+    8.1).
 
 No secret of the running service is entered in GitHub: not the database's
 connection string, not the email credential, not the signing key.

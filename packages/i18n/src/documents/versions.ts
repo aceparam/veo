@@ -18,8 +18,12 @@ import { statedNumbers } from './stated-numbers.ts';
  *
  * The service is told these versions in its settings
  * (`documentVersionSettings` names them), serves them to the app, and
- * records them with each agreement. This file imports nothing but the
- * numbers the documents promise, so a tool can read it wherever it is.
+ * records them with each agreement. A deployment's settings take them from
+ * this file, in the same build that renders the pages
+ * (deploy/tools/settings.mjs), so nobody types them; a value typed all the
+ * same must be the one here, or the build stops. This file imports nothing
+ * but the numbers the documents promise, so a tool can read it wherever it
+ * is.
  *
  * WHEN THE TEXT CHANGES, THE VERSION IS RAISED. Each entry below carries a
  * fingerprint of everything its text is made of: the entries of the message
@@ -232,8 +236,8 @@ export function documentVersions(
 
 /**
  * The setting that tells the service each version, in the API's
- * configuration and in a deployment's settings file
- * (`deploy/settings.example.env`).
+ * configuration. A deployment's web image build sets each from this file
+ * (deploy/tools/settings.mjs), and refuses one given to it that differs.
  */
 export const documentVersionSettings = {
   terms: 'DOCUMENT_TERMS_VERSION',
@@ -243,7 +247,8 @@ export const documentVersionSettings = {
 
 /**
  * The three settings with the current versions as their values: what a
- * deployment whose service serves the published text is configured with.
+ * deployment's API is configured with, by deploy/tools/settings.mjs, in the
+ * same build that renders the pages.
  */
 export function documentVersionVariables(
   history: DocumentHistory = documentHistory,
@@ -255,6 +260,21 @@ export function documentVersionVariables(
     DOCUMENT_AGE_DECLARATION_VERSION: versions.ageDeclaration,
   };
 }
+
+/**
+ * The names of the two `<meta>` elements by which each document's page says
+ * which document it is and the version of the text it was built from (task
+ * 6.1 of `add-terms-and-privacy-notice`). They are for checks, not readers:
+ * a deployment's build compares them with the versions it gives the API
+ * (deploy/tools/export-site.mjs), and the one-origin journey compares them
+ * with the versions the API serves. A draft's page carries them too. It still
+ * shows no version and presents nothing as in force: a `<meta>` element is
+ * not shown.
+ */
+export const documentPageMeta = {
+  document: 'document-id',
+  version: 'document-version',
+} as const;
 
 const DRAFT_LABEL = /^draft-[1-9][0-9]*$/;
 const DATED_LABEL = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;

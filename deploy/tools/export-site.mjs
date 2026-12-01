@@ -21,12 +21,14 @@
 // The export is then checked: every page closed to search engines, the
 // configured name shown and not the message catalogue's own, both documents
 // there with the details of the person responsible as text and presented as
-// the purpose says, no robots.txt, and no address of a development machine.
+// the purpose says, each page built from the text at the version the API
+// beside it is told, the privacy notice naming the company that delivers the
+// API's emails, no robots.txt, and no address of a development machine.
 import { spawnSync } from 'node:child_process';
 import { cpSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
-import { anyDraftVersion } from '../../packages/i18n/src/documents/versions.ts';
+import { anyDraftVersion, documentPageMeta } from '../../packages/i18n/src/documents/versions.ts';
 import { en } from '../../packages/i18n/src/en.ts';
 import {
   RESPONSIBLE_PERSON_CITY_SETTING,
@@ -35,6 +37,8 @@ import {
 import {
   ExportError,
   requireDocumentPages,
+  requireDocumentVersions,
+  requireEmailCompanyNamed,
   requireEveryPageNotIndexable,
   requireNoDevelopmentAddress,
   requireNoRobotsFile,
@@ -107,6 +111,26 @@ function main() {
     draft: drafts,
     purpose,
   });
+  // The API beside these pages is told the versions and the email sender in
+  // `settings`, by the same tool in the same build (settings.mjs api-env):
+  // the pages must be the text at those versions, and the notice must name
+  // that sender's company (task 6.1 of add-terms-and-privacy-notice).
+  const pageOf = (address) => `${address.slice(1)}.html`;
+  requireDocumentVersions(
+    directory,
+    {
+      [pageOf(DOCUMENT_PATHS.terms)]: {
+        document: 'terms',
+        version: settings.documents.terms.version,
+      },
+      [pageOf(DOCUMENT_PATHS.privacyNotice)]: {
+        document: 'privacyNotice',
+        version: settings.documents.privacyNotice.version,
+      },
+    },
+    documentPageMeta,
+  );
+  requireEmailCompanyNamed(directory, pageOf(DOCUMENT_PATHS.privacyNotice), settings.emailCompany);
   requireNoRobotsFile(directory);
   requireNoDevelopmentAddress(directory);
   console.log(

@@ -32,8 +32,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 
+import { documentPageMeta, documentVersions } from '../../packages/i18n/src/documents/versions.ts';
 import { en } from '../../packages/i18n/src/en.ts';
-import { readableTextOf } from '../tools/check-export.mjs';
+import { metaElementsOf, readableTextOf } from '../tools/check-export.mjs';
 
 const root = path.join(import.meta.dirname, '..', '..');
 const scratch = mkdtempSync(path.join(tmpdir(), 'exports-test-'));
@@ -134,9 +135,48 @@ describe("a deployment's site export, today", () => {
       // No version is presented as in force.
       assert.doesNotMatch(text, /in force since/);
     }
+    // Each page names, for the checks, which document and version of the
+    // text it was built from: the versions held with the text, which the
+    // API beside it is told (task 6.1 of add-terms-and-privacy-notice).
+    for (const [page, document] of [
+      ['terms.html', 'terms'],
+      ['privacy.html', 'privacyNotice'],
+    ]) {
+      const meta = metaElementsOf(readFileSync(path.join(output, page), 'utf8'));
+      assert.deepEqual(
+        meta.filter(([each]) => Object.values(documentPageMeta).includes(each)),
+        [
+          [documentPageMeta.document, document],
+          [documentPageMeta.version, documentVersions()[document]],
+        ],
+        page,
+      );
+    }
     for (const value of [name, 'Rhea', city, 'help@example.com']) {
       assert.ok(!result.output.includes(value), value);
     }
+  });
+
+  it("stops before building anything when it is given a document version that is not the text's", () => {
+    const output = path.join(scratch, 'site-deployment-other-version');
+    const result = exportWith(
+      'export-site.mjs',
+      {
+        ...settingsWith("Rhea D'Souza", 'Anaïs Town'),
+        DOCUMENT_PRIVACY_NOTICE_VERSION: 'deliberately-different-1',
+      },
+      output,
+      undefined,
+    );
+    assert.equal(result.status, 1, result.output.slice(-3000));
+    assert.match(
+      result.output,
+      new RegExp(
+        `- DOCUMENT_PRIVACY_NOTICE_VERSION is given, and is not the version of the privacy notice in this commit, ${documentVersions().privacyNotice}\\.`,
+      ),
+    );
+    assert.doesNotMatch(result.output, /deliberately-different-1|This image is for/);
+    assert.throws(() => readdirSync(output), /ENOENT/);
   });
 
   it('stops, saying why and repeating no value, when the reply time is longer than a full answer', () => {

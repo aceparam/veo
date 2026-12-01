@@ -13,7 +13,10 @@ import {
   developmentAddressesIn,
   ExportError,
   readableTextOf,
+  metaElementsOf,
   requireDocumentPages,
+  requireDocumentVersions,
+  requireEmailCompanyNamed,
   requireEveryPageNotIndexable,
   requireNoDevelopmentAddress,
   requireNoDocumentWording,
@@ -33,6 +36,9 @@ import {
 import {
   apiVariables,
   DEFAULT_MINIMUM_VERSION,
+  DOCUMENT_VERSION_NAMES,
+  EMAIL_SENDER,
+  emailCompanyNameOf,
   imageBuildArguments,
   memberBuildVariables,
   readSettings,
@@ -41,8 +47,16 @@ import {
   wordingBuildVariables,
 } from '../deploy/tools/settings.mjs';
 import { documentsEn } from '../packages/i18n/src/documents/en.ts';
-import { documentVersionVariables } from '../packages/i18n/src/documents/versions.ts';
+import {
+  documentPageMeta,
+  documentVersionVariables,
+} from '../packages/i18n/src/documents/versions.ts';
 import { en } from '../packages/i18n/src/en.ts';
+import {
+  companies,
+  deploymentFacts,
+  emailSenderCompanies,
+} from '../packages/i18n/src/facts/deployment-facts.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const script = path.join(root, 'deploy', 'tools', 'settings.mjs');
@@ -118,31 +132,89 @@ describe('the deployment settings', () => {
     }
   });
 
-  it('leave sign-up unavailable until all three document versions are given', () => {
-    const without = apiVariables(readSettings(valid));
-    assert.deepEqual(
-      Object.keys(without).filter((name) => name.startsWith('DOCUMENT_')),
-      [],
-    );
-
-    const settings = readSettings({
-      ...valid,
-      DOCUMENT_TERMS_VERSION: 'draft-1',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: '2026-12-01',
-      DOCUMENT_AGE_DECLARATION_VERSION: 'draft-2',
-    });
-    const api = apiVariables(settings);
-    assert.equal(api.DOCUMENT_TERMS_VERSION, 'draft-1');
-    assert.equal(api.DOCUMENT_PRIVACY_NOTICE_VERSION, '2026-12-01');
-    assert.equal(api.DOCUMENT_AGE_DECLARATION_VERSION, 'draft-2');
+  // Task 6.1 of add-terms-and-privacy-notice: the versions are not typed.
+  // The API is told the versions of the text in this checkout, which the
+  // pages beside it are rendered from in the same build.
+  it('tell the API the versions of the text in this commit, and where its two pages are, with no version given', () => {
+    const held = documentVersionVariables();
+    const api = apiVariables(readSettings(valid));
+    assert.equal(api.DOCUMENT_TERMS_VERSION, held.DOCUMENT_TERMS_VERSION);
+    assert.equal(api.DOCUMENT_PRIVACY_NOTICE_VERSION, held.DOCUMENT_PRIVACY_NOTICE_VERSION);
+    assert.equal(api.DOCUMENT_AGE_DECLARATION_VERSION, held.DOCUMENT_AGE_DECLARATION_VERSION);
     // The documents are read on the public site, at the same domain.
     assert.equal(api.DOCUMENT_TERMS_URL, 'https://example.com/terms');
     assert.equal(api.DOCUMENT_PRIVACY_NOTICE_URL, 'https://example.com/privacy');
+    assert.equal(
+      apiVariables(readSettings({ ...valid, DOMAIN: 'localhost' })).DOCUMENT_PRIVACY_NOTICE_URL,
+      'https://localhost/privacy',
+    );
+    // The names are the ones the API reads, and none is a setting any more.
+    assert.deepEqual(DOCUMENT_VERSION_NAMES, Object.keys(held));
+    for (const name of DOCUMENT_VERSION_NAMES) assert.ok(!SETTING_NAMES.includes(name), name);
+    // Nor a build argument: the image's build takes them from the text too.
+    assert.ok(
+      !Object.keys(imageBuildArguments(readSettings(valid))).some((name) =>
+        name.startsWith('DOCUMENT_'),
+      ),
+    );
+  });
 
-    const message = problemsOf({ ...valid, DOCUMENT_TERMS_VERSION: 'draft-1' });
-    assert.match(message, /- DOCUMENT_PRIVACY_NOTICE_VERSION is not set/);
-    assert.match(message, /- DOCUMENT_AGE_DECLARATION_VERSION is not set/);
-    assert.doesNotMatch(message, /- DOCUMENT_TERMS_VERSION/);
+  it('accept a version given that is the one held with the text, and change nothing for it', () => {
+    const held = documentVersionVariables();
+    assert.deepEqual(
+      apiVariables(readSettings({ ...valid, ...held })),
+      apiVariables(readSettings(valid)),
+    );
+    // Spaces around it, as a settings file may leave them, are not a difference.
+    assert.equal(
+      apiVariables(
+        readSettings({ ...valid, DOCUMENT_TERMS_VERSION: ` ${held.DOCUMENT_TERMS_VERSION} ` }),
+      ).DOCUMENT_TERMS_VERSION,
+      held.DOCUMENT_TERMS_VERSION,
+    );
+  });
+
+  it('refuse a version given that is not the one held with the text, naming the setting and the version of the text', () => {
+    const held = documentVersionVariables();
+    for (const name of DOCUMENT_VERSION_NAMES) {
+      for (const given of ['deliberately-different-1', 'draft-0', '2026-12-05', 'draft 1', "'x'"]) {
+        const message = problemsOf({ ...valid, [name]: given });
+        assert.match(
+          message,
+          new RegExp(
+            `- ${name} is given, and is not the version of the (terms|privacy notice|age declaration) in this commit, ${held[name]}\\. A deployment takes each version from packages/i18n/src/documents/versions\\.ts, the text its pages are built from: leave ${name} out`,
+          ),
+          `${name}=${given}`,
+        );
+        // The value given is not repeated, and nothing else is said to be wrong.
+        assert.ok(!message.includes(given), given);
+        assert.equal(message.split('\n').filter((line) => line.startsWith('- ')).length, 1);
+      }
+    }
+    // What CI's image was built with before this change is refused, each.
+    const message = problemsOf({
+      ...valid,
+      DOCUMENT_TERMS_VERSION: 'ci-terms-1',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'ci-privacy-1',
+      DOCUMENT_AGE_DECLARATION_VERSION: 'ci-age-1',
+    });
+    assert.equal(message.split('\n').filter((line) => line.startsWith('- ')).length, 3);
+  });
+
+  it('tell the API the real email sender, and only one whose company the privacy notice names', () => {
+    const settings = readSettings(valid);
+    assert.equal(EMAIL_SENDER, 'resend');
+    assert.equal(apiVariables(settings).EMAIL_SENDER, EMAIL_SENDER);
+    // The company is the one the facts give that sender, by the name the notice uses.
+    const company = companies[emailSenderCompanies[EMAIL_SENDER]];
+    assert.equal(settings.emailCompany, deploymentFacts[company.name].value);
+    assert.equal(settings.emailCompany, 'Resend');
+    assert.equal(emailCompanyNameOf(EMAIL_SENDER), settings.emailCompany);
+    // A sender the facts name no company for has none: the development one,
+    // which sends nothing, and any other name.
+    for (const sender of ['development', 'another-service', 'toString', '__proto__']) {
+      assert.equal(emailCompanyNameOf(sender), undefined, sender);
+    }
   });
 
   it('refuse a version the API would refuse, or that could not be written on one line', () => {
@@ -155,15 +227,6 @@ describe('the deployment settings', () => {
         .MINIMUM_VERSION_ANDROID,
       '1.4.0',
     );
-    const documents = {
-      DOCUMENT_TERMS_VERSION: 'draft-1',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-1',
-      DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
-    };
-    for (const version of ['draft 1', 'draft#1', '$HOME', "draft'1", '"draft"', 'a'.repeat(65)]) {
-      const message = problemsOf({ ...valid, ...documents, DOCUMENT_TERMS_VERSION: version });
-      assert.match(message, /- DOCUMENT_TERMS_VERSION must be/, version);
-    }
   });
 
   it('give the API only values that can be written as NAME=value and read back unchanged', () => {
@@ -172,9 +235,6 @@ describe('the deployment settings', () => {
         ...valid,
         PRODUCT_NAME: 'Example-Name 2 Three',
         CONTACT_EMAIL: 'pilot.help+one%two@example.com',
-        DOCUMENT_TERMS_VERSION: 'draft-1',
-        DOCUMENT_PRIVACY_NOTICE_VERSION: '2026-12-01',
-        DOCUMENT_AGE_DECLARATION_VERSION: 'v1.0_final',
       }),
     );
     for (const [name, value] of Object.entries(api)) {
@@ -508,11 +568,9 @@ describe('the deployment settings', () => {
     // The person and the city are examples too, and say so.
     assert.match(example, /^RESPONSIBLE_PERSON_NAME=Asha Example Person$/m);
     assert.match(example, /^RESPONSIBLE_PERSON_CITY=Example City$/m);
-    // The document versions are the ones held with the text.
-    const versions = documentVersionVariables();
-    for (const [name, version] of Object.entries(versions)) {
-      assert.match(example, new RegExp(`^${name}=${version}$`, 'm'), name);
-    }
+    // The document versions are not settings: the file says so, and sets none.
+    assert.doesNotMatch(example, /^DOCUMENT_/m);
+    assert.match(example, /are not\n# settings\. Every build takes them from the text itself/);
   });
 });
 
@@ -539,20 +597,10 @@ describe('the settings command', () => {
       '--build-arg=HSTS_MAX_AGE=86400',
       '--build-arg=MINIMUM_VERSION_ANDROID=0.1.0',
       '--build-arg=MINIMUM_VERSION_IOS=0.1.0',
-      // The example file gives the versions held with the text: both
-      // documents were rewritten after the reviews of their first drafts.
-      '--build-arg=DOCUMENT_TERMS_VERSION=draft-2',
-      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-5',
-      '--build-arg=DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
-    // With every setting given, every setting is a build argument.
-    const everything = readSettings({
-      ...valid,
-      DOCUMENT_TERMS_VERSION: 'draft-1',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-1',
-      DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
-    });
-    assert.deepEqual(Object.keys(imageBuildArguments(everything)), SETTING_NAMES);
+    // Every setting is a build argument, and the document versions are not:
+    // the image's build takes them from the text in its own checkout.
+    assert.deepEqual(Object.keys(imageBuildArguments(readSettings(valid))), SETTING_NAMES);
   });
 
   it('names, in the web image definition, every build argument it prints', () => {
@@ -577,11 +625,12 @@ describe('the settings command', () => {
       'EMAIL_FROM=signin@example.com',
       'MINIMUM_VERSION_ANDROID=0.1.0',
       'MINIMUM_VERSION_IOS=0.1.0',
-      'DOCUMENT_TERMS_VERSION=draft-2',
+      // The versions of the text in this commit, which nobody typed.
+      `DOCUMENT_TERMS_VERSION=${documentVersionVariables().DOCUMENT_TERMS_VERSION}`,
       'DOCUMENT_TERMS_URL=https://example.com/terms',
-      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-5',
+      `DOCUMENT_PRIVACY_NOTICE_VERSION=${documentVersionVariables().DOCUMENT_PRIVACY_NOTICE_VERSION}`,
       'DOCUMENT_PRIVACY_NOTICE_URL=https://example.com/privacy',
-      'DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
+      `DOCUMENT_AGE_DECLARATION_VERSION=${documentVersionVariables().DOCUMENT_AGE_DECLARATION_VERSION}`,
     ]);
     // The name and city of the person responsible are not among them.
     assert.doesNotMatch(stdout, /RESPONSIBLE_PERSON|Asha|Example City/);
@@ -628,6 +677,23 @@ describe('the settings command', () => {
       assert.equal(refused.stdout, '');
       assert.doesNotMatch(refused.stderr, /Unpublished/);
       assert.doesNotMatch(refused.stderr, new RegExp(`\\b${CATALOGUE_NAME}\\b`, 'i'));
+    }
+
+    // A document version that is not the text's stops both commands, so the
+    // web image's build stops at the step that writes the API's settings
+    // (deploy/web.Dockerfile declares the three only there), before any image
+    // exists, and prints nothing for the API.
+    for (const command of ['build-args', 'api-env']) {
+      const different = run([command], {
+        ...valid,
+        DOCUMENT_PRIVACY_NOTICE_VERSION: 'ci-privacy-1',
+      });
+      assert.equal(different.status, 1, command);
+      assert.match(
+        different.stderr,
+        /- DOCUMENT_PRIVACY_NOTICE_VERSION is given, and is not the version of the privacy notice in this commit/,
+      );
+      assert.equal(different.stdout, '');
     }
 
     const noFile = run(['api-env', path.join(root, 'deploy', 'no-such-settings.env')]);
@@ -1111,6 +1177,130 @@ describe('the check of the document pages in the site export', () => {
         },
       );
     }
+  });
+
+  // Task 6.1: each document's page is the text at the version the API is
+  // told, and the notice names the company that delivers the API's emails.
+  describe('the versions and the email company', () => {
+    const meta = (name, content) => `<meta name="${name}" content="${content}"/>`;
+    const documentPage = (id, version, body = 'Resend delivers our emails.') =>
+      `<!DOCTYPE html><html><head><title>A document</title>${meta('robots', 'noindex, nofollow')}${meta(documentPageMeta.document, id)}${meta(documentPageMeta.version, version)}</head><body><main><p>${body}</p></main></body></html>`;
+    const expected = {
+      'terms.html': { document: 'terms', version: 'draft-2' },
+      'privacy.html': { document: 'privacyNotice', version: 'draft-5' },
+    };
+
+    it('reads every meta element of a page by its name, decoded', () => {
+      assert.deepEqual(metaElementsOf(documentPage('terms', 'draft-2')), [
+        ['robots', 'noindex, nofollow'],
+        ['document-id', 'terms'],
+        ['document-version', 'draft-2'],
+      ]);
+      assert.deepEqual(metaElementsOf('<meta content="a&amp;b" name="x">'), [['x', 'a&b']]);
+      assert.deepEqual(metaElementsOf('<meta charset="utf-8"/>'), []);
+    });
+
+    it('accept pages at the versions the API is told', () => {
+      const directory = exportWith({
+        'terms.html': documentPage('terms', 'draft-2'),
+        'privacy.html': documentPage('privacyNotice', 'draft-5'),
+      });
+      assert.doesNotThrow(() => requireDocumentVersions(directory, expected, documentPageMeta));
+    });
+
+    it('refuse a page at another version, of another document, without one or with two', () => {
+      for (const [files, problem] of [
+        [
+          {
+            'terms.html': documentPage('terms', 'draft-1'),
+            'privacy.html': documentPage('privacyNotice', 'draft-5'),
+          },
+          /- terms\.html says its document-version is draft-1, and the API is told draft-2/,
+        ],
+        [
+          {
+            'terms.html': documentPage('privacyNotice', 'draft-2'),
+            'privacy.html': documentPage('privacyNotice', 'draft-5'),
+          },
+          /- terms\.html says its document-id is privacyNotice, and the API is told terms/,
+        ],
+        [
+          {
+            'terms.html': documentPage('terms', 'draft-2'),
+            'privacy.html': '<html><head></head><body>No meta.</body></html>',
+          },
+          /- privacy\.html does not say its document-id/,
+        ],
+        [
+          {
+            'terms.html': documentPage('terms', 'draft-2').replace(
+              '</head>',
+              `${meta(documentPageMeta.version, 'draft-2')}</head>`,
+            ),
+            'privacy.html': documentPage('privacyNotice', 'draft-5'),
+          },
+          /- terms\.html says its document-version is draft-2 and draft-2/,
+        ],
+        [{ 'terms.html': documentPage('terms', 'draft-2') }, /- there is no privacy\.html/],
+      ]) {
+        assert.throws(
+          () => requireDocumentVersions(exportWith(files), expected, documentPageMeta),
+          (error) => {
+            assert.ok(error instanceof ExportError);
+            assert.match(error.message, /does not show the versions the API is told:/);
+            assert.match(error.message, problem);
+            assert.match(error.message, /Nothing is shipped from it\.$/);
+            return true;
+          },
+        );
+      }
+    });
+
+    it('refuse a privacy notice that does not name the email company, as a word a person reads', () => {
+      const named = exportWith({ 'privacy.html': documentPage('privacyNotice', 'draft-5') });
+      assert.doesNotThrow(() => requireEmailCompanyNamed(named, 'privacy.html', 'Resend'));
+      for (const body of [
+        'Another company delivers our emails.',
+        // Part of another word, or only in a script, is not naming it.
+        'Resending is not naming it.',
+        'Nothing.<script>var c="Resend";</script>',
+      ]) {
+        const directory = exportWith({
+          'privacy.html': documentPage('privacyNotice', 'draft-5', body),
+        });
+        assert.throws(
+          () => requireEmailCompanyNamed(directory, 'privacy.html', 'Resend'),
+          /privacy\.html does not name Resend, the company that delivers the emails of the sender the API is told to use/,
+          body,
+        );
+      }
+      assert.throws(
+        () => requireEmailCompanyNamed(exportWith({ 'terms.html': 'x' }), 'privacy.html', 'Resend'),
+        ExportError,
+      );
+    });
+
+    it('are made by the site export, with the versions and the company the API is told', () => {
+      const text = readFileSync(path.join(root, 'deploy', 'tools', 'export-site.mjs'), 'utf8');
+      assert.match(text, /requireDocumentVersions\(\n\s+directory,/);
+      assert.match(text, /version: settings\.documents\.terms\.version,/);
+      assert.match(text, /version: settings\.documents\.privacyNotice\.version,/);
+      assert.match(text, /\n\s+documentPageMeta,\n\s+\);/);
+      assert.match(
+        text,
+        /requireEmailCompanyNamed\(directory, pageOf\(DOCUMENT_PATHS\.privacyNotice\), settings\.emailCompany\);/,
+      );
+      // And the API is told what the export was checked against: the web
+      // image's build writes the API's settings with the same tool, after both
+      // exports, in the same stage.
+      const definition = readFileSync(path.join(root, 'deploy', 'web.Dockerfile'), 'utf8');
+      const site = definition.indexOf('RUN node deploy/tools/export-site.mjs /exports/site');
+      const api = definition.indexOf(
+        'RUN node deploy/tools/settings.mjs api-env > /exports/api-settings.env',
+      );
+      assert.ok(site > 0 && api > site);
+      assert.equal(definition.slice(site, api).match(/^FROM /gm), null);
+    });
   });
 
   it('is made by the site export on both pages, with the name, the city and the contact address', () => {

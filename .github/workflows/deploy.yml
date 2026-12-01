@@ -29,9 +29,12 @@
 #                    by nothing else), CONTACT_EMAIL, and SERVER_ADDRESS
 #                    (for monitor.yml only).
 #                    Variables, which are not secret: CONTACT_REPLY_DAYS,
-#                    HSTS_MAX_AGE, MINIMUM_VERSION_ANDROID,
-#                    MINIMUM_VERSION_IOS and the three DOCUMENT_ versions.
-#                    Each is described in deploy/settings.example.env.
+#                    HSTS_MAX_AGE, MINIMUM_VERSION_ANDROID and
+#                    MINIMUM_VERSION_IOS. Each is described in
+#                    deploy/settings.example.env. The versions of the terms,
+#                    the privacy notice and the age declaration are not
+#                    settings: the image build takes them from the text in
+#                    the commit it builds.
 #   production       used by `deploy` and by NOTHING ELSE, in any workflow.
 #                    Limited to the main branch, the founder as its only
 #                    required reviewer, administrators not exempt. Secrets:
@@ -161,7 +164,9 @@ jobs:
       # otherwise, so its site shows the terms and the privacy notice with
       # the real details, as drafts while any version is a draft and
       # published once none is, and the build stops while they cannot be
-      # shown so.
+      # shown so. The versions are not passed: the build takes them from the
+      # text in this commit, for the pages and for the API alike, and stops
+      # if a page does not show the version the API is told.
       - name: Build the web image
         env:
           DOMAIN: ${{ secrets.DOMAIN }}
@@ -173,9 +178,6 @@ jobs:
           HSTS_MAX_AGE: ${{ vars.HSTS_MAX_AGE || '86400' }}
           MINIMUM_VERSION_ANDROID: ${{ vars.MINIMUM_VERSION_ANDROID }}
           MINIMUM_VERSION_IOS: ${{ vars.MINIMUM_VERSION_IOS }}
-          DOCUMENT_TERMS_VERSION: ${{ vars.DOCUMENT_TERMS_VERSION }}
-          DOCUMENT_PRIVACY_NOTICE_VERSION: ${{ vars.DOCUMENT_PRIVACY_NOTICE_VERSION }}
-          DOCUMENT_AGE_DECLARATION_VERSION: ${{ vars.DOCUMENT_AGE_DECLARATION_VERSION }}
         run: >-
           docker build --quiet --provenance=false --file deploy/web.Dockerfile
           --build-arg DOMAIN
@@ -187,9 +189,6 @@ jobs:
           --build-arg HSTS_MAX_AGE
           --build-arg MINIMUM_VERSION_ANDROID
           --build-arg MINIMUM_VERSION_IOS
-          --build-arg DOCUMENT_TERMS_VERSION
-          --build-arg DOCUMENT_PRIVACY_NOTICE_VERSION
-          --build-arg DOCUMENT_AGE_DECLARATION_VERSION
           --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           --label "org.opencontainers.image.revision=$GITHUB_SHA"
           --tag "$REGISTRY/pilot-web:$GITHUB_SHA" .

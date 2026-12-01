@@ -169,9 +169,13 @@ describe('the container arrangement the server runs', () => {
         CONTACT_REPLY_DAYS: '3',
       }),
     );
+    // (The addresses of the app and of the two documents' pages are where
+    // people are sent, not where email goes.)
     assert.deepEqual(
       Object.keys(settings).filter(
-        (name) => /RESEND|EMAIL_(API|URL|HOST)|_URL$/.test(name) && name !== 'MEMBER_APP_URL',
+        (name) =>
+          /RESEND|EMAIL_(API|URL|HOST)|_URL$/.test(name) &&
+          !['MEMBER_APP_URL', 'DOCUMENT_TERMS_URL', 'DOCUMENT_PRIVACY_NOTICE_URL'].includes(name),
       ),
       [],
     );
@@ -417,7 +421,7 @@ describe("the server's scripts", () => {
     const listed = /^API_SETTING_NAMES=\(\n((?: {2}[A-Z_]+\n)+)\)$/m.exec(lib)?.[1];
     assert.ok(listed, 'lib.sh holds no list of setting names');
     const names = listed.trim().split(/\s+/);
-    // Everything the tool can produce: with the document versions, and without.
+    // Everything the tool can produce: the document versions are always there.
     const withDocuments = apiVariables(
       readSettings({
         DOMAIN: 'example.com',
@@ -426,9 +430,6 @@ describe("the server's scripts", () => {
         RESPONSIBLE_PERSON_CITY: 'Example City',
         CONTACT_EMAIL: 'help@example.com',
         CONTACT_REPLY_DAYS: '3',
-        DOCUMENT_TERMS_VERSION: '1',
-        DOCUMENT_PRIVACY_NOTICE_VERSION: '1',
-        DOCUMENT_AGE_DECLARATION_VERSION: '1',
       }),
     );
     assert.deepEqual([...names].sort(), Object.keys(withDocuments).sort());
@@ -1395,6 +1396,26 @@ describe('the workflows', () => {
     }
   });
 
+  // Task 6.1 of add-terms-and-privacy-notice: the versions of the documents
+  // come from the text in the commit an image is built from, in CI as in a
+  // deploy. A workflow that passed one would either repeat it or contradict
+  // it, and the second stops the build.
+  it('pass no document version to an image build: the build takes them from the text', () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    for (const { file, text } of workflows) {
+      const mentions = text
+        .split('\n')
+        .filter((line) => /DOCUMENT_/.test(line) && !line.trim().startsWith('#'));
+      assert.deepEqual(mentions, [], file);
+    }
+    for (const name of Object.keys(documentVersionVariables())) {
+      assert.ok(!SETTING_NAMES.includes(name), name);
+    }
+  });
+
   it('build the web image without a setting on a command line, and hold no secret of the running service', () => {
     const build = jobOf(deploy, 'build');
     assert.doesNotMatch(build, /--build-arg \w+=/);
@@ -1929,9 +1950,6 @@ describe("the founder's provisioning checklist", () => {
     assert.deepEqual(named(settings), [
       'CONTACT_EMAIL',
       'CONTACT_REPLY_DAYS',
-      'DOCUMENT_AGE_DECLARATION_VERSION',
-      'DOCUMENT_PRIVACY_NOTICE_VERSION',
-      'DOCUMENT_TERMS_VERSION',
       'DOMAIN',
       'HSTS_MAX_AGE',
       'PRODUCT_NAME',
@@ -1961,14 +1979,15 @@ describe("the founder's provisioning checklist", () => {
     }
     assert.match(settings, /\*\*each is typed here and nowhere else\*\*/);
     assert.match(settings, /No home address is entered\s+anywhere/);
-    // The versions it has the founder enter are the ones held with the text.
-    for (const [name, version] of Object.entries(documentVersionVariables())) {
-      assert.match(
-        settings,
-        new RegExp(`^ {4}\\| \`${name}\` +\\| \`${version}\` +\\|$`, 'm'),
-        name,
-      );
+    // The founder enters no document version: each deploy takes them from
+    // the text (task 6.1 of add-terms-and-privacy-notice), and the step says so.
+    for (const name of Object.keys(documentVersionVariables())) {
+      assert.doesNotMatch(settings, new RegExp(name), name);
     }
+    assert.match(
+      settings,
+      /\*\*The versions of the terms, the privacy notice and the age declaration\s+are not entered anywhere\.\*\*/,
+    );
     assert.match(settings, /typed here and\s+nowhere\s+else/);
     assert.match(settings, /rule `main`\. \*\*No\*\* required reviewers/);
     // Monitoring needs the server's address too, and is told where it lives.
@@ -2112,7 +2131,9 @@ describe("the founder's provisioning checklist", () => {
     for (const optional of ['MINIMUM_VERSION_ANDROID', 'MINIMUM_VERSION_IOS', 'FOUNDER_LOGIN']) {
       wanted.delete(optional);
     }
-    assert.ok(wanted.size >= 12, [...wanted].join(' '));
+    assert.ok(wanted.size >= 11, [...wanted].join(' '));
+    // No document version: each deploy takes them from the text.
+    assert.ok(![...wanted].some((name) => name.startsWith('DOCUMENT_')), [...wanted].join(' '));
     assert.ok(wanted.has('PRODUCT_NAME'));
     assert.ok(wanted.has('RESPONSIBLE_PERSON_NAME'));
     assert.ok(wanted.has('RESPONSIBLE_PERSON_CITY'));

@@ -456,7 +456,12 @@ only this arrangement can show is tested around it: no preflight and no
 request to another origin, the account read with the cookie and no `Origin`
 header, the security headers in force without breaking the app, the session
 surviving a restart of the API, an email in flight still handed over when
-the API is stopped, and the app refusing to be framed.
+the API is stopped, and the app refusing to be framed. And the documents:
+each link of the sign-up screen opens the page at the version the API serves
+(its `document-version` meta element), which is the version held with the
+text in this checkout, nobody having typed it; the privacy notice names the
+company of the email sender the API runs with; and the tool that writes the
+API's settings in the web image build refuses a version that differs.
 
 It needs the two images, named by `API_IMAGE` and `WEB_IMAGE` (by default
 `app-api:ci` and `app-web:ci`), with the web image built for the domain
