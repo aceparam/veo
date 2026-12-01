@@ -15,9 +15,15 @@ change stays open until a person has checked it on real phones, which needs
 the product deployed. A third change, `deploy-invite-only-pilot`, is being
 applied: everything that needs no account is built and tested with real
 containers, and the rest waits for the founder's accounts (its `tasks.md`
-marks those tasks "Founder"). A fourth, `add-terms-and-privacy-notice`, is
-planned and reviewed but not approved; do not build it until the user
-approves it. There are no other member features. Nothing is deployed except
+marks those tasks "Founder"). A fourth, `add-terms-and-privacy-notice`,
+approved on 2026-11-30, is being applied: the facts and the inventory the
+notice is written from are built, and the two texts are drafted and under
+review; nothing is published, and the texts are drafts until the founder
+approves them; a deployment shows them marked as drafts until then. The
+pages, the links to them, the invitation safeguard and the command that
+emails every member are built. The deployed API takes the document versions
+from the catalogue in the same build as the pages, so the founder types
+none, and the build stops if a page's version differs from the API's. There are no other member features. Nothing is deployed except
 a non-indexable preview of the public site on GitHub Pages: no server, no
 database and no domain exist yet, and neither the deploy workflow nor the
 monitoring workflow has ever run.
@@ -27,9 +33,9 @@ monitoring workflow has ever run.
 | `apps/api` | The API: Hono on Node, Postgres 16 through Drizzle. The only path to data. Routes live under `/v1` and change additively only, because installed app versions stay in use for months. |
 | `apps/member` | The member app: one Expo (React Native) codebase for Android, iOS and web. The shell (start-up, cannot-connect, update-required) and the sign-in screens: invitation, sign-up, sign-in, code entry, account, delete account. |
 | `apps/site` | The public site: Next.js, statically rendered. A landing page and a not-found page. |
-| `packages/contract` | zod schemas, error codes and the published OpenAPI baseline, shared by server and clients. |
+| `packages/contract` | zod schemas, error codes, the periods the service enforces and the published OpenAPI baseline, shared by server and clients. |
 | `packages/api-client` | The typed API client both surfaces use. |
-| `packages/i18n` | Message catalogues, English first. All wording shown to people comes from here. |
+| `packages/i18n` | Message catalogues, English first. All wording shown to people comes from here. As `@app/i18n/facts`, also the facts and the inventory of stored data that the privacy notice is written from. |
 | `deploy` | The deployment: two container images (the API; Caddy with both static exports), the container arrangement, the scripts that live on the server, the monitoring checks, the founder's provisioning checklist (`PROVISIONING.md`) and the runbook (`RUNBOOK.md`). |
 
 Each of these has a README with its rules and layout; read it before changing
@@ -39,9 +45,14 @@ decisions and, under `## Review`, what was left open.
 
 - Personal data is stored: email address, the agreements given at sign-up,
   sessions, account events, a closed-account record kept 180 days after
-  deletion, and day-long counters that limit abuse. The specs
+  deletion, day-long counters that limit abuse, and which notices were
+  emailed to each member (kept with the account). The specs
   (`member-sign-in`, `member-account`) say what each is for and when it is
-  removed; a change that stores anything new says the same in its spec.
+  removed; a change that stores anything new says the same in its spec,
+  adds it to the inventory in `packages/i18n/src/facts`, changes the
+  privacy notice (a new version, whose members are told as the terms
+  promise), and maps each new database column in `apps/api/test/support/stored-data.ts`; a test fails
+  on a column that is neither mapped nor marked as not personal data.
 - Sign-in is our own code, not a bought service. Read `apps/api/README.md`
   and the change's `design.md` before touching it: answers must not reveal
   whether an address is a member, secrets are stored only as hashes, and
@@ -50,11 +61,11 @@ decisions and, under `## Review`, what was left open.
   sender that prints to its own output and refuses to start on an address
   other machines can reach. The container image can only use the real
   sender (Resend), which refuses to start without a real signing key, the
-  trusted caller's-address header and full verification of the database's
-  certificate. No email has yet been sent through the real service.
+  trusted caller's-address header, full verification of the database's
+  certificate and a product name that is not the codename. No email has yet been sent through the real service.
 - Deployment rules, from `deploy/README.md` and the change's `design.md`:
-  the real domain, the server's address and the contact address are never
-  written in the repository, an issue, a pull request or a commit message;
+  the real domain, the server's address, the contact address and the name
+  the pilot runs under are never written in the repository, an issue, a pull request or a commit message;
   no secret of the running service is in GitHub at all, and none is ever
   pasted into a conversation (the founder types them on the server); a
   deploy happens only when the founder approves it; and a change under
@@ -83,9 +94,14 @@ decisions and, under `## Review`, what was left open.
 - The member web app is known to be heavier than the web performance budget.
   The user chose to keep one codebase for Android, iOS and web for now; the
   measurement and the reasons are in the archived change's `design.md`.
-- "Veo" is a codename with a known trademark conflict. Its display name is
-  written once, in the `product.name` entry of `packages/i18n`; never write it
-  anywhere else in code. Internal packages use the neutral scope `@app/*`.
+- "Veo" is a codename and not the product's name. It is written once in
+  code, as the `product.name` entry of `packages/i18n`, which is the default
+  of every build given no other name; never write it anywhere else in code.
+  The name a deployment runs under is the build setting `PRODUCT_NAME`, a
+  secret of the GitHub environment `pilot-settings`, and is never written
+  in the repository, an issue, a pull request, a commit message or a
+  workflow log. A native Android or iOS build still shows the codename.
+  Internal packages use the neutral scope `@app/*`.
 - Every dependency and tool is pinned to an exact version.
 - Nobody has run the app on an Android or iOS device yet, and iOS has never
   been built; the only Android build is the debug package a CI job compiles.
@@ -102,6 +118,58 @@ the user's decision so that they are not lost:
   `scripts/licence-policy.mjs`, of the product name, and of the open
   questions listed in each change's `design.md`.
 - A human security specialist's review of the sign-in code.
+
+The pilot's boundary (decision 1 of `add-terms-and-privacy-notice`): at most
+ten members besides the founder, each an adult living in India whom the
+founder knows personally; run by the founder as an individual; free; no
+profiles, posts or messages; no documents uploaded. A qualified lawyer reads
+the terms and the privacy notice before any of these stops being true, and
+in any case the founder books an hour with a lawyer before 30 April 2027.
+The documents are the terms (`/terms`) and the privacy notice (`/privacy`)
+on the public site, written in `packages/i18n/src/documents` from the facts
+and the inventory; their versions, word limits and the list of claims they
+must not make are tested.
+
+Due before 13 May 2027, if the service is still running then (when more of
+India's data protection rules are expected to apply; the founder confirms
+the dates in the Gazette first):
+
+- Send the privacy notice again to every existing member.
+- Offer the documents in an Indian language.
+- Settle the log and retention rules, including the one-year log rule.
+- Check the contracts with every vendor that holds members' data.
+- Put the complaint route to the Board in the notice once it applies.
+
+Before going beyond the pilot, from the compliance review (each is owed or
+missing today):
+
+- A lawyer reads the terms and notice; a registered entity exists, or the
+  lawyer confirms the founder may continue as an individual.
+- Data protection readiness before 13 May 2027 (above).
+- The log period looked at again; unused accounts erased before any reaches
+  12 months.
+- Members asked again in the app when a version needs fresh agreement, and
+  an archive of past versions.
+- Sign-in hardened (longer codes, growing delays, the timing fix); the
+  single hand-built server replaced or accepted again.
+- An age check beyond self-declaration decided.
+- When posting ships: community rules, a grievance officer (a reply within
+  7 days), takedown, labels for AI content, and the rules restated every
+  three months.
+- A formal impact assessment before any employment document is collected.
+- A manual screen-reader pass on the web, and the accessibility standard
+  named for the member app.
+- The private request and incident lists in use.
+
+Before any app-store release, as well as the device checks above:
+
+- The final domain chosen, since the API address is compiled into the app.
+- Apple's and Google's data declarations matching the notice, with the
+  notice at a public address; age rating and audience declared as 18 and
+  over; account deletion declared.
+- A way for store reviewers to sign in to an invite-only app.
+- Android's backup excluding the stored session.
+- The document links checked on a device.
 
 ## How work happens: OpenSpec
 
@@ -216,11 +284,11 @@ Run and check:
 | `pnpm check:secrets` | Scans the history and the current files for credentials. |
 | `pnpm check:migrations` | Fails when an existing migration file changed, or a new one removes or alters structure without a `-- cannot-be-undone:` line. CI adds `--baseline-ref origin/main`. |
 | `pnpm test:images` | Tests the two container images. Needs a container daemon and the images built first, named by `API_IMAGE` and `WEB_IMAGE`; `deploy/README.md` gives the build commands. |
-| `pnpm test:arrangement` | Runs the production arrangement in containers and tests it: the server's scripts, deploying and going back, the monitoring checks. Needs root, a container daemon, the two images and `psql`; two tests are skipped where there is no system journal. |
+| `pnpm test:arrangement` | Runs the production arrangement in containers and tests it: the server's scripts, deploying and going back, the monitoring checks. Needs root, a container daemon, the two images and `psql`; the tests that read the system journal are skipped where there is none. |
 | `pnpm --filter @app/member test:one-origin` | The sign-up, sign-in and delete-account journey in a browser against the production arrangement, over HTTPS on one origin, at phone size. Same needs as `test:arrangement`, and ports 80 and 443 free. CI also runs it in WebKit at iPhone size. |
 | `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
 | `openspec validate --all --strict` | Validates the specs and changes. |
-| `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions` and `data:purge` are run the same way; `apps/api/README.md` describes each. |
+| `pnpm --filter @app/api invite:create --count 1 --founder-only` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `data:purge` and `members:notify` (one email to every member, for each case the documents promise one) are run the same way; while any document is a draft, `invite:create` asks the operator to confirm the invitation is for the founder; `apps/api/README.md` describes each. |
 
 To work on one workspace, filter: `pnpm --filter @app/api test`,
 `pnpm --filter @app/site dev`. After changing the contract, run

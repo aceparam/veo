@@ -345,8 +345,11 @@ going back past a marked migration means restoring a backup.
   alone: the database address, which is all the migrations are given, and
   the signing key with the email credential. GitHub holds no secret of the
   running service. The API's settings that are not secret travel inside
-  the web image and are copied out of it at each deploy, so one build
-  decides both. A `set-secret` script on the
+  the web image, so one build decides both. At each deploy they are read
+  out of it, each line checked against the server's list of setting names
+  and the rule for a value (the last line too; a file with a NUL byte or a
+  carriage return is refused whole), and written out again: the API is
+  given the checked lines, never the file the image printed. A `set-secret` script on the
   server generates the signing key itself without showing it, reads the
   database address and the email credential from a hidden prompt, and
   writes the file. No secret is in the start-up script, an image or a
@@ -378,8 +381,17 @@ going back past a marked migration means restoring a backup.
   certificate machinery can name a caller in its own lines, so every line
   Caddy writes passes a filter that removes those fields. The API's lines,
   which hold no address, network address, code or secret, go to the system
-  journal. The journal is set to 29 days with a new file each day, because
-  it deletes whole files: no line is then older than 30 days. An error that
+  journal. The journal is set to 179 days with a new file each day, because
+  it deletes whole files: no line is then older than 180 days, and none
+  goes before about 178. It may keep 1,000 files, since its default of 100
+  would have meant about 100 days, and 8 GB, where ordinary use is
+  estimated at about 2 GB; a flood of lines could still fill that and push
+  the oldest out early. The easiest flood is ordinary HTTPS requests: one
+  API line for each request under `/v1`, and no rate limit at the web
+  server. The size limit means the disk cannot fill; what is lost is the
+  oldest lines of every kind. `pilot-diagnose` prints the journal's size
+  and the day of its oldest line, and the weekly look reads them. (The period was 30 days until the founder's
+  decision of 2026-11-30.) An error that
   nothing caught is logged as a name and a code, never a message, and the
   process stops. No container and no process on the server may write a
   crash dump, which would hold addresses and secrets. The database's own
@@ -443,8 +455,16 @@ Cloudflare Registrar with Cloudflare DNS (about USD 10.50 a year). Not
 Email from a neutral domain that talks about a different name looks like
 phishing, and a third name arrives at the rename. The privacy persona
 recommends one neutral pilot name, the same word as the holding domain,
-used as the sender name, in emails and on screens; it is one catalogue
-entry. The sending address is `signin@<domain>`, not "no-reply", with
+used as the sender name, in emails and on screens. Since the founder's
+decision of 2026-11-30 it is the build setting `PRODUCT_NAME`, a secret of
+the `pilot-settings` environment that is never written in the repository:
+one build compiles it into the public site and the member web app and
+hands it to the API, so the three cannot differ. The catalogue's entry
+stays the codename and is the default everywhere else. A production build
+without a name, or under the codename, stops, and the API in the image
+refuses to start. A native Android or iOS build would still show the
+codename; the setting must reach it, with a check, before one is
+distributed. The sending address is `signin@<domain>`, not "no-reply", with
 replies going to the contact address. The founder decides.
 
 Emails get a neutral first line before the line with the code, since a
@@ -537,7 +557,7 @@ For a qualified lawyer, none of which blocks building:
 - Is processing email addresses in the United States acceptable for Indian
   members as the data protection law comes into force?
 - Do CERT-In's 2022 directions apply to an individual: keeping logs for 180
-  days, against 30 days and no access log here, and reporting incidents
+  days, against 180 days and no access log here, and reporting incidents
   within six hours?
 - Does the one-year log rule in the 2025 rules apply from May 2027?
 - Are a backup tail of about a week and a vendor tail of 30 to 90 days after
@@ -682,8 +702,9 @@ Raised by the developer who built task group 2, with what was decided:
   run is tried again after five minutes, and the monitoring check asks a
   second time after a pause before it counts a missing time as a failure.
 - **No display name on the sender.** Decision 11 makes the pilot name the
-  sender's name, so the "from" line is the catalogue's product name
-  followed by the sending address.
+  sender's name, so the "from" line is the product's name followed by the
+  sending address. Since 2026-11-30 that name is the build setting of
+  decision 11, and may hold single hyphens between words.
 - **Deleting by command asks for no confirmation.** Kept: the operator
   wrapper asks before it runs the command.
 - **A 429 from the email service is always treated as the allowance being
@@ -715,7 +736,8 @@ the founder can overrule it.
 5. **Contact mailbox:** a new mailbox used for nothing else, not at the
    holding domain. The provider is the founder's to pick when creating it
    (task 1.8) and is recorded then.
-6. **API logs:** 30 days, to be looked at again before May 2027.
+6. **API logs:** 30 days, to be looked at again before May 2027. Replaced
+   on 2026-11-30 by 180 days; see the end of this section.
 7. **Repository:** stays public. Private would lose the approval gate on
    the free plan, the free minutes the monitoring check needs, and the free
    Pages preview. To keep the holding domain from being linked to the
@@ -904,13 +926,13 @@ been observed on the real service.
 | **Database** (managed Postgres 16) | DigitalOcean, Bangalore [config: `deploy/PROVISIONING.md` A]; physical location and who at the host can reach it [founder 1.7] | Email address, status, joining date; three agreements; sessions (hashes, no device); pending codes (address, keyed hash); invitations (hash, optional label); limit counts (keyed hashes); account events; closed-account record [code: `apps/api/README.md`] | To run sign-in and the account; evidence of agreements | Account: its life. Closed-account record: 180 days. Events: 90 days. Ended sessions and used invitations: 30 days. Codes and counts: 24 hours. Purge every six hours [code: `apps/api/src/modules/retention/`] | Yes: in the app or `pilot-operator account:delete`. The closed-account record stays 180 days by design; a lawyer is to confirm that period |
 | **Database backups and recovery logs** | DigitalOcean; region not stated on its pages [vendor ✓] [founder 1.7] | A full copy of the database daily, plus write-ahead logs | To restore the whole database | Seven days; destroyed with the cluster; encrypted at rest [vendor ✓: restore and features pages] | No. Deleted data leaves within about 8 days. A restore brings deleted accounts back until re-applied (runbook) |
 | **Database's own log and query statistics** | DigitalOcean | Error lines, whose detail can print a value such as an address; slow-statement lines with their values if `log_min_duration_statement` is not `-1`; normalised statements. `pilot-prepare-database` prints the three settings that decide this and the founder records them [config: `deploy/server/prepare-database`; `deploy/PROVISIONING.md` A.8, F.7] | The host's operation | Not stated on the pages opened [founder 1.7, 5.2] | Not by us [founder 1.7] |
-| **Server journal: API lines** | Founder's server, DigitalOcean Bangalore | Request identifier, method, route pattern, status, duration; failure names and codes; purge counts. No address, code or secret [code: `apps/api/src/modules/request-context/`, `errors/`, `last-resort/`] | To find a fault by request identifier | No line older than 30 days while the server is running (29-day setting, daily files; whole files go, so a line may go from about 28 days); never observed [config: `deploy/server/start-up.sh`] | Nothing personal to erase. No per-line deletion; expiry only |
+| **Server journal: API lines** | Founder's server, DigitalOcean Bangalore | Request identifier, method, route pattern, status, duration; failure names and codes; purge counts. No address, code or secret [code: `apps/api/src/modules/request-context/`, `errors/`, `last-resort/`] | To find a fault by the time of the request | No line older than 180 days while the server is running (179-day setting, daily files, up to 1,000 files and 8 GB; whole files go, so a line may go from about 178 days, or earlier if a flood of lines fills the 8 GB); the limits were watched at a scale of seconds on a developer's machine, never on a server [config: `deploy/server/start-up.sh`] | Nothing personal to erase. No per-line deletion; expiry only |
 | **Server journal: web server lines** | Same | Start, stop and certificate events naming the host names. Every line passes a filter that deletes the fields a caller's network address, user agent and requested path travel in, and the loggers that put them in message text are left out [config: `deploy/Caddyfile`]. What stays from a caller is the host name it asked for, on a line about a certificate challenge. Proved in CI for a TLS connection offering the challenge protocol; the plain-HTTP challenge path is to be searched once after the first real deploy | Operation | Same | Same |
-| **Server journal: system lines** | Same | Logins and attempts with their source addresses (the founder through the host's console, the deploy workflow, scanners); each sudo command as it was typed. Used as written, no command carries an address, code or invitation label, because each is asked for at a prompt; one typed after a command by mistake is refused but stays in sudo's line [config: `deploy/server/start-up.sh`, `deploy/server/operator`] | Security of the server | Same. The journal has no second copy. The system's own login records also keep the time and source address of each console login, under the distribution's rotation and not the journal's [inferred, not checked on the image] | Same |
-| **Server disk otherwise** | Same; disk not encrypted at rest [vendor –]; no snapshots or backups [config: `deploy/PROVISIONING.md` B] | Certificate keys; the deploy log and its predecessor, which hold the database's own message when a migration fails; the start-up log; the server's copy of the repository; the settings that are not secret (the domain and the contact address); the secrets in `/etc/pilot` and again in the container runtime's records; the image token; a swap file, which can hold fragments of the API's memory. No shell history, including that of `psql`, and no crash dumps, both never run [config: `deploy/server/start-up.sh`, `deploy/compose.yaml`, `deploy/server/deploy.sh`] | Operation | Until replaced or the server is destroyed; swap has no limit | No member records are stored here on purpose; swap fragments cannot be erased selectively |
+| **Server journal: system lines** | Same | Logins and attempts with their source addresses (the founder through the host's console, the deploy workflow, scanners); each sudo command as it was typed. Used as written, no command carries an address, code or invitation label, because each is asked for at a prompt; one typed after a command by mistake is refused but stays in sudo's line, for 180 days; a secret that lands there is replaced at once [config: `deploy/server/start-up.sh`, `deploy/server/operator`] | Security of the server | Same, so the source addresses of everyone who tries the SSH port and each sudo command line now stay 180 days. The journal has no second copy. The system's own login records also keep the time and source address of each console login, under the distribution's rotation and not the journal's [inferred, not checked on the image] | Same |
+| **Server disk otherwise** | Same; disk not encrypted at rest [vendor –]; no snapshots or backups [config: `deploy/PROVISIONING.md` B] | Certificate keys; the deploy log and its predecessor, which hold the database's own message when a migration fails; the start-up log; the server's copy of the repository; the settings that are not secret (the domain, the contact address and the pilot's name); the secrets in `/etc/pilot` and again in the container runtime's records; the image token; a swap file, which can hold fragments of the API's memory. No shell history, including that of `psql`, and no crash dumps, both never run [config: `deploy/server/start-up.sh`, `deploy/compose.yaml`, `deploy/server/deploy.sh`] | Operation | Until replaced or the server is destroyed; swap has no limit | No member records are stored here on purpose; swap fragments cannot be erased selectively |
 | **Email company** (Resend) | Resend, United States; 22 sub-processors, all listed in the United States, list dated 2026-11-05 [vendor ✓]; which of them see message text is not stated | Each email: recipient address, sender name, subject, full text with the code, contact address; our server's address and the time [code: `apps/api/src/modules/sign-in/resend.ts`]. A do-not-send list of bounced or reported addresses [vendor –] | To deliver sign-in and deletion codes | 30 days on the Free, Pro and Scale plans [vendor ✓: pricing page]; the do-not-send list until removed [vendor –] [founder 1.5]. Switching off the storing of message text needs a paid plan held a month, 3,000 emails sent and a USD 50 a month add-on [vendor ✓] | Sent emails: not by us; a support request [vendor –] [founder 1.9]. Do-not-send entries: yes, in the dashboard [vendor –]. Terms forbidding the vendor's own use [founder 1.9]. Tracking off, one user, send-only credential [founder 1.5] |
 | **Image registry** (GitHub) | GitHub, United States (region not checked) | Two private images per deploy. The web image holds the domain, the contact address and the pilot name. No member data [config: `deploy/web.Dockerfile`, `.github/workflows/deploy.yml`] | To deploy | Until deleted; no clean-up is set | Not applicable. Private by default; a public package cannot be made private again [vendor ✓] |
-| **GitHub: workflow logs, monitoring issues, environment secrets** | GitHub; public repository | Logs: image digests, one deploy result line, check results. Issues: check lines and times. Environment secrets: domain, contact address, server address, host key, deploy key. No member data, no secret of the running service [config: `.github/workflows/`; code: `deploy/monitor/check.mjs`] | Deploying and monitoring | Logs 90 days by default; 1 to 90 can be set [vendor ✓]. Issues until deleted | Not applicable |
+| **GitHub: workflow logs, monitoring issues, environment secrets** | GitHub; public repository | Logs: image digests, one deploy result line, check results. Issues: check lines and times. Environment secrets: domain, contact address, the pilot's name, server address, host key, deploy key. No member data, no secret of the running service [config: `.github/workflows/`; code: `deploy/monitor/check.mjs`] | Deploying and monitoring | Logs 90 days by default; 1 to 90 can be set [vendor ✓]. Issues until deleted | Not applicable |
 | **DNS provider and registrar** (Cloudflare) | Cloudflare, global | DNS records; the founder's registrant details; query analytics (name asked, source address, normally a resolver's). No web traffic: records are "DNS only" [config: `deploy/PROVISIONING.md` E] | To resolve the names | Analytics 31 days on the free plan [vendor ✓]; registrant data as the registrar keeps it [founder 1.3] | Not by us |
 | **Certificate authority and public transparency logs** | Let's Encrypt, the only issuer the CAA record allows [config: `deploy/PROVISIONING.md` E] | The three host names, the server's address; certificates published in public logs. No contact email is given [config: `deploy/Caddyfile`] | Trusted HTTPS | Public logs: permanent [vendor –] | Not applicable |
 | **Host's control panel, console and own logs** | DigitalOcean | The founder's account and billing; the start-up script, which holds no secret; console sessions carrying everything typed, pasted or printed there: email addresses of accounts, invitation links, `pilot-diagnose` output, and once each the deploy key, the database's connection string, the email company's credential, the image token and the database administrator's password (reset straight afterwards; the host issued it); network metadata, including members' network addresses connecting to the server | Hosting | Not stated; the console page is silent on recording [vendor ✓] [founder 1.7, 1.9] | Not by us [founder 1.7] |
@@ -929,6 +951,46 @@ own use of data and on breach notice (1.9); the contact mailbox's provider
 and region (1.8); tracking off and a send-only credential at the email
 company (1.5).
 
+Raised by the developer who built the two decisions of 2026-11-30 (logs
+for 180 days; the name as a build setting), with what was decided:
+
+- **The journal's default of 100 files would have capped the period at
+  about 100 days** whatever the age limit said. Raised to 1,000, and the
+  size limit from 2 to 8 GB after measuring what a day of lines takes.
+- **A flood of lines can still push the oldest lines out before 180 days**,
+  API lines included: the journal lets one program write 10,000 lines in
+  30 seconds. Put to the security persona with the commit.
+- **The served member scripts still contain the codename**, as the
+  catalogue's default that no screen shows. The repository never holds the
+  pilot's name, so nobody reading the repository learns it; somebody
+  reading a script served by the pilot learns the codename. Recorded as
+  accepted for the pilot unless the founder says otherwise.
+- **The consent sentence and the short notice name the product**, so a
+  later rename changes the words people agreed to. The runbook says to ask
+  before renaming once anyone else has an account; the terms and privacy
+  notice change decides how a rename is versioned.
+- **A name with a hyphen** was refused by the sign-in code's rule for the
+  sender's name and is now allowed between words. Put to the security
+  persona with the commit.
+- **A build could show the wrong name from a warm cache**, because the
+  bundler does not notice a changed app configuration. Each export for the
+  image now starts from an empty cache and checks its own pages.
+
+The security-engineer persona reviewed that commit on 2026-11-30, as the
+project's rule for the deploy files requires, reading it and running two
+small local checks. Nothing in it blocks a first deploy with only the
+founder's account. The hyphen is safe in the sender's line; the name
+reaches no log; no other job or workflow can read it; no guard or test
+was weakened.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| security-engineer | Medium, and older than the commit: a last line with no line end in the settings a web image carries skipped the server's check altogether, so a tampered image could have set, for example, the option that opens a debugger in the API and gives up its secrets. A NUL byte was seen differently by the check and by the container runtime. | Fixed (decision 8): every line is checked and the checked lines are what is written. The same mistake was found and fixed in four other places that read a file line by line. Tested with eight refused images and one accepted. |
+| security-engineer | The note on a flood of log lines named the SSH port; the easier flood is ordinary requests to the API. Advised against tighter rate limits, a quieter SSH log or fewer SSH connections, each of which loses more than it saves. | The texts are corrected and the journal's size and oldest day are in `pilot-diagnose`. Accepted for the pilot. Owed before opening further: a separate store for the containers' lines, or a copy off the server, so that a flood cannot push out the login and sudo lines. |
+| security-engineer | `pilot-diagnose` hid the pilot's name only in the letter case it was typed in; an ordinary word as a name could not be hidden without leaving gaps. | Hidden as written, in lower case and in upper case. The founder is advised to choose a made-up word of five or more letters. |
+| security-engineer | The pilot can be traced to the repository whatever is done about the codename: any sentence of the catalogue on a public page finds the public repository by search. Only the direction from the repository to the pilot is protected. | Recorded. It is what "not published, not secret" already meant. |
+| security-engineer | For other reviewers: source addresses of whoever tries the SSH port are now kept 180 days; a period relied on as an obligation can be cut short by a flood, with no second copy; the codename is distributed, though not shown, in the served scripts. | Passed to the privacy, compliance and legal personas with the review of the notice's text. |
+
 Unresolved, visible until settled:
 
 - **For the founder: protecting `main`.** The security review asks for a
@@ -944,27 +1006,19 @@ Unresolved, visible until settled:
   the pilot and (b) before the service opens beyond invited people. Until
   the founder answers, the founder's approval of each deploy is the only
   gate, and it shows no diff.
-- **For the founder, raised by the reviews of
-  `add-terms-and-privacy-notice` and listed there as decisions 4 and 6,
-  because they change what is built here.** Both are cheapest to settle
-  before the server is made.
-  - *Logs for 30 or 180 days.* Decided as 30 above. The compliance persona
-    then disagreed on the period only: the lines hold no personal data, so
-    30 days buys no privacy, and 180 matches CERT-In's directions if they
-    apply. The privacy and security personas' position is the one built.
-    Changing it is one setting in the start-up script and the wording of
-    the spec and the notice.
-  - *The pilot's name as a build setting*, so that the public repository
-    never holds it beside the codename. About half a day's work here; until
-    it is decided the name would go into the one catalogue entry.
-- **For the founder: the request identifier.** The spec has a member
-  quote "the request identifier shown with the error", and no screen shows
-  one. Either the error screens show a short reference (a change to the
-  member app's wording and screens, on web and mobile, about half a day),
-  or the scenario is reworded to finding a request by its time, which is
-  what the runbook does. Recommended for a pilot of people the founder
-  knows: reword now, and show a reference before opening further. Until
-  the founder answers, the spec stays as written and is not met.
+- **Decided by the founder on 2026-11-30**, asked with the decisions of
+  `add-terms-and-privacy-notice`:
+  - *Logs are kept 180 days, not 30.* This replaces decision 6 of
+    2026-11-29 above. The compliance persona's position is adopted: the
+    lines hold no personal data, so the shorter period bought no privacy.
+    The journal's setting, the spec and the documents change before the
+    server is made.
+  - *The pilot's name is a build setting*, never written in the public
+    repository beside the codename.
+  - *The request identifier:* the spec is reworded to finding a request by
+    the time it happened, which is what the runbook does. Showing a
+    reference on the error screens is owed before the service opens beyond
+    invited people.
 - **Recorded, from the same reviews.** The legal persona called a 15-minute
   uptime check on GitHub's runners a grey area under GitHub's terms; it
   checks only this repository's own deployment, and it goes to the lawyer's
@@ -972,6 +1026,20 @@ Unresolved, visible until settled:
   script, step 3); the runbook has the founder confirm it. The lists of
   requests and incidents and the step of reporting to CERT-In are in the
   runbook (task 6.4).
+- **Readiness is checked by the deploy script itself (2026-12-01).** On CI,
+  `docker compose up --wait` once returned success at its timeout while the
+  API was still starting, and the deploy recorded a broken version.
+  `deploy.sh` now requires exactly one running container per service on the
+  new image, and a healthy API; otherwise it puts the previous version back,
+  as after a timeout. A test fakes Compose's early success. Security review
+  (commit d09e7f3): nothing blocks a deploy; no injection route, nothing new
+  in the workflow's output, the digest check cannot be met by another image
+  in practice, and every malformed case fails closed. Fixed: the runbook's
+  "not ready" row, and an unchecked move of the settings file. Accepted for
+  now: the check looks once rather than polling, so a repeat of Compose's
+  early return rolls a good version back, or reports the service down if
+  the check itself broke; and it compares the digest, not the repository.
+
 - Nothing else is waiting on a decision. The founder's own tasks in group 1
   are open, and the questions for a lawyer under Open Questions remain
   open, with one added by the privacy check: whether an address left on the

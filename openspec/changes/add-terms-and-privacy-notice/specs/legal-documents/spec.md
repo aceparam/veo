@@ -72,8 +72,8 @@ present a document as being in force.
 
 #### Scenario: Preview build
 
-- **WHEN** either document is built for tests, checks or the public preview
-- **THEN** it shows placeholder details for the responsible person, no version, and a statement that it is a draft and not the published document
+- **WHEN** either document is built for tests, checks or the public preview, or deployed while its version is a draft
+- **THEN** it shows placeholder details for the responsible person, or the made-up details a test build is given, or the real ones on a deployment, with no version in force and a statement that it is a draft and not the published document
 
 ### Requirement: Each document has one version, shown and recorded alike
 
@@ -157,10 +157,10 @@ do.
 Surface: web. The notice SHALL say, in plain words: that there is no
 tracking, analytics or advertising and that the only cookie is the sign-in
 cookie; how to get a copy of one's data, what to do if an address is wrong
-or changes, how to delete the account and withdraw agreement, and how to
-name someone to act if one dies or cannot act; that the service is for
-people aged 18 or over; and what members are told if their details are
-exposed.
+or changes, and how to delete the account and withdraw agreement; that the
+service is for people aged 18 or over; and what members are told if their
+details are exposed. Naming someone to act for a member who dies or cannot
+act is not offered during the pilot.
 
 #### Scenario: Every choice has a procedure
 
@@ -206,17 +206,23 @@ can go to. A home address SHALL NOT be published.
 - **WHEN** the production build of the site has no name or contact address for the responsible person
 - **THEN** the build fails
 
-### Requirement: The short notice and the wording people agree to are the notice's own words
+### Requirement: The wording people agree to is the notice's own words
 
-Surface: both. The short notice shown on the sign-up screen, the sentence a
-person agrees to about their email address, the age declaration, and the
-delete screen's explanation of what is kept and why SHALL appear word for
-word in the privacy notice.
+Surface: both. The sentence a person agrees to about their email address,
+the age declaration, and the delete screen's explanation of what is kept
+and why SHALL appear word for word in the privacy notice. The short notice
+shown on the sign-up screen SHALL say nothing the privacy notice does not
+say, and a copy of that screen is kept with each version.
 
 #### Scenario: Same words
 
 - **WHEN** the sign-up screen, the delete-account screen and the privacy notice are compared
-- **THEN** those passages are identical, because they are rendered from the same entries
+- **THEN** the consent sentence, the age declaration and the delete screen's explanation are identical, because they are rendered from the same entries
+
+#### Scenario: The short notice and the full one
+
+- **WHEN** a period, a company or a use of data is stated in the short notice on the sign-up screen
+- **THEN** it comes from the same data as the privacy notice, which says the same and more
 
 ### Requirement: The terms say what joining means
 
@@ -275,6 +281,11 @@ members post SHALL NOT be made by notice alone.
 - **WHEN** a change is needed at once for safety, because a law demands it, or because a company the service depends on failed
 - **THEN** it may take effect sooner, and the email says why
 
+#### Scenario: Sent again after a failure
+
+- **WHEN** a notice to every member is sent again after some were not reached
+- **THEN** only those not reached receive it, and nobody receives it twice
+
 #### Scenario: A new use of data
 
 - **WHEN** a change would use a person's data for something new
@@ -287,17 +298,23 @@ members post SHALL NOT be made by notice alone.
 
 ### Requirement: Plain language and no claims about the law
 
-Surface: web. Both documents SHALL be written in plain English, with the
-rendered privacy notice no longer than 1,300 words and the terms no longer
-than 900. Neither SHALL say that the service complies with a law, that
+Surface: web. Both documents SHALL be written in plain English. The privacy
+notice SHALL be one page in two parts: a short summary and a main part of
+no more than 1,500 words, then the full item-by-item list; the terms SHALL
+be no longer than 1,000 words. Neither SHALL say that the service complies with a law, that
 something is required by law, or that a lawyer has reviewed it, unless a
 qualified lawyer has confirmed that sentence. Neither SHALL describe the
 founder as a company or a team.
 
 #### Scenario: Length
 
-- **WHEN** either document grows beyond its word limit
+- **WHEN** the terms, the notice's summary, its main part or the whole notice grows beyond its word limit
 - **THEN** the checks fail
+
+#### Scenario: The summary alone
+
+- **WHEN** a person reads only the summary at the top of the privacy notice
+- **THEN** they have been told who runs the service, what is asked for and kept, that it is not sold or used for tracking, which companies are involved and where, what is kept after deletion, the age limit, and where to write
 
 #### Scenario: A claim slips in
 
@@ -318,8 +335,13 @@ label begins with "draft" is a draft.
 
 #### Scenario: Draft versions configured
 
-- **WHEN** the operator creates an invitation while a draft version is configured
-- **THEN** the command warns that only the founder may use it and asks for confirmation
+- **WHEN** the operator creates an invitation while a draft version is configured, while the text itself is a draft, or while a fact the published text uses is unconfirmed
+- **THEN** the command says that only the founder may use it and creates nothing unless the operator confirms that it is for the founder; it makes one invitation at a time, asks for a typed confirmation on a terminal and otherwise needs an explicit flag
+
+#### Scenario: Published versions deployed
+
+- **WHEN** a deployment is built with versions that are not drafts
+- **THEN** the build stops unless every detail is supplied and every fact the documents use is confirmed
 
 #### Scenario: The founder's trial account
 

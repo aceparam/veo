@@ -10,10 +10,26 @@ import {
   revokeInvitation,
 } from '../src/modules/invitations/index.ts';
 import { runOperatorCommand } from '../src/modules/operator/index.ts';
-import { createRateLimiter, defaultLimitSizes } from '../src/modules/rate-limits/index.ts';
-import { purgeStaleData } from '../src/modules/retention/index.ts';
+import {
+  createRateLimiter,
+  defaultLimitSizes,
+  LIMIT_RETENTION_MS,
+  LIMIT_WINDOW_MS,
+} from '../src/modules/rate-limits/index.ts';
+import {
+  earlyPurgeProblem,
+  PURGE_HEADROOM_MS,
+  PURGE_INTERVAL_MS,
+  purgeStaleData,
+} from '../src/modules/retention/index.ts';
+import { signInCodeHmac } from '../src/modules/secrets/index.ts';
 import { endSession, startSession } from '../src/modules/sessions/index.ts';
-import { storeCode } from '../src/modules/sign-in/index.ts';
+import {
+  CODE_LIFETIME_MS,
+  CODE_RETENTION_MS,
+  storeCode,
+  tryCode,
+} from '../src/modules/sign-in/index.ts';
 import { createTestClock, TEST_START_TIME, testNetworkOrigin } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema, testDatabaseUrl } from './support/database.ts';
 import { serviceEnvironment, TEST_SIGN_IN_CODE_KEY } from './support/environment.ts';
@@ -56,8 +72,55 @@ async function member(email = 'asha@example.com', now = T0) {
   return created;
 }
 
+// "Gone within 24 hours" is what people are told of an unused code and of a
+// limit count (the sign-in spec, "Counts expire" and "Sign-up never
+// finished"; the sign-up notice; the privacy notice). A purge that runs
+// every six hours keeps that by deleting each one two turns of the schedule
+// before its 24 hours are over: once it is 12 hours old. How that holds over
+// a quiet day, with a purge that fails, is in purge-schedule.test.ts.
+describe('how far ahead of its 24 hours a code or a count is deleted', () => {
+  it('is two turns of the schedule: 12 hours, so the first purge after that finds it', () => {
+    expect(PURGE_INTERVAL_MS).toBe(6 * HOUR);
+    expect(PURGE_HEADROOM_MS).toBe(12 * HOUR);
+    expect(CODE_RETENTION_MS - PURGE_HEADROOM_MS).toBe(12 * HOUR);
+    expect(LIMIT_RETENTION_MS - PURGE_HEADROOM_MS).toBe(12 * HOUR);
+    // The oldest a row can be when a purge that is on time removes it.
+    expect(CODE_RETENTION_MS - PURGE_HEADROOM_MS + PURGE_INTERVAL_MS).toBe(18 * HOUR);
+  });
+
+  it('is never so far ahead that a code that still works, or a count that is still running, would go', () => {
+    expect(CODE_LIFETIME_MS).toBe(10 * MINUTE);
+    expect(LIMIT_WINDOW_MS).toBe(HOUR);
+    expect(earlyPurgeProblem()).toBeNull();
+    const periods = {
+      headroomMs: PURGE_HEADROOM_MS,
+      codeRetentionMs: CODE_RETENTION_MS,
+      codeLifetimeMs: CODE_LIFETIME_MS,
+      limitRetentionMs: LIMIT_RETENTION_MS,
+      limitWindowMs: LIMIT_WINDOW_MS,
+    };
+    // Were a code to be kept for a shorter time than the purge looks ahead,
+    // or to work for longer than what is left, the service would not start.
+    expect(earlyPurgeProblem({ ...periods, codeRetentionMs: 12 * HOUR })).toContain(
+      'An unused code would be deleted while it can still be used',
+    );
+    expect(earlyPurgeProblem({ ...periods, codeLifetimeMs: 12 * HOUR })).toContain(
+      'An unused code would be deleted while it can still be used',
+    );
+    expect(earlyPurgeProblem({ ...periods, codeLifetimeMs: 12 * HOUR - 1 })).toBeNull();
+    // The same for a count and the hour it runs for.
+    expect(earlyPurgeProblem({ ...periods, limitWindowMs: 12 * HOUR })).toContain(
+      'A limit count would be deleted while it is still counting',
+    );
+    expect(earlyPurgeProblem({ ...periods, headroomMs: 23 * HOUR })).toContain(
+      'A limit count would be deleted while it is still counting',
+    );
+    expect(earlyPurgeProblem({ ...periods, headroomMs: 23 * HOUR - 1 })).toBeNull();
+  });
+});
+
 describe('a code that was never used', () => {
-  it('is removed 24 hours after it was requested, and not before', async () => {
+  it('is removed 12 hours after it was requested, which is well within its 24, and not before', async () => {
     await storeCode(db, {
       email: 'asha@example.com',
       purpose: 'sign_in',
@@ -65,10 +128,10 @@ describe('a code that was never used', () => {
       now: T0,
     });
 
-    expect(await purgeStaleData(db, after(24 * HOUR - 1))).toEqual(NOTHING);
+    expect(await purgeStaleData(db, after(12 * HOUR - 1))).toEqual(NOTHING);
     expect(await count('sign_in_code')).toBe(1);
 
-    expect(await purgeStaleData(db, after(24 * HOUR))).toEqual({ ...NOTHING, signInCodes: 1 });
+    expect(await purgeStaleData(db, after(12 * HOUR))).toEqual({ ...NOTHING, signInCodes: 1 });
     expect(await count('sign_in_code')).toBe(0);
   });
 
@@ -82,29 +145,135 @@ describe('a code that was never used', () => {
     await storeCode(db, { ...code, codeHmac: 'b'.repeat(64), now: after(HOUR) });
     expect(await count('sign_in_code')).toBe(1);
 
-    await purgeStaleData(db, after(24 * HOUR));
+    await purgeStaleData(db, after(12 * HOUR));
     expect(await count('sign_in_code')).toBe(1);
-    await purgeStaleData(db, after(25 * HOUR));
+    await purgeStaleData(db, after(13 * HOUR));
     expect(await count('sign_in_code')).toBe(0);
+  });
+
+  it('works for its ten minutes whatever a purge does in them, as it always did', async () => {
+    const code = '012345';
+    const attempt = {
+      email: 'asha@example.com',
+      purposes: ['sign_in'],
+      code,
+      key: TEST_SIGN_IN_CODE_KEY,
+      maxAttempts: defaultLimitSizes.wrongAttemptsPerCode,
+    } as const;
+    await storeCode(db, {
+      email: attempt.email,
+      purpose: 'sign_in',
+      codeHmac: signInCodeHmac(TEST_SIGN_IN_CODE_KEY, {
+        purpose: 'sign_in',
+        email: attempt.email,
+        code,
+      }),
+      now: T0,
+    });
+
+    // A purge in its last second removes nothing, and the code is accepted.
+    expect(await purgeStaleData(db, after(10 * MINUTE - 1000))).toEqual(NOTHING);
+    expect(await tryCode(db, { ...attempt, now: after(10 * MINUTE - 1) })).toMatchObject({
+      email: attempt.email,
+      purpose: 'sign_in',
+    });
+    // After its ten minutes it is refused, and still stored until the purge takes it.
+    expect(await tryCode(db, { ...attempt, now: after(10 * MINUTE) })).toBeNull();
+    expect(await count('sign_in_code')).toBe(1);
   });
 });
 
 describe('a limit count', () => {
-  it('is removed 24 hours after it began, and not before', async () => {
-    const clock = createTestClock(T0);
-    const limiter = createRateLimiter({
+  const limiterAt = (clock: ReturnType<typeof createTestClock>) =>
+    createRateLimiter({
       db,
       clock: clock.now,
       sizes: defaultLimitSizes,
       networkOrigin: testNetworkOrigin,
       key: TEST_SIGN_IN_CODE_KEY,
     });
-    await limiter.countCode('sign_in', 'someone-who-is-not-a-member@example.com');
 
-    expect(await purgeStaleData(db, after(24 * HOUR - 1))).toEqual(NOTHING);
+  it('is removed 12 hours after it began, which is well within its 24, and not before', async () => {
+    const clock = createTestClock(T0);
+    await limiterAt(clock).countCode('sign_in', 'someone-who-is-not-a-member@example.com');
+
+    expect(await purgeStaleData(db, after(12 * HOUR - 1))).toEqual(NOTHING);
     expect(await count('rate_limit')).toBe(1);
-    expect(await purgeStaleData(db, after(24 * HOUR))).toEqual({ ...NOTHING, rateLimits: 1 });
+    expect(await purgeStaleData(db, after(12 * HOUR))).toEqual({ ...NOTHING, rateLimits: 1 });
     expect(await count('rate_limit')).toBe(0);
+  });
+
+  it('limits exactly as before, with a purge run in the middle of its hour and at its end', async () => {
+    const clock = createTestClock(T0);
+    const limiter = limiterAt(clock);
+    const address = 'asha@example.com';
+    const ask = () => limiter.countCode('sign_in', address);
+
+    // Five codes an hour for one address; the sixth is refused.
+    for (let request = 0; request < defaultLimitSizes.codesPerAddress; request += 1) {
+      expect(await ask()).toEqual({ allowed: true });
+    }
+    expect(await ask()).toMatchObject({ allowed: false });
+
+    // A purge half an hour in removes nothing: the count is still running,
+    // and the address is still refused, for the half hour that is left.
+    clock.set(after(30 * MINUTE));
+    expect(await purgeStaleData(db, clock.now())).toEqual(NOTHING);
+    expect(await ask()).toEqual({ allowed: false, retryAfterSeconds: 30 * 60 });
+
+    // A second before the hour is over, the same; a purge then still removes nothing.
+    clock.set(after(HOUR - 1000));
+    expect(await purgeStaleData(db, clock.now())).toEqual(NOTHING);
+    expect(await ask()).toEqual({ allowed: false, retryAfterSeconds: 1 });
+
+    // When the hour is over the count starts again from one, on the row
+    // that is still there: nothing depended on a purge.
+    clock.set(after(HOUR));
+    expect(await ask()).toEqual({ allowed: true });
+    expect(await count('rate_limit')).toBe(1);
+  });
+
+  it('starts again from one after its hour whether the old row was purged or not: the limit has no longer memory', async () => {
+    const address = 'asha@example.com';
+    const usedUp = async (clock: ReturnType<typeof createTestClock>) => {
+      const limiter = limiterAt(clock);
+      for (let request = 0; request <= defaultLimitSizes.codesPerAddress; request += 1) {
+        await limiter.countCode('sign_in', address);
+      }
+      return limiter;
+    };
+    // Both moments are on the day the count began: the key the counts are
+    // stored under changes at midnight (UTC), which starts every count again.
+    expect(
+      after(13 * HOUR)
+        .toISOString()
+        .slice(0, 10),
+    ).toBe(T0.toISOString().slice(0, 10));
+
+    // Left in place: 13 hours later the same row is found, and counted from one.
+    const kept = createTestClock(T0);
+    const keptLimiter = await usedUp(kept);
+    kept.set(after(13 * HOUR));
+    const withTheOldRow = [];
+    for (let request = 0; request <= defaultLimitSizes.codesPerAddress; request += 1) {
+      withTheOldRow.push(await keptLimiter.countCode('sign_in', address));
+    }
+
+    // Purged at 12 hours: 13 hours later a new row is made, and counted from one.
+    await db.execute(sql`truncate table rate_limit`);
+    const purged = createTestClock(T0);
+    const purgedLimiter = await usedUp(purged);
+    expect(await purgeStaleData(db, after(12 * HOUR))).toEqual({ ...NOTHING, rateLimits: 1 });
+    purged.set(after(13 * HOUR));
+    const withoutIt = [];
+    for (let request = 0; request <= defaultLimitSizes.codesPerAddress; request += 1) {
+      withoutIt.push(await purgedLimiter.countCode('sign_in', address));
+    }
+
+    // The same answers, request for request: five allowed, the sixth refused for an hour.
+    expect(withoutIt).toEqual(withTheOldRow);
+    expect(withoutIt.slice(0, 5)).toEqual(Array(5).fill({ allowed: true }));
+    expect(withoutIt[5]).toEqual({ allowed: false, retryAfterSeconds: 60 * 60 });
   });
 });
 
@@ -251,6 +420,9 @@ describe('the data:purge command', () => {
       clock: () => T0,
       memberAppUrl: null,
       ask: () => Promise.resolve(null),
+      interactive: false,
+      invitationsForTheFounderOnly: false,
+      notices: null,
       print: (line) => printed.push(line),
       complain: (line) => printed.push(`error: ${line}`),
     });

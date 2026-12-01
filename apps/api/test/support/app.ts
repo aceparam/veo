@@ -48,6 +48,8 @@ export const testConfiguration: AppDependencies['configuration'] = {
   memberAppOrigin: MEMBER_ORIGIN,
   documents: TEST_DOCUMENTS,
   contact: TEST_CONTACT,
+  // None given, as on a developer's machine: the message catalogue's own name.
+  productName: null,
   signInCodeKey: TEST_SIGN_IN_CODE_KEY,
 };
 

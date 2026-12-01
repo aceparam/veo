@@ -15,8 +15,7 @@ import { findUsableInvitation } from '../invitations/index.ts';
 import type { RateLimiter } from '../rate-limits/index.ts';
 import type { AppContext } from '../request-context/index.ts';
 import { deliverCode, freshCode, refuseUnstorableAddress } from './deliver.ts';
-import type { EmailContact, EmailSender } from './email.ts';
-import { signInEmail } from './email.ts';
+import type { EmailContact, EmailSender, EmailWording } from './email.ts';
 
 export interface RequestCodeOptions {
   readonly db: Db;
@@ -29,6 +28,8 @@ export interface RequestCodeOptions {
   /** What is shown at sign-up, at its current versions, or `null` when sign-up is unavailable. */
   readonly documents: Documents | null;
   readonly contact: EmailContact;
+  /** The emails, worded under the name the service runs as. */
+  readonly emails: EmailWording;
   /**
    * Deletes what has been kept as long as it may be. Every request for a
    * code does this first, on top of the schedule the service runs, so that
@@ -110,7 +111,7 @@ export function createRequestSignInCodeHandler(options: RequestCodeOptions) {
       name: 'send_sign_in_code',
       requestId: c.get('requestId'),
       work: async () => {
-        const message = signInEmail(email, fresh.code, options.contact);
+        const message = options.emails.signInEmail(email, fresh.code, options.contact);
         if (member?.status === 'active') {
           await deliverCode(
             options,

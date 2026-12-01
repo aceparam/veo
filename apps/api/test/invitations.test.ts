@@ -8,7 +8,17 @@ import {
   INVITATION_LIFETIME_MS,
 } from '../src/modules/invitations/index.ts';
 import { createMember } from '../src/modules/accounts/index.ts';
-import { runOperatorCommand } from '../src/modules/operator/index.ts';
+import type { DocumentHistory } from '@app/i18n/documents';
+import { documentHistory, versionedDocuments } from '@app/i18n/documents';
+import type { Fact } from '@app/i18n/facts';
+import { deploymentFacts } from '@app/i18n/facts';
+
+import {
+  FOUNDER_ONLY_EXPLANATION,
+  invitationsForTheFounderOnly,
+  reasonsForFounderOnly,
+  runOperatorCommand,
+} from '../src/modules/operator/index.ts';
 import { hashSecret } from '../src/modules/secrets/index.ts';
 import type { TestApp } from './support/app.ts';
 import { createTestApp, CURRENT_AGREEMENTS, MEMBER_ORIGIN, webClient } from './support/app.ts';
@@ -176,11 +186,13 @@ describe('invite:create', () => {
   });
 
   it('runs as the operator runs it, with the link built from MEMBER_APP_URL', async () => {
-    // Its two settings, and nothing else of the service's.
+    // Its settings, and nothing else of the service's. The documents are
+    // drafts today, so the command makes one invitation, for the founder,
+    // and a script says so with --founder-only.
     const finished = await runNode(
       'src/operator.ts',
       { MEMBER_APP_URL: `${MEMBER_ORIGIN}/members/`, DATABASE_URL: testDatabaseUrl() },
-      ['invite:create', '--count', '3', '--label', 'pilot-1'],
+      ['invite:create', '--count', '1', '--label', 'pilot-1', '--founder-only'],
     );
 
     expect(finished.stderr).toBe('');
@@ -190,8 +202,8 @@ describe('invite:create', () => {
       .split('\n')
       .filter((line) => line.startsWith('Code: '))
       .map((line) => line.slice(6));
-    expect(links).toHaveLength(3);
-    expect(new Set(codes).size).toBe(3);
+    expect(links).toHaveLength(1);
+    expect(codes).toHaveLength(1);
     codes.forEach((code, index) => {
       expect(links[index]).toBe(`Link: ${MEMBER_ORIGIN}/members/invitation#${code}`);
     });
@@ -227,7 +239,7 @@ describe('invite:create', () => {
     expect(await storedInvitations()).toEqual([]);
   });
 
-  it('reads no setting but those two: whatever else is set, or wrong, makes no difference', async () => {
+  it('reads no setting but those two and the versions: whatever else is set, or wrong, makes no difference', async () => {
     const finished = await runNode(
       'src/operator.ts',
       {
@@ -239,7 +251,7 @@ describe('invite:create', () => {
         MEMBER_APP_URL: `${MEMBER_ORIGIN}/app`,
         DATABASE_URL: testDatabaseUrl(),
       },
-      ['invite:create', '--count', '1'],
+      ['invite:create', '--count', '1', '--founder-only'],
     );
     expect(finished.stderr).toBe('');
     expect(finished.exitCode).toBe(0);
@@ -255,6 +267,9 @@ describe('invite:create', () => {
       clock: testApp.clock.now,
       memberAppUrl: null,
       ask: () => Promise.resolve(null),
+      interactive: false,
+      invitationsForTheFounderOnly: false,
+      notices: null,
       print: (line) => printed.push(line),
       complain: (line) => complaints.push(line),
     });
@@ -263,6 +278,153 @@ describe('invite:create', () => {
     expect(complaints).toEqual([
       'invite:create needs MEMBER_APP_URL, to print the invitation links.',
     ]);
+    expect(await storedInvitations()).toEqual([]);
+  });
+});
+
+describe('invite:create while the documents are drafts or not yet published (task 5.2)', () => {
+  const gated = { invitationsForTheFounderOnly: true } as const;
+
+  it('explains, asks a person at a terminal for FOUNDER, and creates one invitation only when it is typed', async () => {
+    const testApp = createTestApp();
+    for (const answer of ['', 'founder', 'yes', 'FOUNDER please']) {
+      const refused = await runCommand(testApp, ['invite:create', '--count', '1'], answer, {
+        ...gated,
+        interactive: true,
+      });
+      expect(refused.exitCode).toBe(1);
+      expect(refused.printed.slice(0, 3)).toEqual([...FOUNDER_ONLY_EXPLANATION]);
+      expect(refused.asked).toEqual([
+        'Type FOUNDER in capital letters if this invitation is for the founder alone, or anything else to stop: ',
+      ]);
+      expect(refused.complaints).toEqual(['Stopped. Nothing was created.']);
+      expect(codesPrinted(refused)).toEqual([]);
+    }
+    expect(await storedInvitations()).toEqual([]);
+
+    const created = await runCommand(testApp, ['invite:create', '--count', '1'], 'FOUNDER', {
+      ...gated,
+      interactive: true,
+    });
+    expect(created.exitCode).toBe(0);
+    expect(created.printed[0]).toBe(FOUNDER_ONLY_EXPLANATION[0]);
+    expect(codesPrinted(created)).toHaveLength(1);
+    expect(await storedInvitations()).toHaveLength(1);
+  });
+
+  it('refuses where nobody can be asked, unless --founder-only says it is for the founder', async () => {
+    const testApp = createTestApp();
+    const refused = await runCommand(testApp, ['invite:create', '--count', '1'], 'FOUNDER', gated);
+    expect(refused.exitCode).toBe(1);
+    expect(refused.asked).toEqual([]);
+    expect(refused.complaints).toEqual([
+      'Nothing was created. Nobody is at a terminal to be asked. If the invitation is for the founder alone, run it again with --founder-only.',
+    ]);
+    expect(await storedInvitations()).toEqual([]);
+
+    const created = await runCommand(
+      testApp,
+      ['invite:create', '--count', '1', '--founder-only'],
+      undefined,
+      gated,
+    );
+    expect(created.exitCode).toBe(0);
+    expect(created.printed).toContain(
+      '--founder-only was given: this invitation is for the founder alone.',
+    );
+    expect(codesPrinted(created)).toHaveLength(1);
+    expect(await storedInvitations()).toHaveLength(1);
+  });
+
+  it('makes one invitation at a time, and refuses more even for the founder', async () => {
+    const testApp = createTestApp();
+    for (const extra of [[], ['--founder-only']]) {
+      const refused = await runCommand(
+        testApp,
+        ['invite:create', '--count', '2', ...extra],
+        'FOUNDER',
+        { ...gated, interactive: true },
+      );
+      expect(refused.exitCode).toBe(1);
+      expect(refused.complaints).toEqual([
+        'Nothing was created. While the documents are drafts or not yet published, invite:create makes one invitation at a time: use --count 1.',
+      ]);
+    }
+    expect(await storedInvitations()).toEqual([]);
+  });
+
+  it('asks nothing and explains nothing once the documents are published', async () => {
+    const testApp = createTestApp();
+    const created = await runCommand(testApp, ['invite:create', '--count', '2'], undefined, {
+      invitationsForTheFounderOnly: false,
+    });
+    expect(created.exitCode).toBe(0);
+    expect(created.asked).toEqual([]);
+    expect(created.printed.join('\n')).not.toContain('only the founder');
+    expect(codesPrinted(created)).toHaveLength(2);
+  });
+
+  it('is on while a configured version is a draft, while the text is a draft, or while a fact the documents use is unconfirmed', () => {
+    const dated = {
+      terms: '2026-12-05',
+      privacyNotice: '2026-12-05',
+      ageDeclaration: '2026-12-05',
+    };
+    const approved = Object.fromEntries(
+      versionedDocuments.map((document) => [
+        document,
+        [{ ...documentHistory[document][0], version: '2026-12-05', effectiveDate: '2026-12-05' }],
+      ]),
+    ) as unknown as DocumentHistory;
+    const confirmed = Object.fromEntries(
+      Object.entries(deploymentFacts).map(([id, fact]) => {
+        const { toConfirm: _toConfirm, ...rest } = fact as Fact & { toConfirm?: unknown };
+        return [id, rest];
+      }),
+    ) as Record<string, Fact>;
+
+    // Today, with the real data: the text is a draft, and facts are unconfirmed.
+    expect(reasonsForFounderOnly(dated)).toEqual(['textDraft', 'factToConfirm']);
+    expect(invitationsForTheFounderOnly(null)).toBe(true);
+    // Published, confirmed and configured with dated versions: off.
+    expect(reasonsForFounderOnly(dated, { history: approved, facts: confirmed })).toEqual([]);
+    expect(invitationsForTheFounderOnly(dated, { history: approved, facts: confirmed })).toBe(
+      false,
+    );
+    // Each of the three alone turns it on.
+    expect(
+      reasonsForFounderOnly(
+        { ...dated, privacyNotice: 'draft-5' },
+        { history: approved, facts: confirmed },
+      ),
+    ).toEqual(['configuredDraft']);
+    expect(reasonsForFounderOnly(dated, { history: documentHistory, facts: confirmed })).toEqual([
+      'textDraft',
+    ]);
+    expect(reasonsForFounderOnly(dated, { history: approved, facts: deploymentFacts })).toEqual([
+      'factToConfirm',
+    ]);
+  });
+
+  it('is on as the operator runs it today: piped, without --founder-only, it creates nothing', async () => {
+    const refused = await runNode(
+      'src/operator.ts',
+      { MEMBER_APP_URL: `${MEMBER_ORIGIN}/members`, DATABASE_URL: testDatabaseUrl() },
+      ['invite:create', '--count', '1'],
+      { input: 'FOUNDER\n' },
+    );
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stdout).toContain(FOUNDER_ONLY_EXPLANATION[0]);
+    expect(refused.stderr).toContain('run it again with --founder-only');
+    expect(refused.stdout).not.toMatch(/^Code: /m);
+    expect(await storedInvitations()).toEqual([]);
+
+    const many = await runNode(
+      'src/operator.ts',
+      { MEMBER_APP_URL: `${MEMBER_ORIGIN}/members`, DATABASE_URL: testDatabaseUrl() },
+      ['invite:create', '--count', '3', '--founder-only'],
+    );
+    expect(many.exitCode).toBe(1);
     expect(await storedInvitations()).toEqual([]);
   });
 });

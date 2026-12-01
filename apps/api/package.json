@@ -15,6 +15,7 @@
     "account:end-sessions": "node --env-file-if-exists=.env src/operator.ts account:end-sessions",
     "account:delete": "node --env-file-if-exists=.env src/operator.ts account:delete",
     "data:purge": "node --env-file-if-exists=.env src/operator.ts data:purge",
+    "members:notify": "node --env-file-if-exists=.env src/operator.ts members:notify",
     "db:generate": "drizzle-kit generate",
     "contract:install-tool": "node scripts/install-oasdiff.ts",
     "contract:check": "node scripts/contract-check.ts",

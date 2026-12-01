@@ -52,7 +52,9 @@ public site. It is consumed as source: there is no build step.
 | `signInCodeRequestSchema`, `SignInCodeRequest`, `signUpSchema`, `acceptedAgreementsSchema`, `AcceptedAgreements`, `documentVersionSchema`              | `POST /v1/sign-in/codes`: `{ email }` to sign in, or `{ email, signUp: { invitationCode, agreements } }` to create an account. `agreements` gives the version shown for each of `age18OrOver`, `emailUse` and `terms`; all three are required. |
 | `verifySignInCodeRequestSchema`, `VerifySignInCodeRequest`, `sessionResponseSchema`, `SessionResponse`                                                 | `POST /v1/sign-in/sessions`: `{ email, code }` in; `{ account, sessionToken? }` out. `sessionToken` is given to Android and iOS only, never to a browser.                                                                                      |
 | `accountResponseSchema`, `AccountResponse`, `accountAgreementsSchema`, `recordedAgreementSchema`, `agreementKinds`, `AgreementKind`, `timestampSchema` | `GET /v1/account`: `email`, `joinedAt`, and `agreements` with `{ version, acceptedAt }` for each of `age18OrOver`, `emailUse` and `terms`. Times are ISO 8601 text in UTC.                                                                     |
-| `deleteAccountRequestSchema`, `DeleteAccountRequest`, `CLOSED_ACCOUNT_RETENTION_DAYS`, `EMAIL_SERVICE_RETENTION_DAYS`                                  | `DELETE /v1/account`: `{ code }`. The closed-account record is kept for 180 days. The email delivery service keeps its own record of an email for up to 30 days.                                                                               |
+| `deleteAccountRequestSchema`, `DeleteAccountRequest`, `CLOSED_ACCOUNT_RETENTION_DAYS`, `EMAIL_SERVICE_RETENTION_DAYS`, `EMAIL_SERVICE_COUNTRY`         | `DELETE /v1/account`: `{ code }`. The closed-account record is kept for 180 days. The email delivery service keeps its own record of an email for up to 30 days, in the country whose code is `EMAIL_SERVICE_COUNTRY`.                         |
+| `SESSION_IDLE_DAYS`, `SESSION_MAX_DAYS`, `ENDED_SESSION_RETENTION_DAYS`, `ACCOUNT_EVENT_RETENTION_DAYS`                                                | How long a session lasts, and how long the records of sessions and of account events are kept. See [Periods](#periods).                                                                                                                        |
+| `INVITATION_LIFETIME_DAYS`, `INVITATION_RETENTION_DAYS`, `PENDING_CODE_RETENTION_HOURS`, `LIMIT_COUNT_RETENTION_HOURS`                                 | How long an invitation can be used and its record is kept, and how long an unused code and a limit count stay stored. See [Periods](#periods).                                                                                                 |
 | `CLIENT_PLATFORM_HEADER`, `CLIENT_VERSION_HEADER`, `REQUEST_ID_HEADER`                                                                                 | `X-Client-Platform`, `X-Client-Version`, `X-Request-Id`.                                                                                                                                                                                       |
 | `clientPlatforms`, `ClientPlatform`, `versionedPlatforms`                                                                                              | `android`, `ios`, `web`; the first two are held to a minimum version.                                                                                                                                                                          |
 | `clientIdentificationSchema`, `clientIdentificationHeaders`, `readClientIdentification`                                                                | The strict identification schema, the headers a client sends, and the server-side reader that reports which header is missing or invalid.                                                                                                      |
@@ -129,6 +131,41 @@ a dot or has two in a row. Nothing more is policed: not dots before the `@`,
 not hyphens at the ends of a label. The pattern is checked before capitals
 are lowered, because a few characters outside ASCII turn into ASCII letters
 when lowered.
+
+## Periods
+
+How long things last, and how long records are kept, wherever the service
+itself enforces the number. The API expires and purges by these constants,
+and the inventory in `@app/i18n/facts` refers to them by name, so that the
+privacy notice states the number the service works by.
+
+| Constant                        | Value | What it is                                                                       | In               |
+| ------------------------------- | ----- | -------------------------------------------------------------------------------- | ---------------- |
+| `SIGN_IN_CODE_LIFETIME_MINUTES` | 10    | A code sent by email can be used for this long.                                  | `src/sign-in.ts` |
+| `PENDING_CODE_RETENTION_HOURS`  | 24    | A code that was never used is gone within this long: the purge takes it sooner.  | `src/periods.ts` |
+| `LIMIT_COUNT_RETENTION_HOURS`   | 24    | A count kept to limit requests is gone within this long, in the same way.        | `src/periods.ts` |
+| `SESSION_IDLE_DAYS`             | 90    | A session ends when it has not been used for this long.                          | `src/periods.ts` |
+| `SESSION_MAX_DAYS`              | 180   | A session ends this long after it began, however recently it was used.           | `src/periods.ts` |
+| `ENDED_SESSION_RETENTION_DAYS`  | 30    | The record of a session is kept this long after it ended or expired.             | `src/periods.ts` |
+| `ACCOUNT_EVENT_RETENTION_DAYS`  | 90    | The record of an account event is kept this long.                                | `src/periods.ts` |
+| `INVITATION_LIFETIME_DAYS`      | 14    | An invitation can be used for this long after it was created.                    | `src/periods.ts` |
+| `INVITATION_RETENTION_DAYS`     | 30    | An invitation's record is kept this long after it was used or expired.           | `src/periods.ts` |
+| `CLOSED_ACCOUNT_RETENTION_DAYS` | 180   | The closed-account record is kept this long after an account is deleted.         | `src/account.ts` |
+| `EMAIL_SERVICE_RETENTION_DAYS`  | 30    | The email delivery service's own period: not enforced here, and not ours to set. | `src/account.ts` |
+
+A period is given as a whole number and named for its unit; the API turns it
+into milliseconds where it uses it. `test/periods.test.ts` writes each number
+out a second time, on purpose.
+
+**Changing one** changes what the service does with people's data and what
+the privacy notice says. It goes through a change to the specs
+(`member-sign-in`, `member-account`), not an edit to one line.
+`EMAIL_SERVICE_RETENTION_DAYS` restates a fact about another company, whose
+source is recorded in `@app/i18n/facts` (`emailCompany.messageRetention`); a
+test there fails when the two differ, so change both together, and only when
+the delivery service or its period has changed. `EMAIL_SERVICE_COUNTRY`
+(`src/account.ts`) restates the country that company is in
+(`emailCompany.country`) in the same way: the sign-up screen states both.
 
 ## Examples
 

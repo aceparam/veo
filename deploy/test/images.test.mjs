@@ -1,11 +1,16 @@
 // Tests of the two images as built (tasks 3.1 to 3.4 of
 // deploy-invite-only-pilot). They start real containers, so they need a
-// container daemon and the two images, built for the domain "localhost":
+// container daemon and the two images, built for the domain "localhost",
+// under a made-up product name and with a made-up name and city for the
+// person who runs the service, which these tests look for:
 //
 //   docker build --file deploy/api.Dockerfile --tag app-api:ci .
 //   docker build --file deploy/web.Dockerfile --tag app-web:ci \
-//     --build-arg DOMAIN=localhost --build-arg CONTACT_EMAIL=help@example.com \
-//     --build-arg CONTACT_REPLY_DAYS=2 .
+//     --build-arg WEB_IMAGE_PURPOSE=checks \
+//     --build-arg DOMAIN=localhost --build-arg "PRODUCT_NAME=Pilot Name" \
+//     --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person" \
+//     --build-arg "RESPONSIBLE_PERSON_CITY=Example City" \
+//     --build-arg CONTACT_EMAIL=help@example.com --build-arg CONTACT_REPLY_DAYS=2 .
 //   pnpm test:images          (or: node --test deploy/test/images.test.mjs)
 //
 // API_IMAGE and WEB_IMAGE name other tags. `pnpm test` does not run this file.
@@ -28,7 +33,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import tls from 'node:tls';
+import { parseEnv } from 'node:util';
 
+import { documentsEn } from '../../packages/i18n/src/documents/en.ts';
+import {
+  documentPageMeta,
+  documentVersionVariables,
+} from '../../packages/i18n/src/documents/versions.ts';
+import { en } from '../../packages/i18n/src/en.ts';
+import { metaElementsOf, readableTextOf } from '../tools/check-export.mjs';
+import { emailCompanyNameOf } from '../tools/settings.mjs';
 import { makeAuthorityAndCertificate } from './lib/certificates.mjs';
 
 const API_IMAGE = process.env.API_IMAGE || 'app-api:ci';
@@ -41,6 +55,21 @@ const POSTGRES_IMAGE =
 const MEMBER = 'app.localhost';
 const SITE = 'localhost';
 const WWW = 'www.localhost';
+
+/**
+ * The name the web image under test is built to run under. It is made up. A
+ * deployment's real name is written nowhere in the repository.
+ */
+const PRODUCT_NAME = 'Pilot Name';
+/**
+ * The name and city of the person who runs the service, which the web image
+ * under test is built with. Made up, as every name here is.
+ */
+const RESPONSIBLE_PERSON_NAME = 'Asha Example Person';
+const RESPONSIBLE_PERSON_CITY = 'Example City';
+/** The name in the message catalogue: a codename, which no deployed page or email may show. */
+const CATALOGUE_NAME = en['product.name'];
+const theCatalogueName = new RegExp(`(?<![A-Za-z0-9])${CATALOGUE_NAME}(?![A-Za-z0-9])`, 'i');
 
 const LONG_LIVED = 'public, max-age=31536000, immutable';
 const MEMBER_POLICY =
@@ -118,6 +147,7 @@ const deployedSettings = {
   CORS_ALLOWED_ORIGINS: `https://${MEMBER}`,
   MEMBER_APP_ORIGIN: `https://${MEMBER}`,
   MEMBER_APP_URL: `https://${MEMBER}`,
+  PRODUCT_NAME,
   MINIMUM_VERSION_ANDROID: '0.1.0',
   MINIMUM_VERSION_IOS: '0.1.0',
   CONTACT_EMAIL: 'help@example.com',
@@ -342,6 +372,72 @@ describe('the API image', () => {
     assert.match(output, /EMAIL_SENDER/);
   });
 
+  // A deployment runs under a name of its own. The image can only run as a
+  // deployment (the development sender is refused in it, above), so it can
+  // never send email under the name in the message catalogue.
+  it('refuses to start without a product name, naming the setting', () => {
+    const without = { ...deployedSettings };
+    delete without.PRODUCT_NAME;
+    for (const nothing of [[], ['--env', 'PRODUCT_NAME='], ['--env', 'PRODUCT_NAME=   ']]) {
+      const { status, output } = dockerRun(
+        ...environmentOf({
+          ...without,
+          SIGN_IN_CODE_KEY: randomBytes(48).toString('base64url'),
+          RESEND_API_KEY: `re_${randomBytes(18).toString('hex')}`,
+        }),
+        ...nothing,
+        '--env',
+        `DATABASE_URL=${databaseUrl}`,
+        API_IMAGE,
+      );
+      assert.equal(status, 1, output);
+      assert.match(output, /The API cannot start/);
+      assert.match(output, /- PRODUCT_NAME is required when EMAIL_SENDER is not "development"/);
+      assert.doesNotMatch(output, /listening/);
+      assert.doesNotMatch(output, theCatalogueName);
+    }
+  });
+
+  it('refuses to start under the name in the message catalogue, in any letter case, naming the setting and not the name', () => {
+    for (const name of [
+      CATALOGUE_NAME,
+      CATALOGUE_NAME.toLowerCase(),
+      CATALOGUE_NAME.toUpperCase(),
+      `${CATALOGUE_NAME} Club`,
+    ]) {
+      const { status, output } = dockerRun(
+        ...settings,
+        '--env',
+        `PRODUCT_NAME=${name}`,
+        '--env',
+        `DATABASE_URL=${databaseUrl}`,
+        API_IMAGE,
+      );
+      assert.equal(status, 1, output);
+      assert.match(output, /- PRODUCT_NAME must not be, or contain as a word, the name in/);
+      assert.doesNotMatch(output, /listening/);
+      assert.doesNotMatch(output, theCatalogueName);
+      assert.doesNotMatch(output, /Club/);
+    }
+  });
+
+  it('refuses to start under a name that could not be written before an address, without repeating it', () => {
+    for (const name of ['Pilot, Name', 'Pilot <x@example.com>', 'Pilot_Name', 'P'.repeat(31)]) {
+      const { status, output } = dockerRun(
+        ...settings,
+        '--env',
+        `PRODUCT_NAME=${name}`,
+        '--env',
+        `DATABASE_URL=${databaseUrl}`,
+        API_IMAGE,
+      );
+      assert.equal(status, 1, output);
+      assert.match(output, /- PRODUCT_NAME may hold only unaccented letters and digits/);
+      assert.doesNotMatch(output, /listening/);
+      assert.ok(!output.includes(name), 'the refusal repeats the name');
+    }
+  });
+
   it('refuses to start with the real sender and a database address that skips the certificate check', () => {
     const { status, output } = dockerRun(
       ...settings,
@@ -419,10 +515,23 @@ describe('the API image', () => {
     const only = (variables) => ['--network', network, ...environmentOf(variables)];
     const operator = (...command) => [API_IMAGE, 'node', 'src/operator.ts', ...command];
 
-    // Creating an invitation needs the database and the address links start with.
-    const created = dockerRun(
-      ...only({ DATABASE_URL: databaseUrl, MEMBER_APP_URL: `https://${MEMBER}` }),
+    // Creating an invitation needs the database and the address links start
+    // with. The documents are drafts, so it is made only for the founder:
+    // with nobody to ask, it is refused without --founder-only (task 5.2).
+    const invitationSettings = only({
+      DATABASE_URL: databaseUrl,
+      MEMBER_APP_URL: `https://${MEMBER}`,
+    });
+    const refused = dockerRun(
+      ...invitationSettings,
       ...operator('invite:create', '--count', '1', '--label', 'image-test'),
+    );
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.output, /only the founder may use an invitation now/);
+    assert.doesNotMatch(refused.output, /^Code: /m);
+    const created = dockerRun(
+      ...invitationSettings,
+      ...operator('invite:create', '--count', '1', '--label', 'image-test', '--founder-only'),
     );
     assert.equal(created.status, 0, created.output);
     const code = /^Code: (\S+)$/m.exec(created.output)?.[1];
@@ -694,6 +803,95 @@ describe('the web image', () => {
       );
     });
 
+    it('is built under one name, which its pages show and which it hands the API', () => {
+      const handed = dockerRun(
+        '--entrypoint',
+        'cat',
+        WEB_IMAGE,
+        '/etc/deployment/api-settings.env',
+      ).output;
+      assert.match(
+        handed,
+        new RegExp(`^PRODUCT_NAME=${PRODUCT_NAME}$`, 'm'),
+        'this test needs an image built with --build-arg "PRODUCT_NAME=Pilot Name"',
+      );
+      // Every page of both exports, as a person reads it: the name it was
+      // built under is there, and the name in the message catalogue is not.
+      const pages = docker('exec', web, 'sh', '-c', 'find /srv -name "*.html"').split('\n');
+      assert.ok(pages.length >= 7, pages.join(' '));
+      for (const page of pages) {
+        const text = readableTextOf(docker('exec', web, 'cat', page));
+        assert.doesNotMatch(text, theCatalogueName, page);
+        assert.ok(text.includes(PRODUCT_NAME), `${page} does not say the name`);
+      }
+      // The public site is rendered when the image is built and carries no
+      // catalogue: nothing in it holds the catalogue's name at all.
+      const inTheSite = docker(
+        'exec',
+        web,
+        'sh',
+        '-c',
+        `grep -rliw '${CATALOGUE_NAME}' /srv/site | wc -l`,
+      );
+      assert.equal(inTheSite, '0');
+      // The name is not in the image's own description, which a registry shows.
+      const described = docker('image', 'inspect', '--format', '{{json .Config}}', WEB_IMAGE);
+      assert.ok(!described.includes(PRODUCT_NAME), "the image's description holds the name");
+    });
+
+    it('is built with the name of the person who runs the service, which the member app holds and the API is not handed', () => {
+      // Compiled into the member app's scripts, where the sign-up screen reads
+      // it. The name is handed to the shell as an argument, never written
+      // into the command, so that an apostrophe in it cannot end a quotation.
+      const filesHolding = (text, directory) =>
+        Number(
+          docker('exec', web, 'sh', '-c', 'grep -rlF -- "$1" "$2" | wc -l', 'sh', text, directory),
+        );
+      assert.ok(
+        filesHolding(RESPONSIBLE_PERSON_NAME, '/srv/member/_expo') >= 1,
+        'this test needs an image built with --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person"',
+      );
+      // Not among what the image hands the API: neither the name nor the city.
+      const handed = dockerRun(
+        '--entrypoint',
+        'cat',
+        WEB_IMAGE,
+        '/etc/deployment/api-settings.env',
+      ).output;
+      assert.doesNotMatch(handed, /RESPONSIBLE_PERSON/);
+      assert.ok(!handed.includes(RESPONSIBLE_PERSON_NAME));
+      assert.ok(!handed.includes(RESPONSIBLE_PERSON_CITY));
+      // And in the image's own description, which a registry shows, there is neither.
+      const described = docker('image', 'inspect', '--format', '{{json .Config}}', WEB_IMAGE);
+      assert.ok(!described.includes(RESPONSIBLE_PERSON_NAME));
+      assert.ok(!described.includes(RESPONSIBLE_PERSON_CITY));
+      const history = docker(
+        'image',
+        'history',
+        '--no-trunc',
+        '--format',
+        '{{.CreatedBy}}',
+        WEB_IMAGE,
+      );
+      assert.ok(!history.includes(RESPONSIBLE_PERSON_NAME), "the image's history holds the name");
+      assert.ok(!history.includes(RESPONSIBLE_PERSON_CITY), "the image's history holds the city");
+    });
+
+    // The member app links to the terms and the privacy notice and does not
+    // carry their text: the export step refuses one that does. Seen here on
+    // the image itself, with one sentence of each document.
+    it('holds no sentence of the terms or of the privacy notice in the member app', () => {
+      const count = (command) => Number(docker('exec', web, 'sh', '-c', `${command} | wc -l`));
+      for (const key of ['site.privacy.inShort.kept', 'site.terms.promises.plain']) {
+        const sentence = documentsEn[key].split('. ')[0];
+        assert.ok(sentence.length > 30 && !/['"{]/.test(sentence), key);
+        assert.equal(count(`grep -rlF '${sentence}' /srv/member`), 0, key);
+      }
+      // A sentence the app does show is found the same way, so the search works.
+      const shown = en['member.signUp.notice.collected'].split('. ')[0];
+      assert.ok(count(`grep -rlF '${shown}' /srv/member`) >= 1);
+    });
+
     it('holds no address of a development machine, no robots.txt and no hidden surprise', () => {
       const count = (command) => Number(docker('exec', web, 'sh', '-c', `${command} | wc -l`));
       assert.equal(
@@ -938,6 +1136,86 @@ describe('the web image', () => {
       }
     });
 
+    // Task 4.2 of add-terms-and-privacy-notice: the two documents are pages
+    // of the site, served with the site's headers, closed to search engines,
+    // and in this image, which is built for checks, shown as drafts with the
+    // made-up details it was built with.
+    it('serves the terms and the privacy notice with the same headers, as drafts that say who is responsible', () => {
+      for (const address of ['/terms', '/privacy']) {
+        const page = get(`https://${SITE}${address}`);
+        assert.equal(page.status, 200, address);
+        assert.equal(page.header('content-type'), 'text/html; charset=utf-8', address);
+        assert.equal(page.header('cache-control'), 'no-cache', address);
+        assert.equal(page.header('content-security-policy'), SITE_POLICY, address);
+        assert.equal(page.header('set-cookie'), undefined, address);
+        everywhere(page, address);
+        assert.match(page.text, /<meta name="robots" content="noindex, nofollow"\/>/, address);
+
+        const text = readableTextOf(page.text);
+        assert.ok(text.includes(en['site.document.draft.title']), `${address} is not a draft`);
+        assert.ok(text.includes(RESPONSIBLE_PERSON_NAME), `${address} does not name the person`);
+        assert.ok(text.includes(RESPONSIBLE_PERSON_CITY), `${address} does not name the city`);
+        assert.ok(text.includes(PRODUCT_NAME), `${address} does not say the name`);
+        // Nothing on the page loads from anywhere but the site.
+        for (const [, source] of page.text.matchAll(/\s(?:src|href)="([^"#]+)"/g)) {
+          assert.ok(/^(\/|data:)/.test(source), `${address} loads ${source}`);
+        }
+      }
+      // The landing page links to both.
+      const landing = get(`https://${SITE}/`).text;
+      assert.match(landing, /href="\/terms"/);
+      assert.match(landing, /href="\/privacy"/);
+    });
+
+    // Task 6.1 of add-terms-and-privacy-notice: the versions the API is
+    // handed are those of the text in this checkout, which nobody typed, and
+    // the pages at the two addresses it is handed are that text.
+    it('hands the API the versions of the text its pages were built from, their addresses, and a sender whose company the notice names', () => {
+      const handed = parseEnv(
+        dockerRun('--entrypoint', 'cat', WEB_IMAGE, '/etc/deployment/api-settings.env').output,
+      );
+      const held = documentVersionVariables();
+      for (const [name, version] of Object.entries(held)) {
+        assert.equal(
+          handed[name],
+          version,
+          `${name}: this test needs an image built from this checkout, with no DOCUMENT_ build argument`,
+        );
+      }
+      for (const [document, address, versionName, addressName] of [
+        ['terms', '/terms', 'DOCUMENT_TERMS_VERSION', 'DOCUMENT_TERMS_URL'],
+        [
+          'privacyNotice',
+          '/privacy',
+          'DOCUMENT_PRIVACY_NOTICE_VERSION',
+          'DOCUMENT_PRIVACY_NOTICE_URL',
+        ],
+      ]) {
+        assert.equal(handed[addressName], `https://${SITE}${address}`);
+        const page = get(`https://${SITE}${address}`);
+        assert.equal(page.status, 200, address);
+        const meta = metaElementsOf(page.text);
+        assert.deepEqual(
+          meta.filter(([name]) => name === documentPageMeta.document),
+          [[documentPageMeta.document, document]],
+          address,
+        );
+        assert.deepEqual(
+          meta.filter(([name]) => name === documentPageMeta.version),
+          [[documentPageMeta.version, handed[versionName]]],
+          address,
+        );
+      }
+      // The sender the API is handed has a company, which the notice names.
+      assert.equal(handed.EMAIL_SENDER, 'resend');
+      const company = emailCompanyNameOf(handed.EMAIL_SENDER);
+      assert.equal(company, 'Resend');
+      assert.match(
+        readableTextOf(get(`https://${SITE}/privacy`).text),
+        new RegExp(`(?<![A-Za-z0-9])${company}(?![A-Za-z0-9])`),
+      );
+    });
+
     it("does not reach the API through the public site's name", () => {
       const answer = get(`https://${SITE}/v1/health`);
       assert.equal(answer.status, 404);
@@ -971,6 +1249,9 @@ describe('the web image', () => {
         `https://${MEMBER}/`,
         `https://${SITE}/`,
         `https://${SITE}/index.txt`,
+        `https://${SITE}/terms`,
+        `https://${SITE}/privacy`,
+        `https://${SITE}/privacy.txt`,
         `https://${WWW}/`,
         `https://${MEMBER}/v1/health`,
       ]) {

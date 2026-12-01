@@ -20,8 +20,16 @@ import { box, button, enterCode, field, link, press } from '../e2e/support/scree
 // small `Stack` below, and each test adds, around the steps, what only it can
 // show.
 
-/** The English wording, which is what a browser set to English is shown. */
-export const { t } = createTranslator('en');
+/**
+ * The English wording, which is what a browser set to English is shown,
+ * under the name the app under test was built with. Only the one-origin run
+ * says a name (scripts/one-origin.mts): its web image is built under a
+ * made-up one. `e2e/support/wording.ts`, which the screens' helpers use,
+ * reads the same variable.
+ */
+export const { t } = createTranslator('en', undefined, {
+  productName: (process.env as Record<string, string | undefined>).TEST_PRODUCT_NAME,
+});
 
 /** An email as the person receives it, however the stack carried it. */
 export interface JourneyEmail {

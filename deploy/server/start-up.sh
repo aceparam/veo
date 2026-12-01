@@ -24,7 +24,7 @@
 #    4. IPv6: off
 #    5. a swap file of 1 GB
 #    6. no copy of a crashed program's memory is ever written to the disk
-#    7. the journal: persistent, nothing older than 30 days, nothing copied elsewhere
+#    7. the journal: persistent, nothing older than 180 days, nothing copied elsewhere
 #    8. Docker: containers survive a restart of Docker; logs go to the journal
 #    9. automatic security updates, restarting at night when one needs it
 #   10. the server's own files, from the repository at the commit named below
@@ -274,22 +274,75 @@ if [[ "$(sysctl --values kernel.core_pattern)" != '|/bin/false' ]]; then
 fi
 
 step "7. The journal"
-# No log line is kept longer than 30 days (design decision 8). The journal
-# deletes whole files, and looks for files to delete when it begins a new
-# one, which it is told to do once a day. A file goes at the first such
-# moment after its FIRST line has passed the limit, so a line can outlive the
-# limit by up to a day. Hence a limit of 29 days: the oldest line that can
-# exist is then just under 30 days old. (Worked out from how the journal is
-# documented and written; nobody has watched it happen. Look after a month.)
+# No log line is kept longer than 180 days (design decision 8, as the founder
+# changed it on 2026-11-30). The journal deletes whole files, and looks for
+# files to delete when it begins a new one, which it is told to do once a
+# day. A file goes at the first such moment after its FIRST line has passed
+# the limit, so a line can outlive the limit by up to a day. Hence a limit of
+# 179 days: the oldest line that can exist is then just under 180 days old,
+# and no line goes before it is about 178 days old. (Worked out from how the
+# journal is documented and written, and watched at a scale of seconds, with
+# this distribution's own journal, on a developer's machine. Nobody has
+# watched it on a server over months. Look after six months.)
+#
+# TWO OTHER LIMITS can delete a line before its 180 days, and both are set
+# here so that in ordinary use they do not:
+#
+# - The number of files. The journal keeps 100 files unless told otherwise,
+#   which with a file a day would be 100 days whatever the limit above says
+#   (seen happening, at the scale of seconds). 1000 is a file a day for 180
+#   days, a second file on every day somebody logged in (a user's lines go to
+#   a file of their own), and room for the extra file a restart can begin.
+#
+# - The space. Measured with this distribution's journal: every file starts
+#   with about 3.7 MB of tables, a line a container writes takes about 0.85
+#   KB, and a line of the system's own about 0.5 KB. One day is then roughly:
+#     the file's tables                                           3.7 MB
+#     the API: 2,880 lines for the readiness check that Docker
+#       makes every 30 seconds, and a few hundred for a handful
+#       of members                                                2.9 MB
+#     the system's own line for each of those 2,880 checks, which
+#       Docker's checks are known to cause; not yet seen here     1.5 MB
+#     the SSH server answering strangers who try port 22,
+#       guessed at 3,000 lines                                    1.5 MB
+#     sudo, the timers, updates, Docker and the web server,
+#       guessed at 500 lines                                      0.3 MB
+#   which is about 10 MB a day, and about 2 GB for 180 days with the extra
+#   files of the days somebody logged in. Only the first two rows were
+#   measured. The widest guess is the strangers: with ten times as many it
+#   is about 4.2 GB. 8 GB leaves that twice over, and is reached at about 44
+#   MB a day, every day for six months: some 75,000 lines a day from the SSH
+#   server, or some 40,000 requests a day to the API.
+#   WHAT IT DOES NOT COVER: a flood. The door for the easiest one is the
+#   ordinary one, HTTPS. Every request under /v1 makes the API write one
+#   line, whatever the answer is: a caller the API's own limits refuse still
+#   gets a line for each request, and the web server limits nobody. All that
+#   the containers write reaches the journal through Docker, and the journal
+#   lets one service write at least 10,000 lines in 30 seconds before it
+#   drops any, which is gigabytes in a day. Strangers trying port 22, or a
+#   program that logs in a loop, can do the same. THE LIMIT OF 8 GB MEANS THE
+#   DISK CANNOT FILL. What a flood costs is the oldest lines, which then go
+#   before their 180 days, all kinds alike: the API's, and the system's own
+#   notes of every login and of every command run with sudo.
+#   `pilot-diagnose` prints the space the journal takes and the day of its
+#   oldest line, and the runbook has both read every week.
+#   On the disk of 25 GB: the system about 5 GB (never measured on this
+#   image), swap 1 GB, three versions of the two images at the most about
+#   1.5 GB, the journal up to 8 GB; some 9 GB stay free. The journal also
+#   keeps 15 percent of the disk free of its own accord, and deletes its
+#   oldest files to do so if something else fills the disk: `pilot-diagnose`
+#   shows how full the disk is.
+#
 # Nothing is passed on to the older log service, which would keep a second
 # copy with rules of its own.
 install --directory --mode 0755 /etc/systemd/journald.conf.d
 cat > /etc/systemd/journald.conf.d/pilot.conf <<'SETTINGS'
 [Journal]
 Storage=persistent
-MaxRetentionSec=29day
+MaxRetentionSec=179day
 MaxFileSec=1day
-SystemMaxUse=2G
+SystemMaxUse=8G
+SystemMaxFiles=1000
 ForwardToSyslog=no
 SETTINGS
 systemctl restart systemd-journald

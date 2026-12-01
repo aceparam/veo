@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { RouteName } from '@app/contract';
 import { accountResponseSchema, errorResponseSchema, routes } from '@app/contract';
+import { en } from '@app/i18n';
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -185,6 +186,23 @@ describe('GET /v1/account', () => {
 });
 
 describe('POST /v1/account/deletion-codes', () => {
+  it('words both emails under the name the service was given, and never under the catalogue\u2019s', async () => {
+    // Made up. A deployment is given its name in PRODUCT_NAME.
+    const testApp = createTestApp({ configuration: { productName: 'Example Name' } });
+    const member = await signUp(testApp);
+    await deletionCode(testApp, member);
+
+    const [toSignIn, toDelete] = emailsTo(testApp, member.email);
+    expect(emailsTo(testApp, member.email)).toHaveLength(2);
+    expect(toSignIn?.text).toContain('Your code for signing in to Example Name is ');
+    expect(toDelete?.text).toContain('Your code for deleting your Example Name account is ');
+    for (const email of [toSignIn, toDelete]) {
+      expect(`${email?.subject}\n${email?.text}`.toLowerCase()).not.toContain(
+        en['product.name'].toLowerCase(),
+      );
+    }
+  });
+
   it('sends the signed-in member a fresh code in the email worded for deletion, after answering 202', async () => {
     const testApp = createTestApp();
     const member = await signUp(testApp);
@@ -573,7 +591,14 @@ describe('what deleting an account leaves behind', () => {
     expect(JSON.stringify(event)).not.toContain(closed?.id ?? 'no record');
     expect(JSON.stringify(event)).not.toContain(member.email);
     // Nothing else stored anywhere holds the old identifier.
-    for (const table of ['member', 'agreement', 'session', 'invitation', 'sign_in_code']) {
+    for (const table of [
+      'member',
+      'agreement',
+      'session',
+      'invitation',
+      'sign_in_code',
+      'member_notice',
+    ]) {
       expect(JSON.stringify(await rows(table)), table).not.toContain(formerId);
     }
     // The time is all the two have in common.

@@ -1,4 +1,5 @@
 import type { ClientPlatform } from '@app/contract';
+import { ENDED_SESSION_RETENTION_DAYS, SESSION_IDLE_DAYS, SESSION_MAX_DAYS } from '@app/contract';
 import { and, eq, isNull, lte, or } from 'drizzle-orm';
 
 import type { Executor } from '../database/index.ts';
@@ -9,16 +10,16 @@ import { session } from './schema.ts';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A session ends when it has not been used for this long. */
-export const SESSION_IDLE_MS = 90 * DAY_MS;
+export const SESSION_IDLE_MS = SESSION_IDLE_DAYS * DAY_MS;
 
 /** A session ends this long after it began, however recently it was used. */
-export const SESSION_ABSOLUTE_MS = 180 * DAY_MS;
+export const SESSION_ABSOLUTE_MS = SESSION_MAX_DAYS * DAY_MS;
 
 /** The time of last use is written at most this often. */
 export const LAST_USED_INTERVAL_MS = 60 * 60 * 1000;
 
 /** How long the record of a session is kept after it ended or expired. */
-export const SESSION_RETENTION_MS = 30 * DAY_MS;
+export const SESSION_RETENTION_MS = ENDED_SESSION_RETENTION_DAYS * DAY_MS;
 
 /** What a session secret looks like: 32 random bytes as URL-safe text. */
 const SECRET_SHAPE = /^[A-Za-z0-9_-]{43}$/;

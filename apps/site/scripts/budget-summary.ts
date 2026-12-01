@@ -10,6 +10,7 @@ interface Audit {
   details?: { items?: { resourceType?: string; transferSize?: number }[] };
 }
 interface Report {
+  requestedUrl?: string;
   audits: Record<string, Audit | undefined>;
 }
 
@@ -37,17 +38,36 @@ if (reports.length === 0) {
   process.exit(1);
 }
 
-console.log(`Measured over ${reports.length} runs (the median is the value checked):`);
-for (const [measurement, limit] of Object.entries(budgets)) {
-  const values = reports
-    .map((report) => measure(report, measurement) ?? Number.NaN)
-    .sort((a, b) => a - b);
-  const median = values[Math.floor(values.length / 2)] ?? Number.NaN;
-  const verdict = median <= limit ? 'within budget' : 'OVER BUDGET';
+// Each address is checked on its own, as `lhci assert` checks it.
+const addresses = [...new Set(reports.map((report) => report.requestedUrl ?? ''))];
+for (const address of addresses) {
+  const runs = reports.filter((report) => (report.requestedUrl ?? '') === address);
   console.log(
-    `  ${measurement}: median ${round(median)}, budget ${limit}, ${verdict}` +
-      ` (runs: ${values.map(round).join(', ')})`,
+    `${address || 'The page'}, measured over ${runs.length} runs (the median is the value checked):`,
   );
+  for (const [measurement, limit] of Object.entries(budgets)) {
+    const values = runs
+      .map((report) => measure(report, measurement) ?? Number.NaN)
+      .sort((a, b) => a - b);
+    const median = values[Math.floor(values.length / 2)] ?? Number.NaN;
+    const verdict = median <= limit ? 'within budget' : 'OVER BUDGET';
+    console.log(
+      `  ${measurement}: median ${round(median)}, budget ${limit}, ${verdict}` +
+        ` (runs: ${values.map(round).join(', ')})`,
+    );
+  }
+  // Reported only, with no budget of their own: the page itself, and
+  // everything the browser fetched to show it.
+  for (const [label, measurement] of [
+    ['the page itself', 'resource-summary:document'],
+    ['everything transferred', 'resource-summary:total'],
+  ] as const) {
+    const values = runs
+      .map((report) => measure(report, measurement) ?? Number.NaN)
+      .sort((a, b) => a - b);
+    const median = values[Math.floor(values.length / 2)] ?? Number.NaN;
+    console.log(`  ${label} (reported only): median ${round(median)} bytes compressed`);
+  }
 }
 
 function round(value: number): number {

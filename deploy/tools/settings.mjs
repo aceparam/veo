@@ -1,6 +1,16 @@
-// The deployment's settings that are not secret: the domain, how people reach
-// the operator, how long browsers are told to use HTTPS only, the oldest app
-// versions still served and the versions of the documents a person agrees to.
+// The deployment's settings that are not secret: the domain, the name the
+// product runs under, the name and city of the person who runs it, how
+// people reach the operator, how long browsers are told to use HTTPS only and
+// the oldest app versions still served.
+//
+// The versions of the documents a person agrees to are NOT settings (task 6.1
+// of add-terms-and-privacy-notice). They are taken from the text itself,
+// packages/i18n/src/documents/versions.ts, in the same build that renders the
+// two pages from it, so the API is told exactly the versions the pages show
+// and nobody types them. A version given all the same, under its old setting
+// name, must be that one, or the build stops before any image exists. The
+// addresses of the two pages follow from the domain, and the email sender
+// the API is told to use must be a company the privacy notice names.
 // They are written once, in one file (deploy/settings.example.env shows its
 // form), and everything that needs one of them takes it from here, so that
 // the member app, the API and the web server cannot be given different
@@ -11,7 +21,21 @@
 //
 // With a file, the settings are read from it. Without one they are read from
 // the environment, which is how a workflow passes them from its own secrets.
-// The real domain and addresses are never written in this repository.
+// The real domain, name and addresses are never written in this repository.
+//
+// TO ADD A SETTING THAT IS COMPILED INTO THE PAGES, as the product's name
+// (`PRODUCT_NAME`) and the name and city of the person responsible
+// (`RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`) are: name it in
+// SETTING_NAMES, check it in `readSettings` without ever repeating its
+// value, hand it to the exports in `wordingBuildVariables`, to the image
+// build in `imageBuildArguments` and, if the API says it too, to the API in
+// `apiVariables` and in the server's list (deploy/server/lib.sh). The tool
+// tests then name every other place that must follow: the example file, an
+// `ARG` line in deploy/web.Dockerfile, the `build` job of deploy.yml.
+//
+// The API is told the product's name, which its emails say, and NOT the
+// name or city of the person responsible: no email says either, so neither
+// is in `api-env` or on the server at all.
 //
 // `api-env` is everything the API is told that is not a secret. The web image
 // build writes it into the image (deploy/web.Dockerfile), and the server
@@ -20,6 +44,39 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
+
+// The rule for a product name, and the catalogue's own name, come from the
+// wording package itself, which the API reads them from too. Node runs its
+// TypeScript sources as they are.
+import {
+  isCatalogueProductName,
+  PRODUCT_NAME_RULE,
+  PRODUCT_NAME_SETTING,
+  productNameProblem,
+} from '../../packages/i18n/src/product-name.ts';
+// And so does the rule for the name and city of the person responsible,
+// which the code that renders the documents and the sign-up screen applies
+// too: a value accepted here is never shown there as a placeholder.
+import {
+  RESPONSIBLE_PERSON_CITY_PLACEHOLDER,
+  RESPONSIBLE_PERSON_CITY_SETTING,
+  RESPONSIBLE_PERSON_DETAIL_RULE,
+  RESPONSIBLE_PERSON_NAME_PLACEHOLDER,
+  RESPONSIBLE_PERSON_NAME_SETTING,
+  responsiblePersonDetailProblem,
+} from '../../packages/i18n/src/responsible-person.ts';
+// The versions of the documents, held with their text, and the company the
+// privacy notice names for each email sender. Neither file imports anything
+// but types and the numbers the documents state.
+import {
+  documentVersionSettings,
+  documentVersionVariables,
+} from '../../packages/i18n/src/documents/versions.ts';
+import {
+  companies,
+  deploymentFacts,
+  emailSenderCompanies,
+} from '../../packages/i18n/src/facts/deployment-facts.ts';
 
 /** A day. Browsers forget the instruction after this long, so a mistake costs little. */
 export const DEFAULT_HSTS_MAX_AGE = 86400;
@@ -45,22 +102,54 @@ export const SENDING_ADDRESS_NAME = 'signin';
 /** Where the public site serves the two documents a person agrees to. */
 export const DOCUMENT_PATHS = { terms: '/terms', privacyNotice: '/privacy' };
 
-/** The three document versions. All of them are set, or none: without them nobody can sign up. */
-export const DOCUMENT_VERSION_NAMES = [
-  'DOCUMENT_TERMS_VERSION',
-  'DOCUMENT_PRIVACY_NOTICE_VERSION',
-  'DOCUMENT_AGE_DECLARATION_VERSION',
-];
+/**
+ * The names the API reads the three document versions under. They are not
+ * settings of a deployment: `readSettings` takes each version from the text
+ * (`documentVersionVariables`), and only compares a value given under one of
+ * these names with it.
+ */
+export const DOCUMENT_VERSION_NAMES = Object.values(documentVersionSettings);
+
+/** What each version is the version of, for the message that refuses one. */
+const VERSIONED_THING = {
+  DOCUMENT_TERMS_VERSION: 'the terms',
+  DOCUMENT_PRIVACY_NOTICE_VERSION: 'the privacy notice',
+  DOCUMENT_AGE_DECLARATION_VERSION: 'the age declaration',
+};
+
+/** Where the versions are held, with the text. */
+const VERSIONS_FILE = 'packages/i18n/src/documents/versions.ts';
+
+/**
+ * The email sender a deployment's API uses: the real one, which makes every
+ * start-up guard apply (design decision 6 of deploy-invite-only-pilot).
+ */
+export const EMAIL_SENDER = 'resend';
+
+/**
+ * The name of the company the privacy notice names for an email sender, from
+ * the facts the notice is written from; `undefined` for a sender the facts
+ * give no company.
+ */
+export function emailCompanyNameOf(sender) {
+  const company = Object.hasOwn(emailSenderCompanies, sender)
+    ? companies[emailSenderCompanies[sender]]
+    : undefined;
+  const name = company === undefined ? undefined : deploymentFacts[company.name]?.value;
+  return typeof name === 'string' && name !== '' ? name : undefined;
+}
 
 /** The names in the settings file. Nothing else is read from it. */
 export const SETTING_NAMES = [
   'DOMAIN',
+  PRODUCT_NAME_SETTING,
+  RESPONSIBLE_PERSON_NAME_SETTING,
+  RESPONSIBLE_PERSON_CITY_SETTING,
   'CONTACT_EMAIL',
   'CONTACT_REPLY_DAYS',
   'HSTS_MAX_AGE',
   'MINIMUM_VERSION_ANDROID',
   'MINIMUM_VERSION_IOS',
-  ...DOCUMENT_VERSION_NAMES,
 ];
 
 /** A setting is missing or cannot be used. The message names it and never repeats its value. */
@@ -111,6 +200,45 @@ export function readSettings(environment) {
     );
   }
 
+  // The name the deployment runs under. The message catalogue's own name is a
+  // codename and the default of every other build; a deployment must say its
+  // own. The value is never repeated: in the public repository's logs it
+  // would tie the name to the codename.
+  const productName = value(PRODUCT_NAME_SETTING);
+  if (productName === undefined) {
+    problems.push(
+      `${PRODUCT_NAME_SETTING} is not set: a deployment runs under a name of its own, never under the name in the message catalogue`,
+    );
+  } else if (productNameProblem(productName) !== null) {
+    problems.push(`${PRODUCT_NAME_SETTING} ${PRODUCT_NAME_RULE}`);
+  } else if (isCatalogueProductName(productName)) {
+    problems.push(
+      `${PRODUCT_NAME_SETTING} must not be, or contain as a word, the name in the message catalogue, which is a codename`,
+    );
+  }
+
+  // The person who runs the service: the full legal name, and the city in
+  // India where that person is based. The terms and the privacy notice name
+  // both, and the sign-up screen names the person. A deployment says them:
+  // a build without either would show a placeholder in square brackets
+  // where a person is about to agree to something. Neither value is ever
+  // repeated: this repository and its logs must not hold them.
+  const responsiblePerson = {};
+  for (const [detail, name, placeholder] of [
+    ['name', RESPONSIBLE_PERSON_NAME_SETTING, RESPONSIBLE_PERSON_NAME_PLACEHOLDER],
+    ['city', RESPONSIBLE_PERSON_CITY_SETTING, RESPONSIBLE_PERSON_CITY_PLACEHOLDER],
+  ]) {
+    const given = value(name);
+    if (given === undefined) {
+      problems.push(
+        `${name} is not set: a deployment names the person who runs the service, and would show the placeholder ${placeholder} without it`,
+      );
+    } else if (responsiblePersonDetailProblem(given) !== null) {
+      problems.push(`${name} ${RESPONSIBLE_PERSON_DETAIL_RULE}`);
+    }
+    responsiblePerson[detail] = given;
+  }
+
   const contactEmail = value('CONTACT_EMAIL');
   if (contactEmail === undefined) {
     problems.push('CONTACT_EMAIL is not set');
@@ -142,25 +270,36 @@ export function readSettings(environment) {
     }
   }
 
-  const [termsVersion, privacyNoticeVersion, ageDeclarationVersion] =
-    DOCUMENT_VERSION_NAMES.map(value);
-  const documentVersionsSet = DOCUMENT_VERSION_NAMES.filter((name) => value(name) !== undefined);
-  for (const name of documentVersionsSet) {
-    if (!DOCUMENT_VERSION.test(value(name))) {
+  // The versions of the documents: those of the text in this checkout, which
+  // the pages are rendered from in the same build. A value given under a
+  // version's old setting name (a copied settings file or a build argument;
+  // the deploy workflow no longer reads GitHub variables of these names) is
+  // compared with it and never used: one
+  // that differs stops the build, before any image exists, so the API cannot
+  // be told a version the pages do not show. The value given is not
+  // repeated; the version of the text is public.
+  const documentVersions = documentVersionVariables();
+  for (const name of DOCUMENT_VERSION_NAMES) {
+    const held = documentVersions[name];
+    if (!DOCUMENT_VERSION.test(held)) {
       problems.push(
-        `${name} must be a version of 1 to 64 letters, digits, dots and hyphens, such as 2026-12-01`,
+        `the version of ${VERSIONED_THING[name]} in ${VERSIONS_FILE} cannot be written into the API's settings`,
+      );
+    }
+    const given = value(name);
+    if (given !== undefined && given !== held) {
+      problems.push(
+        `${name} is given, and is not the version of ${VERSIONED_THING[name]} in this commit, ${held}. A deployment takes each version from ${VERSIONS_FILE}, the text its pages are built from: leave ${name} out`,
       );
     }
   }
-  if (
-    documentVersionsSet.length > 0 &&
-    documentVersionsSet.length < DOCUMENT_VERSION_NAMES.length
-  ) {
-    for (const name of DOCUMENT_VERSION_NAMES.filter((each) => value(each) === undefined)) {
-      problems.push(
-        `${name} is not set, and another document version is: set all three, or none to leave sign-up unavailable`,
-      );
-    }
+
+  // The email sender, and the company the privacy notice names for it.
+  const emailCompany = emailCompanyNameOf(EMAIL_SENDER);
+  if (emailCompany === undefined) {
+    problems.push(
+      `the email sender "${EMAIL_SENDER}" has no company in the facts the privacy notice is written from (packages/i18n/src/facts/deployment-facts.ts), so the notice would not name who delivers the emails`,
+    );
   }
 
   if (problems.length > 0) throw new SettingsError(problems);
@@ -173,28 +312,35 @@ export function readSettings(environment) {
     memberOrigin,
     /** Where the public site is served. */
     siteOrigin,
+    /** The name the product runs under here: on every page, and as the sender of its email. */
+    productName,
+    /** The full legal name of the person who runs the service, and the city in India where they are based. */
+    responsibleName: responsiblePerson.name,
+    responsibleCity: responsiblePerson.city,
     contactEmail,
     contactReplyDays: Number(contactReplyDays),
     hstsMaxAge: Number(hstsMaxAge),
+    /** The email sender the API uses, and the company the privacy notice names for it. */
+    emailSender: EMAIL_SENDER,
+    emailCompany,
     /** The address sign-in email is sent from, at the product's own domain. */
     emailFrom: `${SENDING_ADDRESS_NAME}@${domain}`,
     minimumVersions,
     /**
-     * What a person agrees to at sign-up, or `null`: then the API serves no
-     * documents and nobody can sign up, which is how the service stays
-     * closed until the documents exist.
+     * What a person agrees to at sign-up: the version of each document in
+     * this checkout, and where the public site serves the two pages.
      */
-    documents:
-      documentVersionsSet.length === 0
-        ? null
-        : {
-            terms: { version: termsVersion, url: `${siteOrigin}${DOCUMENT_PATHS.terms}` },
-            privacyNotice: {
-              version: privacyNoticeVersion,
-              url: `${siteOrigin}${DOCUMENT_PATHS.privacyNotice}`,
-            },
-            ageDeclaration: { version: ageDeclarationVersion },
-          },
+    documents: {
+      terms: {
+        version: documentVersions.DOCUMENT_TERMS_VERSION,
+        url: `${siteOrigin}${DOCUMENT_PATHS.terms}`,
+      },
+      privacyNotice: {
+        version: documentVersions.DOCUMENT_PRIVACY_NOTICE_VERSION,
+        url: `${siteOrigin}${DOCUMENT_PATHS.privacyNotice}`,
+      },
+      ageDeclaration: { version: documentVersions.DOCUMENT_AGE_DECLARATION_VERSION },
+    },
   };
 }
 
@@ -227,15 +373,34 @@ export function memberBuildVariables(settings) {
 }
 
 /**
+ * What both exports are built with besides their own variables: the values
+ * the wording is filled with. Each export reads them from the environment
+ * of its build (apps/site/src/wording.ts, apps/member/app.config.ts). The
+ * product's name is given to the API too, below, so the pages, the screens
+ * and the emails cannot say different names. The name and city of the
+ * person responsible are for the exports alone: the member app's sign-up
+ * screen says the name, and the terms and the privacy notice say both. None
+ * is an `EXPO_PUBLIC_` variable.
+ */
+export function wordingBuildVariables(settings) {
+  return {
+    [PRODUCT_NAME_SETTING]: settings.productName,
+    [RESPONSIBLE_PERSON_NAME_SETTING]: settings.responsibleName,
+    [RESPONSIBLE_PERSON_CITY_SETTING]: settings.responsibleCity,
+  };
+}
+
+/**
  * Everything the API is told that is not a secret, so that it agrees with the
  * member app and the web server. Its secrets (the database address, the
  * signing key, the email credential) are not settings and are not here: they
  * exist on the server only, and nothing here can be used to reach or read
  * anything.
  *
- * Every value is one that `readSettings` has checked to hold no space, quote,
- * `$` or `#`, so each can be written as `NAME=value` and read back unchanged
- * by anything that reads such lines.
+ * Every value is one that `readSettings` has checked to hold no quote, `$`
+ * or `#`, and no space except the single spaces between the words of the
+ * product's name, so each can be written as `NAME=value` and read back
+ * unchanged by anything that reads such lines.
  */
 export function apiVariables(settings) {
   const { documents } = settings;
@@ -245,48 +410,51 @@ export function apiVariables(settings) {
     CORS_ALLOWED_ORIGINS: settings.memberOrigin,
     MEMBER_APP_ORIGIN: settings.memberOrigin,
     MEMBER_APP_URL: settings.memberOrigin,
+    // The name emails are sent under and say: the one on the pages. Of the
+    // wording's values this is the only one the API is told: no email names
+    // the person responsible, so that name and city never reach the server.
+    [PRODUCT_NAME_SETTING]: settings.productName,
     CONTACT_EMAIL: settings.contactEmail,
     CONTACT_REPLY_DAYS: String(settings.contactReplyDays),
     TRUSTED_PROXY_HEADER: CALLER_ADDRESS_HEADER,
     // The real sender, which makes every start-up guard apply (design
-    // decision 6). The image could not start with the other one anyway.
-    EMAIL_SENDER: 'resend',
+    // decision 6). The image could not start with the other one anyway. The
+    // privacy notice names its company (`readSettings` checks that it can).
+    EMAIL_SENDER: settings.emailSender,
     EMAIL_FROM: settings.emailFrom,
     MINIMUM_VERSION_ANDROID: settings.minimumVersions.android,
     MINIMUM_VERSION_IOS: settings.minimumVersions.ios,
-    // All five, or none: the API refuses a part of them.
-    ...(documents === null
-      ? {}
-      : {
-          DOCUMENT_TERMS_VERSION: documents.terms.version,
-          DOCUMENT_TERMS_URL: documents.terms.url,
-          DOCUMENT_PRIVACY_NOTICE_VERSION: documents.privacyNotice.version,
-          DOCUMENT_PRIVACY_NOTICE_URL: documents.privacyNotice.url,
-          DOCUMENT_AGE_DECLARATION_VERSION: documents.ageDeclaration.version,
-        }),
+    // The versions of the text the pages beside this API were built from,
+    // and where those pages are. Always all five: a deployment serves its
+    // documents, and while they are drafts invitations are what is held back
+    // (`invite:create` in apps/api).
+    DOCUMENT_TERMS_VERSION: documents.terms.version,
+    DOCUMENT_TERMS_URL: documents.terms.url,
+    DOCUMENT_PRIVACY_NOTICE_VERSION: documents.privacyNotice.version,
+    DOCUMENT_PRIVACY_NOTICE_URL: documents.privacyNotice.url,
+    DOCUMENT_AGE_DECLARATION_VERSION: documents.ageDeclaration.version,
   };
 }
 
 /**
  * What `docker build` is given for the web image: the settings themselves, by
- * name. A setting that was left out is left out here too.
+ * name. A setting that was left out is left out here too. The `build-args`
+ * command prints one to a line, and a line can hold a space (a name of two
+ * words), so read them a line at a time; deploy/README.md shows how. No
+ * value can hold a line break, a double quotation mark, a backslash, `$`,
+ * `#` or `=`: `readSettings` has refused any that does. The name or city
+ * of the person responsible may hold an apostrophe, which is why a line is
+ * taken whole and never handed to a shell to split.
  */
 export function imageBuildArguments(settings) {
-  const { documents } = settings;
   return {
     DOMAIN: settings.domain,
+    ...wordingBuildVariables(settings),
     CONTACT_EMAIL: settings.contactEmail,
     CONTACT_REPLY_DAYS: String(settings.contactReplyDays),
     HSTS_MAX_AGE: String(settings.hstsMaxAge),
     MINIMUM_VERSION_ANDROID: settings.minimumVersions.android,
     MINIMUM_VERSION_IOS: settings.minimumVersions.ios,
-    ...(documents === null
-      ? {}
-      : {
-          DOCUMENT_TERMS_VERSION: documents.terms.version,
-          DOCUMENT_PRIVACY_NOTICE_VERSION: documents.privacyNotice.version,
-          DOCUMENT_AGE_DECLARATION_VERSION: documents.ageDeclaration.version,
-        }),
   };
 }
 

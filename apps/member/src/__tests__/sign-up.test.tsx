@@ -2,7 +2,11 @@
 // on the screen", "One is missing", "Sign-up form"; from specs/member-sign-in:
 // "Advice shown", "Not an email address"; and from specs/member-app-shell:
 // "Error beside the field".
-import { CLOSED_ACCOUNT_RETENTION_DAYS } from '@app/contract';
+import {
+  CLOSED_ACCOUNT_RETENTION_DAYS,
+  EMAIL_SERVICE_COUNTRY,
+  EMAIL_SERVICE_RETENTION_DAYS,
+} from '@app/contract';
 import { createTranslator } from '@app/i18n';
 import { screen, within } from '@testing-library/react-native';
 
@@ -68,10 +72,25 @@ describe(`the sign-up screen on ${testPlatform}`, () => {
 
     const notice = within(screen.getByTestId('sign-up-notice'));
     expect(notice.getByRole('header', { name: 'What we do with your details' })).toBeOnTheScreen();
+    // Who runs the service comes first. This build was given no name, so it
+    // shows the placeholder the terms and the privacy notice show.
+    expect(notice.getByTestId('sign-up-notice-who')).toHaveTextContent(
+      `${t('product.name')} is run by one person, [full name].`,
+    );
     // What is collected, what it is used for, how to withdraw, the contact
     // address and how to complain: all there, without following a link.
     expect(notice.getByText(t('member.signUp.notice.collected'))).toBeOnTheScreen();
     expect(notice.getByText(t('member.signUp.notice.use'))).toBeOnTheScreen();
+    // Who delivers the emails, where, what it receives and for how long it
+    // keeps each one: the country and the number come from the contract,
+    // not from the wording.
+    expect(EMAIL_SERVICE_COUNTRY).toBe('US');
+    expect(EMAIL_SERVICE_RETENTION_DAYS).toBe(30);
+    expect(
+      notice.getByText(
+        'A company in the United States delivers our emails. It receives your email address and keeps each email for up to 30 days.',
+      ),
+    ).toBeOnTheScreen();
     // How long a record stays after deletion comes from the contract: 180 days.
     expect(
       notice.getByText(t('member.signUp.notice.withdraw', { days: CLOSED_ACCOUNT_RETENTION_DAYS })),

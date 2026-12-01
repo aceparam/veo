@@ -123,6 +123,14 @@ jobs:
       - name: Test the static preview of the site
         run: pnpm --filter @app/site test:preview
 
+      # Real exports of the member app and the site, as the web image's build
+      # makes them, under made-up names with an apostrophe and with a letter
+      # outside ASCII; and a deployment's site export, which must stop while
+      # the documents cannot be published. Also rebuilds the site, so it runs
+      # after the preview.
+      - name: Test the exports with names as real ones are written
+        run: pnpm test:exports
+
       - name: Check the API contract against the baseline on main
         run: pnpm --filter @app/api contract:check --baseline-ref origin/main
 
@@ -221,10 +229,10 @@ jobs:
   # them as built: what is in them, that the API starts only as a deployment
   # may, and how the web server serves, proxies, sets headers and logs. The
   # images are built for a ".localhost" domain with example contact details
-  # and are thrown away with the run: nothing is published or deployed from
-  # here. (Publishing is for a checked commit on main: deploy.yml.) The two
-  # jobs after this one run the same two images, which it hands them as a
-  # file, so the images are built once.
+  # and a made-up product name, and are thrown away with the run: nothing is
+  # published or deployed from here. (Publishing is for a checked commit on
+  # main: deploy.yml.) The two jobs after this one run the same two images,
+  # which it hands them as a file, so the images are built once.
   images:
     name: Container images
     runs-on: ubuntu-24.04
@@ -242,21 +250,34 @@ jobs:
         with:
           node-version-file: .node-version
 
+      # No provenance record: none is wanted, and one could carry the build
+      # arguments wherever the image goes.
       - name: Build the API image
-        run: docker build --file deploy/api.Dockerfile --tag app-api:ci .
+        run: docker build --provenance=false --file deploy/api.Dockerfile --tag app-api:ci .
 
       # The settings the member app's browser tests assume
-      # (apps/member/.env.example), and made-up versions of the three
-      # documents, without which nobody could sign up in the jobs below.
+      # (apps/member/.env.example). No document version is passed: the build
+      # takes the three from the text in this commit, as a deployment's does,
+      # and the jobs below check that the pages show the versions the API
+      # serves. The product name is made up too, and plainly so: the jobs
+      # below look for it on a page of the site, on a screen of the member
+      # app and in an email, which proves that the setting reaches all three. A real name
+      # is never written here; the deploy workflow takes it from a secret.
+      # The name and city of the person who runs the service are made up in
+      # the same way: the jobs below look for the name on the sign-up screen.
+      # The image is built for checks (deploy/tools/image-purpose.mjs): its
+      # site shows the terms and the privacy notice as drafts, as every build
+      # but a deployment's does. The deploy workflow never passes this.
       - name: Build the web image
         run: >-
-          docker build --file deploy/web.Dockerfile --tag app-web:ci
+          docker build --provenance=false --file deploy/web.Dockerfile --tag app-web:ci
+          --build-arg WEB_IMAGE_PURPOSE=checks
           --build-arg DOMAIN=localhost
+          --build-arg "PRODUCT_NAME=Pilot Name"
+          --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person"
+          --build-arg "RESPONSIBLE_PERSON_CITY=Example City"
           --build-arg CONTACT_EMAIL=help@example.com
           --build-arg CONTACT_REPLY_DAYS=2
-          --build-arg DOCUMENT_TERMS_VERSION=ci-terms-1
-          --build-arg DOCUMENT_PRIVACY_NOTICE_VERSION=ci-privacy-1
-          --build-arg DOCUMENT_AGE_DECLARATION_VERSION=ci-age-1
           .
 
       - name: Test the images

@@ -657,13 +657,17 @@ describe('every request for a code', () => {
     await requestCode(testApp, signUpRequest(email, await invite(testApp)));
     expect((await storedCodes()).map((code) => code.email)).toEqual([email]);
 
-    testApp.clock.advance(DAY - 1);
+    // The purge that runs with every request takes an unused code once it
+    // is 12 hours old: two turns of the schedule before its 24 hours are
+    // over, so that it is never stored for 24 (retention.test.ts).
+    testApp.clock.advance(12 * HOUR - 1);
     await requestCode(testApp, { email: newEmail() });
     expect(await storedCodes()).toHaveLength(1);
 
     testApp.clock.advance(1);
     await requestCode(testApp, { email: newEmail() });
     expect(await storedCodes()).toEqual([]);
+    expect(12 * HOUR).toBeLessThan(DAY);
     const everything = await db.execute<{ row: string }>(sql`
       select member::text as row from member union all select sign_in_code::text from sign_in_code
       union all select rate_limit::text from rate_limit`);

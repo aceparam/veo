@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 
 import { answers, currentDocuments, invitationCode, memberAccount, stubApi } from './support/api';
 import { askForCode, box, button, field, link, press } from './support/screens';
-import { t } from './support/wording';
+import { responsibleName, t } from './support/wording';
 
 const email = memberAccount.email;
 
@@ -216,8 +216,36 @@ test.describe('the sign-up form on web', () => {
     await expect(
       notice.getByRole('heading', { name: t('member.signUp.notice.title') }),
     ).toBeVisible();
+    // Who runs the service is the first thing the notice says. This export
+    // was given no name, so it shows the placeholder, whole and on the page.
+    const who = notice.getByTestId('sign-up-notice-who');
+    await expect(who).toHaveText(`${t('product.name')} is run by one person, [full name].`);
+    expect(responsibleName).toBe('[full name]');
+    const texts = await notice.locator('[dir="auto"]').allTextContents();
+    expect(texts.slice(0, 2)).toEqual([
+      t('member.signUp.notice.title'),
+      t('member.signUp.notice.who', { responsibleName }),
+    ]);
+    // It fits the width of the display, a phone's included.
+    const fits = await who.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return (
+        box.left >= 0 &&
+        box.right <= window.innerWidth &&
+        element.scrollWidth <= element.clientWidth + 1
+      );
+    });
+    expect(fits).toBe(true);
     await expect(
       notice.getByText(t('member.signUp.notice.contact', { contactAddress: 'help@example.com' })),
+    ).toBeVisible();
+    // Which country the company that delivers the emails is in, what it
+    // receives and for how long it keeps each one, with the country and the
+    // number filled in.
+    await expect(
+      notice.getByText(
+        'A company in the United States delivers our emails. It receives your email address and keeps each email for up to 30 days.',
+      ),
     ).toBeVisible();
     const noticeBottom = await notice.evaluate((element) => element.getBoundingClientRect().bottom);
     const firstBoxTop = await box(page, 'age').evaluate(

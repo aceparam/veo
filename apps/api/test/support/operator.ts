@@ -1,9 +1,16 @@
+import type { NoticeSettings } from '../../src/modules/operator/index.ts';
 import { runOperatorCommand } from '../../src/modules/operator/index.ts';
 import type { TestApp } from './app.ts';
 import { MEMBER_ORIGIN } from './app.ts';
 
 /** Where the test service says the member web app is served. */
 export const TEST_MEMBER_APP_URL = `${MEMBER_ORIGIN}/app`;
+
+export interface CommandOptions {
+  readonly interactive?: boolean;
+  readonly invitationsForTheFounderOnly?: boolean;
+  readonly notices?: NoticeSettings;
+}
 
 export interface CommandResult {
   readonly exitCode: number;
@@ -19,25 +26,37 @@ export interface CommandResult {
  * Runs an operator command against the database and the clock of a test API,
  * the way `src/operator.ts` runs it against the service's.
  *
- * `input` is the line the command finds on standard input: the email address
- * or the invitation code. Without it, standard input ends with nothing on it.
+ * `input` is what the command finds on standard input: the email address or
+ * the invitation code, or several lines, one for each question. Without it,
+ * standard input ends with nothing on it.
+ *
+ * `options` says what the command is run with besides: whether a person is
+ * at a terminal (not, unless said), whether invitations are for the founder
+ * alone (not, unless said: the tests of invitations that are not about the
+ * gate run as a deployment whose documents are published would), and what
+ * `members:notify` sends with.
  */
 export async function runCommand(
   testApp: TestApp,
   args: readonly string[],
   input?: string,
+  options: CommandOptions = {},
 ): Promise<CommandResult> {
   const printed: string[] = [];
   const complaints: string[] = [];
   const asked: string[] = [];
+  const lines = input === undefined ? [] : input.split('\n');
   const exitCode = await runOperatorCommand(args, {
     db: testApp.db,
     clock: testApp.clock.now,
     memberAppUrl: TEST_MEMBER_APP_URL,
     ask: (question) => {
       asked.push(question);
-      return Promise.resolve(input ?? null);
+      return Promise.resolve(lines.shift() ?? null);
     },
+    interactive: options.interactive ?? false,
+    invitationsForTheFounderOnly: options.invitationsForTheFounderOnly ?? false,
+    notices: options.notices ?? null,
     print: (line) => printed.push(line),
     complain: (line) => complaints.push(line),
   });

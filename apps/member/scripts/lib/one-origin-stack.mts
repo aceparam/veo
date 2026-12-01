@@ -23,10 +23,23 @@ export const ARRANGEMENT_NAME = 'one-origin';
 /** The contact address the images under test are built with (see `.github/workflows/ci.yml`). */
 export const ONE_ORIGIN_CONTACT_EMAIL = 'help@example.com';
 
+/** The address the API under test sends email from, which `deploy/compose.ci.yaml` gives it. */
+export const ONE_ORIGIN_FROM_ADDRESS = 'signin@example.com';
+
 /** What `deploy/test/arrangement.mjs up` prints about a running arrangement. */
 export interface RunningArrangement {
   /** The origin of the member app and the API: `https://app.localhost`. */
   readonly memberOrigin: string;
+  /**
+   * The name the web image under test was built under: a made-up one, which
+   * the screens and the emails must say in place of the message catalogue's.
+   */
+  readonly productName: string;
+  /**
+   * The name of the person who runs the service, which the web image under
+   * test was built with, made up like the other: the sign-up screen says it.
+   */
+  readonly responsibleName: string;
   readonly httpPort: number;
   readonly httpsPort: number;
   /** The file holding the web server's own certificate authority. */

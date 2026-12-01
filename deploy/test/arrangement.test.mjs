@@ -16,14 +16,16 @@
 // `pnpm test:arrangement` is that command; it leaves out `sudo` when it is
 // already root. The images are app-api:ci and app-web:ci unless API_IMAGE and
 // WEB_IMAGE name others; the top of images.test.mjs says how to build them.
-// The web image must be built with the three DOCUMENT_ versions, or nobody
-// can sign up.
+// The web image must be built under the name "Pilot Name", which these tests
+// look for on the pages and in the emails. It hands the API the versions of
+// the documents held with their text, so that people can sign up.
 //
-// WHAT IS NOT PROVED HERE. The journal's 30-day limit is a setting of the
-// server (deploy/server/start-up.sh), and nothing here waits 30 days. On a
-// machine without a system journal the two tests about it say so and are
-// skipped; with ARRANGEMENT_REQUIRE_JOURNAL=1, which CI sets, they fail
-// instead.
+// WHAT IS NOT PROVED HERE. The journal's 180-day limit is a setting of the
+// server (deploy/server/start-up.sh), and nothing here waits 180 days. On a
+// machine without a system journal the three tests about it (the API's lines,
+// their outliving the container, and the record of a run of members:notify)
+// say so and are skipped; with ARRANGEMENT_REQUIRE_JOURNAL=1, which CI sets,
+// they fail instead.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -44,6 +46,8 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { en } from '../../packages/i18n/src/en.ts';
+import { readableTextOf } from '../tools/check-export.mjs';
 import {
   addressOf,
   API_REPOSITORY,
@@ -67,6 +71,8 @@ import {
   must,
   onTerminal,
   prepareDatabase,
+  PRODUCT_NAME,
+  RESPONSIBLE_PERSON_NAME,
   publish,
   readDeployLog,
   request,
@@ -75,9 +81,11 @@ import {
   run,
   script,
   scriptOnTerminal,
+  servedCertificate,
   SERVER_SCRIPTS,
   SITE_NAME,
   sleep,
+  storedCertificate,
   takeDown,
   until,
   WEB_REPOSITORY,
@@ -96,6 +104,13 @@ const arrangement = describeArrangement({
 const scratch = path.join(tmpdir(), `pilot-checks-${randomBytes(4).toString('hex')}`);
 let running;
 
+/**
+ * The address the checks' API sends from. An image built for the domain
+ * "localhost" would send from "signin@localhost", which the API does not
+ * take for an address, so deploy/compose.ci.yaml gives it this one.
+ */
+const SENDING_ADDRESS = 'signin@example.com';
+
 /** A new address for each use, under a domain reserved for examples: nobody's mailbox. */
 const randomAddress = () => `arrangement-${randomUUID()}@example.com`;
 
@@ -104,13 +119,18 @@ const json = (value) => ({
   body: JSON.stringify(value),
 });
 
-/** Creates one invitation through the operator wrapper, on a terminal, and returns its code. */
+/**
+ * Creates one invitation through the operator wrapper, on a terminal, and
+ * returns its code. The documents are drafts, so it is for the founder
+ * alone, which --founder-only says (task 5.2); the gate itself is tested
+ * below.
+ */
 function createInvitation() {
   // The label is typed at the wrapper's question, never after the command.
   const { status, output } = scriptOnTerminal(
     arrangement,
     'operator',
-    ['invite:create', '--count', '1', '--label'],
+    ['invite:create', '--count', '1', '--label', '--founder-only'],
     ['arrangement-test'],
   );
   assert.equal(status, 0, output);
@@ -140,7 +160,7 @@ async function signUp() {
   const { documents } = config.json;
   assert.ok(
     documents,
-    'The API serves no documents, so nobody can sign up. Build the web image with the three DOCUMENT_ versions.',
+    'The API serves no documents, so nobody can sign up. Build the web image from this checkout: it hands the API the versions held with the text.',
   );
 
   const asked = await request(running, {
@@ -216,7 +236,7 @@ function inspect(container, format) {
  * What a test about the journal does on a machine that has none: it is
  * skipped, with the reason. Where the machine is known to have one (CI says
  * so with ARRANGEMENT_REQUIRE_JOURNAL=1), finding none is a failure, so that
- * the two tests are never passed over in silence there.
+ * the tests are never passed over in silence there.
  */
 function withoutAJournal(t, why) {
   assert.notEqual(
@@ -337,7 +357,7 @@ describe('the container arrangement', () => {
       assert.match(limit.stdout, /^Max core file size\s+0\s+0\s/, service);
     }
     // Nor may a container that runs one command: asked of a program inside each.
-    for (const service of ['operator', 'migrate', 'settings']) {
+    for (const service of ['operator', 'notifier', 'migrate', 'settings']) {
       const limit = compose(arrangement, [
         '--profile',
         'one-off',
@@ -377,6 +397,11 @@ describe('the container arrangement', () => {
     const operator = variables('operator');
     assert.ok(operator.includes('DATABASE_URL') && operator.includes('MEMBER_APP_URL'));
     assert.ok(!operator.includes('SIGN_IN_CODE_KEY') && !operator.includes('RESEND_API_KEY'));
+    // The one that sends notices sends through the API's sender, with its credential.
+    const notifier = variables('notifier');
+    for (const name of ['DATABASE_URL', 'RESEND_API_KEY', 'EMAIL_SENDER', 'PRODUCT_NAME']) {
+      assert.ok(notifier.includes(name), `the notifier is not given ${name}`);
+    }
     assert.deepEqual(variables('settings'), []);
   });
 
@@ -406,6 +431,11 @@ describe('the container arrangement', () => {
       withoutAJournal(t, 'This machine has no system journal: the API logs to its container here.');
       return;
     }
+    // What the notifier prints is the record of each run of members:notify.
+    assert.deepEqual(logging('notifier'), {
+      driver: 'journald',
+      options: { tag: `${arrangement.project}-notices` },
+    });
     for (const service of ['api', 'web']) {
       assert.deepEqual(logging(service), {
         driver: 'journald',
@@ -1103,7 +1133,7 @@ describe("the operator's tools", () => {
     assert.equal(usage.status, 2);
     assert.match(
       usage.output,
-      /^ {2}pilot-operator invite:create --count N \[--label\] +N is 1 to 50$/m,
+      /^ {2}pilot-operator invite:create --count N \[--label\] \[--founder-only\] +N is 1 to 50$/m,
     );
     assert.doesNotMatch(usage.output, /\[--count/);
   });
@@ -1145,6 +1175,8 @@ describe("the operator's tools", () => {
       atThePrompt(`bash ${operator} invite:create --count 1 --label`),
       { wait: /NEVER A PERSON'S NAME[^\n]*: /, type: 'Asha Rao' },
       { wait: /Type it again[\s\S]*NEVER A PERSON'S NAME[^\n]*: /, type: '  pilot-7  ' },
+      // The documents are drafts: the invitation is for the founder (task 5.2).
+      { wait: /Type FOUNDER in capital letters[^\n]*: /, type: 'FOUNDER' },
     ]);
     const code = /^Code: (\S+)$/m.exec(session.output)?.[1];
     assert.ok(code, session.output);
@@ -1154,7 +1186,12 @@ describe("the operator's tools", () => {
     assert.match(session.history, /invite:create --count 1 --label\n/);
     assert.doesNotMatch(session.history, /pilot-7|Asha/);
     // With no label asked for, there is no question.
-    const plain = scriptOnTerminal(arrangement, 'operator', ['invite:create', '--count', '1']);
+    const plain = scriptOnTerminal(arrangement, 'operator', [
+      'invite:create',
+      '--count',
+      '1',
+      '--founder-only',
+    ]);
     assert.equal(plain.status, 0, plain.output);
     assert.doesNotMatch(plain.output, /label/i);
   });
@@ -1221,6 +1258,171 @@ describe("the operator's tools", () => {
     assert.equal(sql(`select count(*) from member where email = '${person.address}'`), '1');
   });
 
+  it('makes an invitation only for the founder while the documents are drafts: asked on a terminal, refused when nobody can be asked', async () => {
+    const before = sql('select count(*) from invitation');
+    // On a terminal: the command explains, and asks for the word.
+    const stopped = await inAShell('founder-stopped', [
+      atThePrompt(`bash ${operator} invite:create --count 1`),
+      { wait: /Type FOUNDER in capital letters[^\n]*: /, type: 'founder' },
+    ]);
+    assert.match(stopped.output, /only the founder may use an invitation now/);
+    assert.match(stopped.output, /Stopped\. Nothing was created\./);
+    assert.doesNotMatch(stopped.output, /^Code: /m);
+    assert.equal(sql('select count(*) from invitation'), before);
+
+    const created = await inAShell('founder-created', [
+      atThePrompt(`bash ${operator} invite:create --count 1`),
+      { wait: /Type FOUNDER in capital letters[^\n]*: /, type: 'FOUNDER' },
+    ]);
+    assert.match(created.output, /^Code: \S+$/m);
+    assert.equal(Number(sql('select count(*) from invitation')), Number(before) + 1);
+
+    // More than one at a time is refused, even for the founder.
+    const many = scriptOnTerminal(arrangement, 'operator', [
+      'invite:create',
+      '--count',
+      '2',
+      '--founder-only',
+    ]);
+    assert.equal(many.status, 1, many.output);
+    assert.match(many.output, /makes one invitation at a time: use --count 1/);
+
+    // Standard input piped, output on a terminal: nobody can be asked, so it
+    // is refused without --founder-only, and made with it.
+    const piped = await onTerminal(
+      `bash ${operator} invite:create --count 1 < /dev/null`,
+      environmentOf(arrangement),
+      [],
+    );
+    assert.equal(piped.status, 1, piped.output);
+    assert.match(piped.output, /Nobody is at a terminal to be asked/);
+    assert.doesNotMatch(piped.output, /^Code: /m);
+    const flagged = await onTerminal(
+      `bash ${operator} invite:create --count 1 --founder-only < /dev/null`,
+      environmentOf(arrangement),
+      [],
+    );
+    assert.equal(flagged.status, 0, flagged.output);
+    assert.match(flagged.output, /^Code: \S+$/m);
+    assert.equal(Number(sql('select count(*) from invitation')), Number(before) + 2);
+  });
+
+  it('sends every member one notice through pilot-operator, suspended members included, after showing it and the word SEND', async (t) => {
+    // Two more members, one of them suspended.
+    const first = await signUp();
+    const second = await signUp();
+    const suspended = script(arrangement, 'operator', ['account:suspend'], {
+      input: `${second.address}\n`,
+    });
+    assert.equal(suspended.status, 0, suspended.output);
+
+    const date = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const args = [
+      'members:notify',
+      '--kind',
+      'document-change',
+      '--document',
+      'privacy-notice',
+      '--date',
+      date,
+    ];
+    const subject = 'A change to the privacy notice';
+    const withSubject = async (address) =>
+      (await emailsTo(running, address)).filter((email) => email.subject === subject);
+
+    // Shown, and not sent without the word.
+    const stopped = script(arrangement, 'operator', args, { input: 'yes\n' });
+    assert.equal(stopped.status, 1, stopped.output);
+    assert.match(stopped.output, new RegExp(`Subject: ${subject}`));
+    assert.match(stopped.output, /Dry run: nothing is sent/);
+    assert.match(stopped.output, /Stopped\. Nothing was sent\./);
+    assert.deepEqual(await withSubject(first.address), []);
+
+    const members = sql('select email from member').split('\n').filter(Boolean);
+    assert.ok(members.includes(first.address) && members.includes(second.address));
+    const sent = script(arrangement, 'operator', args, { input: 'SEND\n' });
+    assert.equal(sent.status, 0, sent.output);
+    assert.match(
+      sent.output,
+      new RegExp(`Sent: ${String(members.length)}\\. Not sent: 0\\. No answer, so not known: 0\\.`),
+    );
+    for (const address of members) {
+      const received = await withSubject(address);
+      assert.equal(received.length, 1, 'a member did not receive exactly one');
+      assert.deepEqual(received[0].to, [address]);
+      assert.match(received[0].from, new RegExp(`^${PRODUCT_NAME} <`));
+    }
+    // Nothing the wrapper or the command printed names a member.
+    for (const address of members) {
+      assert.ok(!sent.output.includes(address) && !stopped.output.includes(address));
+    }
+
+    // Run again: nobody is written to twice.
+    const again = script(arrangement, 'operator', args, { input: 'SEND\n' });
+    assert.match(
+      again.output,
+      /Nothing to send: every member this notice is for has been sent it\./,
+    );
+    for (const address of members) assert.equal((await withSubject(address)).length, 1);
+
+    // The same notice in other words (here a reason for coming sooner, as a
+    // changed message or setting would): the dry run says so, and the wrapper
+    // refuses to send it where nobody can be asked, unless told --new-wording.
+    const reworded = [...args, '--sooner', 'law'];
+    const shown = script(arrangement, 'operator', [...reworded, '--dry-run'], { input: '' });
+    assert.equal(shown.status, 0, shown.output);
+    assert.match(
+      shown.output,
+      new RegExp(
+        `already run in other words\\. It reached ${String(members.length)} members; for 0 it is not known`,
+      ),
+    );
+    const refused = script(arrangement, 'operator', reworded, { input: 'SEND\n' });
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.output, /Refused: the same notice went out before in other words/);
+    for (const address of members) assert.equal((await withSubject(address)).length, 1);
+    const resent = script(arrangement, 'operator', [...reworded, '--new-wording'], {
+      input: 'SEND\n',
+    });
+    assert.equal(resent.status, 0, resent.output);
+    for (const address of members) {
+      assert.equal((await withSubject(address)).length, 2);
+      assert.ok(![shown, refused, resent].some((result) => result.output.includes(address)));
+    }
+
+    // The record of the run is in the system journal, with no address.
+    if (!arrangement.journal) {
+      withoutAJournal(
+        t,
+        'This machine has no system journal: the record of a run is not kept here.',
+      );
+      return;
+    }
+    const journal = await (async () => {
+      let found = '';
+      await until('the record of the run in the journal', () => {
+        found = run('journalctl', [
+          '--quiet',
+          '--no-pager',
+          '--output',
+          'cat',
+          '--identifier',
+          `${arrangement.project}-notices`,
+        ]).stdout;
+        return found.includes('member_notice_run');
+      });
+      return found;
+    })();
+    const record = JSON.parse(
+      journal.split('\n').find((line) => line.includes('"event":"member_notice_run"')) ?? '{}',
+    );
+    assert.equal(record.kind, 'document-change');
+    assert.equal(record.document, 'privacy-notice');
+    assert.equal(record.sent, members.length);
+    for (const address of members) assert.ok(!journal.includes(address));
+    assert.ok(!journal.includes(PRODUCT_NAME), 'the record names the product');
+  });
+
   it('creates and revokes an invitation, suspends and deletes an account, and leaves the address and the codes nowhere', async () => {
     // Every program running on this machine, written down twenty times a
     // second for as long as the commands run (two minutes at the most).
@@ -1234,6 +1436,7 @@ describe("the operator's tools", () => {
       // A session at a prompt: an invitation is created, and shown.
       const first = await inAShell('first', [
         atThePrompt(`bash ${operator} invite:create --count 1`),
+        { wait: /Type FOUNDER in capital letters[^\n]*: /, type: 'FOUNDER' },
       ]);
       invitation = /^Code: (\S+)$/m.exec(first.output)?.[1];
       assert.ok(invitation, first.output);
@@ -1938,6 +2141,38 @@ describe("the operator's tools", () => {
       assert.match(report, /Filesystem\s+Size/);
     });
 
+    it('says how much space the system journal takes and the day of its oldest line, each as a number and nothing more', (t) => {
+      const size = /^the system journal takes up: (.+)$/m.exec(report)?.[1];
+      const oldest = /^the oldest line in the system journal is from: (.+)$/m.exec(report)?.[1];
+      // Under "Memory and disk", where the weekly look reads the disk.
+      assert.match(
+        report,
+        /\n== Memory and disk ==\n(?:(?!\n== ).)*\nthe system journal takes up: .+\nthe oldest line in the system journal is from: .+\n\n== /s,
+      );
+      if (!arrangement.journal) {
+        // Without a running journal there may be old files or none: a
+        // number in its form, or the fixed words.
+        assert.match(size, /^(\d+(\.\d+)?[BKMGT]|could not be read)$/);
+        assert.match(oldest, /^(\d{4}-\d{2}-\d{2}|could not be read)$/);
+        t.diagnostic('Without a journal the two lines about it are checked for their form only.');
+        return;
+      }
+      assert.match(size, /^\d+(\.\d+)?[BKMGT]$/);
+      assert.match(oldest, /^\d{4}-\d{2}-\d{2}$/);
+      // The day the journal itself gives for its first line, asked another way.
+      const [first] = must('journalctl', [
+        '--quiet',
+        '--no-pager',
+        '--output',
+        'json',
+        '--lines=+1',
+      ]).split('\n');
+      const firstDay = new Date(Number(JSON.parse(first).__REALTIME_TIMESTAMP) / 1000)
+        .toISOString()
+        .slice(0, 10);
+      assert.equal(oldest, firstDay);
+    });
+
     it('counts failed emails, refused requests and requests without a caller address in the last day', (t) => {
       assert.match(report, /^emails that could not be handed over: 1$/m);
       assert.match(report, /^requests with no usable caller address: 1$/m);
@@ -1971,6 +2206,7 @@ describe("the operator's tools", () => {
         'the contact address': 'help@example.com',
         'the sending address': 'signin@',
         'the domain': MEMBER_NAME,
+        'the name the product runs under': PRODUCT_NAME,
         'the name of a secret': 'SIGN_IN_CODE_KEY',
         'the name of a setting': 'CORS_ALLOWED_ORIGINS',
       };
@@ -1984,20 +2220,26 @@ describe("the operator's tools", () => {
       assert.match(report, /"identifier":"app\.\[hidden\]"/);
     });
 
-    it('blanks out the domain and the contact address however short they are', () => {
-      // A server whose domain has five characters and whose contact address
-      // has six: its settings, and a deploy log that names both.
+    it('blanks out the domain, the contact address and the name the product runs under, however short they are, and the name in small letters and in capitals too', () => {
+      // A server whose domain has five characters, whose contact address
+      // has six and whose name has two words of two letters: its settings,
+      // and a deploy log that names all three.
       const state = path.join(scratch, 'short-state');
       mkdirSync(state, { recursive: true });
       const pair = currentPair(arrangement);
       writeFileSync(path.join(state, 'current'), `${pair.api}\n${pair.web}\n`);
       writeFileSync(
         path.join(state, 'api-settings.env'),
-        'MEMBER_APP_ORIGIN=https://app.ab.io\nCONTACT_EMAIL=a@b.io\n',
+        'MEMBER_APP_ORIGIN=https://app.ab.io\nPRODUCT_NAME=Qx Zy\nCONTACT_EMAIL=a@b.io\n',
       );
       writeFileSync(
         path.join(state, 'deploy.log'),
-        '2026-11-29T10:00:00Z planted line naming ab.io and a@b.io and app.ab.io\n',
+        '2026-11-29T10:00:00Z planted line naming ab.io and a@b.io and app.ab.io\n' +
+          '2026-11-29T10:00:01Z planted line saying Sign in to Qx Zy today\n' +
+          // The name all in small letters and all in capitals, as a
+          // program may write it; and one of its words alone, which stays.
+          '2026-11-29T10:00:02Z planted line saying sign in to qx zy, or SIGN IN TO QX ZY\n' +
+          '2026-11-29T10:00:03Z planted line with the word Zy alone\n',
       );
       const result = script(arrangement, 'diagnose', [], { environment: { PILOT_STATE: state } });
       assert.equal(result.status, 0, result.output);
@@ -2005,8 +2247,176 @@ describe("the operator's tools", () => {
         result.output,
         /^2026-11-29T10:00:00Z planted line naming \[hidden\] and \[hidden\] and app\.\[hidden\]$/m,
       );
-      assert.doesNotMatch(result.output, /ab\.io|a@b/);
+      assert.match(
+        result.output,
+        /^2026-11-29T10:00:01Z planted line saying Sign in to \[hidden\] today$/m,
+      );
+      assert.match(
+        result.output,
+        /^2026-11-29T10:00:02Z planted line saying sign in to \[hidden\], or SIGN IN TO \[hidden\]$/m,
+      );
+      assert.match(result.output, /^2026-11-29T10:00:03Z planted line with the word Zy alone$/m);
+      assert.doesNotMatch(result.output, /ab\.io|a@b|Qx Zy|qx zy|QX ZY/);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The name the product runs under is a setting of the build (founder's
+// decision of 2026-11-30): one web image decides it for the public site, the
+// member app and, through the settings that image carries, the API's emails.
+// The images under test are built under a made-up name, so that these tests
+// can see the setting arrive in all three places, and see that the name in
+// the message catalogue, a codename, is shown by none of them.
+describe('the name the product runs under', () => {
+  const CATALOGUE_NAME = en['product.name'];
+  const theCatalogueName = new RegExp(`(?<![A-Za-z0-9])${CATALOGUE_NAME}(?![A-Za-z0-9])`, 'i');
+
+  it('is a made-up name with nothing of the catalogue\u2019s in it, or these tests would prove nothing', () => {
+    assert.equal(PRODUCT_NAME, 'Pilot Name');
+    assert.doesNotMatch(PRODUCT_NAME, new RegExp(CATALOGUE_NAME, 'i'));
+  });
+
+  it('is handed to the API by the web image, among the settings the server copied out of it', () => {
+    const settings = readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8');
+    assert.match(settings, new RegExp(`^PRODUCT_NAME=${PRODUCT_NAME}$`, 'm'));
+    // And the API's container was given it as it is, spaces and all.
+    const given = inspect(
+      containerOf(arrangement, 'api'),
+      '{{range .Config.Env}}{{println .}}{{end}}',
+    );
+    assert.match(given, new RegExp(`^PRODUCT_NAME=${PRODUCT_NAME}$`, 'm'));
+  });
+
+  it('is what the pages of the public site say, and the name in the catalogue is on none of them', async () => {
+    const landing = await request(running, { name: SITE_NAME, path: '/' });
+    assert.equal(landing.status, 200);
+    assert.match(landing.text, new RegExp(`<title>${PRODUCT_NAME}</title>`));
+    assert.match(landing.text, new RegExp(`<h1[^>]*>${PRODUCT_NAME}</h1>`));
+    const landingText = readableTextOf(landing.text);
+    assert.ok(
+      landingText.includes(
+        `${PRODUCT_NAME} is being built as a community for people who took early retirement or a voluntary exit from an employer`,
+      ),
+      'the landing page does not describe the product under the name it was built with',
+    );
+    assert.doesNotMatch(landingText, theCatalogueName);
+
+    const notFound = await request(running, { name: SITE_NAME, path: '/no-such-page' });
+    assert.equal(notFound.status, 404);
+    const notFoundText = readableTextOf(notFound.text);
+    assert.ok(notFoundText.includes(`Go to the ${PRODUCT_NAME} home page`));
+    assert.doesNotMatch(notFoundText, theCatalogueName);
+    // Nothing the site sends holds the catalogue's name at all: its pages
+    // are rendered when the image is built, and carry no catalogue.
+    for (const page of [landing.text, notFound.text]) assert.doesNotMatch(page, theCatalogueName);
+  });
+
+  it('is the title of every page of the member app, and the name its scripts were built with', async () => {
+    for (const address of ['/', '/invitation', '/account', '/delete-account', '/no-such-screen']) {
+      const page = await request(running, { path: address });
+      assert.match(page.text, new RegExp(`<title[^>]*>${PRODUCT_NAME}</title>`), address);
+      assert.doesNotMatch(readableTextOf(page.text), theCatalogueName, address);
+    }
+    // The screens are drawn by the app's scripts, which carry the name in
+    // the configuration compiled into them. (A browser shows the screens
+    // themselves under this name in the one-origin test.)
+    const first = await request(running, { path: '/' });
+    const scripts = [...first.text.matchAll(/src="(\/_expo\/static\/js\/web\/[^"]+\.js)"/g)].map(
+      ([, address]) => address,
+    );
+    assert.ok(scripts.length >= 2, 'the first page names too few scripts');
+    const texts = await Promise.all(
+      scripts.map(async (address) => (await request(running, { path: address })).text),
+    );
+    // Written as JSON inside a script, with or without the quotes escaped.
+    const compiledIn = new RegExp(`productName\\\\?"\\s*:\\s*\\\\?"${PRODUCT_NAME}\\\\?"`);
+    assert.ok(
+      texts.some((text) => compiledIn.test(text)),
+      'no script of the member app holds the name it was built with',
+    );
+  });
+
+  // The reviews of the drafted text, 2026-11-30: the sign-up screen says who
+  // runs the service, by a name that is a setting of the build. It reaches
+  // the member app as the product's name does, and goes no further.
+  it('is built with the name of the person who runs the service, which the member app holds and the API is not told', async () => {
+    assert.equal(RESPONSIBLE_PERSON_NAME, 'Asha Example Person');
+    const first = await request(running, { path: '/' });
+    const scripts = [...first.text.matchAll(/src="(\/_expo\/static\/js\/web\/[^"]+\.js)"/g)].map(
+      ([, address]) => address,
+    );
+    const texts = await Promise.all(
+      scripts.map(async (address) => (await request(running, { path: address })).text),
+    );
+    const compiledIn = new RegExp(
+      `responsibleName\\\\?"\\s*:\\s*\\\\?"${RESPONSIBLE_PERSON_NAME}\\\\?"`,
+    );
+    assert.ok(
+      texts.some((text) => compiledIn.test(text)),
+      'no script of the member app holds the name of the person responsible; build the web image with --build-arg "RESPONSIBLE_PERSON_NAME=<the name>", as the top of deploy/test/images.test.mjs shows',
+    );
+    // Neither the name nor the city is among the settings the server copied
+    // out of the web image, or in what the API's container was given.
+    const settings = readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8');
+    const given = inspect(
+      containerOf(arrangement, 'api'),
+      '{{range .Config.Env}}{{println .}}{{end}}',
+    );
+    for (const told of [settings, given]) {
+      assert.doesNotMatch(told, /RESPONSIBLE_PERSON/);
+      assert.ok(!told.includes(RESPONSIBLE_PERSON_NAME));
+      assert.ok(!told.includes('Example City'));
+    }
+    // And no line of a log holds the name.
+    for (const service of ['api', 'web']) {
+      assert.ok(
+        !logOf(arrangement, service).includes(RESPONSIBLE_PERSON_NAME),
+        `the log of ${service} holds the name of the person responsible`,
+      );
+    }
+  });
+
+  it('is the name an email is sent under and the name in its text, for both emails, and the name in the catalogue is in neither', async () => {
+    const member = await signUp();
+    // The email that carried the code to sign up with.
+    const toSignIn = member.email;
+    assert.equal(toSignIn.from, `${PRODUCT_NAME} <${SENDING_ADDRESS}>`);
+    assert.ok(
+      toSignIn.text.includes(`Your code for signing in to ${PRODUCT_NAME} is `),
+      'the sign-in email does not name the product as the image was built',
+    );
+
+    // And the one that carries a code to delete the account with.
+    const asked = await request(running, {
+      method: 'POST',
+      path: '/v1/account/deletion-codes',
+      headers: { ...CLIENT, Origin: MEMBER_ORIGIN, Cookie: member.cookie },
+    });
+    assert.equal(asked.status, 202, asked.text);
+    const toDelete = await emailNumber(member.address, 2);
+    assert.equal(toDelete.from, `${PRODUCT_NAME} <${SENDING_ADDRESS}>`);
+    assert.ok(
+      toDelete.text.includes(`Your code for deleting your ${PRODUCT_NAME} account is `),
+      'the deletion email does not name the product as the image was built',
+    );
+
+    for (const email of [toSignIn, toDelete]) {
+      // Everything the delivery service was handed for this email.
+      assert.doesNotMatch(JSON.stringify(email), theCatalogueName);
+      // The name is not in the subject, nor in what a locked phone shows.
+      assert.ok(!email.subject.includes(PRODUCT_NAME));
+      assert.ok(!email.text.slice(0, 150).includes(PRODUCT_NAME));
+    }
+  });
+
+  it('is in no line the API or the web server wrote', () => {
+    for (const service of ['api', 'web']) {
+      assert.ok(
+        !logOf(arrangement, service).includes(PRODUCT_NAME),
+        `the log of ${service} holds the name the product runs under`,
+      );
+    }
   });
 });
 
@@ -2047,6 +2457,22 @@ describe('deploying and going back', () => {
     sql(
       "select count(*) from information_schema.columns where table_name = 'member' and column_name = 'arrangement_test_note'",
     );
+
+  /**
+   * After a deploy that replaced the web server's container: the new one may
+   * have another address on the containers' network, and needs a moment
+   * before it answers.
+   */
+  const webServerIsBack = async () => {
+    running.webAddress = addressOf(arrangement, 'web');
+    await until('the new web server to answer', async () => {
+      try {
+        return (await request(running, { path: '/v1/health/ready' })).status === 200;
+      } catch {
+        return false;
+      }
+    });
+  };
 
   let first;
   let person;
@@ -2113,9 +2539,13 @@ describe('deploying and going back', () => {
     assert.notEqual(broken, first.api);
 
     const result = deploy(broken, first.web, quick);
-    assert.equal(result.status, 1);
+    assert.equal(result.status, 1, readDeployLog(arrangement));
     // One line, and nothing of what the broken version wrote.
-    assert.equal(result.output, 'deploy: failed (not-ready-previous-restored)\n');
+    assert.equal(
+      result.output,
+      'deploy: failed (not-ready-previous-restored)\n',
+      readDeployLog(arrangement),
+    );
 
     // The previous version is the one running, and the one on record.
     assert.equal(runningImage('api'), first.api);
@@ -2130,6 +2560,80 @@ describe('deploying and going back', () => {
     // What happened is written down on the server, for root alone.
     assert.match(readDeployLog(arrangement), /did not become ready/);
     assert.equal(statSync(path.join(arrangement.state, 'deploy.log')).mode & 0o777, 0o600);
+  });
+
+  it('does not take Docker Compose at its word that a version is ready, and puts the previous one back', async () => {
+    // Docker Compose has been seen to end `up --wait` without an error while
+    // the API was still starting. That is made to happen here on purpose: a
+    // `docker` in front of the real one on the PATH leaves `--wait` out of the
+    // first `compose up` it is given, and of nothing else, so that one returns
+    // as soon as the containers have started. The script must still see that
+    // the API is not ready, and put the previous version back as when the
+    // wait runs out.
+    const broken = await publish(
+      buildVariant(
+        'pilot-test-variant/api-broken:latest',
+        `FROM ${API_REPOSITORY}@${first.api}\nCMD ["node", "--eval", "console.log('planted-line-of-a-broken-version'); setInterval(() => {}, 1000)"]\n`,
+      ),
+      API_REPOSITORY,
+    );
+    const shim = path.join(arrangement.directory, 'docker-that-does-not-wait');
+    rmSync(shim, { recursive: true, force: true });
+    mkdirSync(shim, { mode: 0o700 });
+    const once = path.join(shim, 'used');
+    const real = must('bash', ['-c', 'command -v docker'], {
+      env: { PATH: arrangement.environment.PATH },
+    });
+    writeFileSync(
+      path.join(shim, 'docker'),
+      [
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        `if [[ ! -e ${commandLine([once])} && " $* " == *" compose "* && " $* " == *" up "* && " $* " == *" --wait "* ]]; then`,
+        `  : > ${commandLine([once])}`,
+        '  passed=() skip=0',
+        '  for word in "$@"; do',
+        '    if [[ "$skip" -eq 1 ]]; then skip=0; continue; fi',
+        '    case "$word" in',
+        '      --wait) ;;',
+        '      --wait-timeout) skip=1 ;;',
+        '      *) passed+=("$word") ;;',
+        '    esac',
+        '  done',
+        `  exec ${commandLine([real])} "\${passed[@]}"`,
+        'fi',
+        `exec ${commandLine([real])} "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o700 },
+    );
+    try {
+      const result = deploy(broken, first.web, {
+        environment: {
+          ...quick.environment,
+          PATH: `${shim}:${arrangement.environment.PATH}`,
+        },
+      });
+      assert.ok(existsSync(once), 'the deploy never asked Docker Compose to wait');
+      assert.equal(
+        result.output,
+        'deploy: failed (not-ready-previous-restored)\n',
+        readDeployLog(arrangement),
+      );
+      assert.equal(result.status, 1);
+      assert.match(
+        readDeployLog(arrangement),
+        /Docker Compose said the version was ready, but the api container is not: running, health starting, image sha256:/,
+      );
+      assert.ok(!result.output.includes('planted-line-of-a-broken-version'));
+      // The previous version runs, and is the one on record.
+      assert.equal(runningImage('api'), first.api);
+      assert.deepEqual(currentPair(arrangement), first);
+      assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+      assert.equal((await accountWith(person.cookie)).json.email, person.address);
+    } finally {
+      rmSync(shim, { recursive: true, force: true });
+    }
   });
 
   it('stops before touching the running version when a migration fails', async () => {
@@ -2306,6 +2810,9 @@ describe('deploying and going back', () => {
         // ... or the address written another way than set-secret writes it.
         'no quotes': `DATABASE_URL=${base}${ending}\n`,
         'a backslash': `DATABASE_URL='postgres://app:${running.databasePassword}\\x41@postgres:5432/app${ending}'\n`,
+        // ... or with a NUL byte in it, which the scripts' shell drops from
+        // the line it looks at: the file would read as the one set-secret wrote.
+        'a NUL byte': written.replace("'\n", "'\0\n"),
         'nothing at all': '',
       })) {
         writeFileSync(file, edited, { mode: 0o600 });
@@ -2397,6 +2904,151 @@ describe('deploying and going back', () => {
       .map((line) => line.split('=')[0]);
     assert.ok(names.includes('TRUSTED_PROXY_HEADER') && names.includes('DOCUMENT_TERMS_URL'));
     assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+  });
+
+  it('does not deploy a web image whose product name is anything but words of letters and digits', async () => {
+    const pair = currentPair(arrangement);
+    const settings = readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8');
+    assert.match(settings, /^PRODUCT_NAME=Pilot Name$/m);
+    const withName = async (tag, name) =>
+      publish(
+        buildVariant(
+          `pilot-test-variant/web-${tag}:latest`,
+          `FROM ${WEB_REPOSITORY}@${pair.web}\nCOPY api-settings.env /etc/deployment/api-settings.env\n`,
+          { 'api-settings.env': settings.replace(/^PRODUCT_NAME=.*$/m, `PRODUCT_NAME=${name}`) },
+        ),
+        WEB_REPOSITORY,
+      );
+    const containers = [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')];
+    for (const [tag, name] of [
+      // What a file of settings could take for more than text.
+      ['name-with-a-command', 'Pilot $(id)'],
+      ['name-with-a-comment', 'Pilot Name #'],
+      ['name-with-two-spaces', 'Pilot  Name'],
+    ]) {
+      const result = deploy(pair.api, await withName(tag, name), quick);
+      assert.equal(result.output, 'deploy: failed (settings)\n', name);
+    }
+    assert.deepEqual(
+      [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')],
+      containers,
+    );
+    assert.deepEqual(currentPair(arrangement), pair);
+    assert.equal(readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'), settings);
+
+    // These two deploys replace the web server's container, which no test
+    // before this one does.
+    // A name of other words is taken, hyphen included, and reaches the API.
+    const renamed = await withName('name-of-other-words', 'Other-Name 2');
+    assert.equal(deploy(pair.api, renamed, quick).output, 'deploy: ok\n');
+    await webServerIsBack();
+    assert.match(
+      readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'),
+      /^PRODUCT_NAME=Other-Name 2$/m,
+    );
+    const member = await signUp();
+    assert.equal(member.email.from, `Other-Name 2 <${SENDING_ADDRESS}>`);
+    assert.ok(member.email.text.includes('Your code for signing in to Other-Name 2 is '));
+    // Back to the image as it was built.
+    assert.equal(deploy(pair.api, pair.web, quick).output, 'deploy: ok\n');
+    await webServerIsBack();
+    assert.match(
+      readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'),
+      /^PRODUCT_NAME=Pilot Name$/m,
+    );
+  });
+
+  it("holds every line of a web image's settings to the rule, the last one too, and gives the API the lines it checked and no others", async () => {
+    const pair = currentPair(arrangement);
+    const file = path.join(arrangement.state, 'api-settings.env');
+    const settings = readFileSync(file, 'utf8');
+    assert.match(settings, /^EMAIL_SENDER=resend$/m);
+    assert.ok(settings.endsWith('\n') && !/[\r\0]|\n\n/.test(settings));
+    const withSettings = async (tag, text) =>
+      publish(
+        buildVariant(
+          `pilot-test-variant/web-${tag}:latest`,
+          `FROM ${WEB_REPOSITORY}@${pair.web}\nCOPY api-settings.env /etc/deployment/api-settings.env\n`,
+          { 'api-settings.env': text },
+        ),
+        WEB_REPOSITORY,
+      );
+    const environmentOfTheApi = () =>
+      inspect(containerOf(arrangement, 'api'), '{{range .Config.Env}}{{println .}}{{end}}')
+        .split('\n')
+        .filter((line) => line !== '')
+        .sort();
+    const containers = [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')];
+    const given = environmentOfTheApi();
+    assert.ok(given.includes('EMAIL_SENDER=resend'));
+    assert.ok(!given.some((line) => line.startsWith('NODE_OPTIONS=')));
+
+    const unknown = (name) => new RegExp(`a setting this server does not know: ${name}$`, 'm');
+    const bytes = /the web image's settings hold a NUL byte or a carriage return$/m;
+    for (const [tag, text, noted] of [
+      // Docker Compose reads a last line that no line end follows like any
+      // other line. This one would open a debugger in the API, and in every
+      // operator command, to the containers' network.
+      [
+        'last-line-node-options',
+        `${settings}NODE_OPTIONS=--inspect=0.0.0.0:9229`,
+        unknown('NODE_OPTIONS'),
+      ],
+      // A value that is plain text, under a name the server does not know.
+      ['last-line-unknown-name', `${settings}HOST=0.0.0.0`, unknown('HOST')],
+      // A known name, and a value that is more than text.
+      ['last-line-not-text', `${settings}CONTACT_REPLY_DAYS=2 # planted`, null],
+      // A NUL byte, which the script's shell drops from the line it looks at
+      // and Docker Compose does not: the line would read as the good one.
+      ['nul-byte', settings.replace('EMAIL_SENDER=resend', 'EMAIL_SENDER=res\0end'), bytes],
+      ['nul-byte-at-the-end', `${settings}NODE_OPTIONS=--inspect=0.0.0.0:9229\0`, bytes],
+      // Carriage returns, as an editor on another system leaves them.
+      ['carriage-returns', settings.replaceAll('\n', '\r\n'), bytes],
+      ['carriage-return-at-the-end', `${settings.trimEnd()}\r`, bytes],
+      // An empty line is not a setting.
+      ['empty-line', `${settings}\n`, null],
+    ]) {
+      const result = deploy(pair.api, await withSettings(tag, text), quick);
+      assert.equal(result.output, 'deploy: failed (settings)\n', tag);
+      const log = readDeployLog(arrangement);
+      if (noted) assert.match(log, noted, tag);
+      // A name at the most: never a value, and no step after the check.
+      assert.doesNotMatch(log, /--inspect|planted|migrating|starting/, tag);
+      // What the image printed is not kept.
+      assert.deepEqual(
+        readdirSync(arrangement.state).filter((name) => /printed|found/.test(name)),
+        [],
+        tag,
+      );
+    }
+    assert.deepEqual(
+      [containerOf(arrangement, 'api'), containerOf(arrangement, 'web')],
+      containers,
+    );
+    assert.deepEqual(currentPair(arrangement), pair);
+    assert.equal(readFileSync(file, 'utf8'), settings);
+    assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+
+    // The same settings without a line end after the last line are settings
+    // like any other: the deploy goes through, the file the API is given
+    // holds each line that was checked, ended, and the API's container has
+    // exactly the variables it had from the image as it was built.
+    const unended = await withSettings('no-line-end-after-the-last-line', settings.trimEnd());
+    assert.notEqual(unended, pair.web);
+    assert.equal(
+      deploy(pair.api, unended, quick).output,
+      'deploy: ok\n',
+      readDeployLog(arrangement),
+    );
+    await webServerIsBack();
+    assert.equal(currentPair(arrangement).web, unended);
+    assert.equal(readFileSync(file, 'utf8'), settings);
+    assert.deepEqual(environmentOfTheApi(), given);
+    // Back to the image as it was built.
+    assert.equal(deploy(pair.api, pair.web, quick).output, 'deploy: ok\n');
+    await webServerIsBack();
+    assert.equal(readFileSync(file, 'utf8'), settings);
+    assert.deepEqual(environmentOfTheApi(), given);
   });
 
   it('finishes a deploy when the login that asked for it is lost', async () => {
@@ -2544,13 +3196,36 @@ describe('deploying and going back', () => {
     });
   });
 
-  it('keeps the certificates across deploys', () => {
+  it('keeps the certificates across deploys', async () => {
+    // The certificate the web server made when the arrangement came up is
+    // still the one it keeps and the one it serves, after every deploy above,
+    // the ones that replaced its container among them.
+    assert.ok(
+      running.memberCertificate,
+      'no certificate was recorded when the arrangement came up',
+    );
     assert.equal(
-      logOf(arrangement, 'web').match(
-        /"certificate obtained successfully","identifier":"app\.localhost"/g,
-      )?.length,
-      1,
+      storedCertificate(arrangement),
+      running.memberCertificate,
       'a deploy asked for a new certificate',
     );
+    running.webAddress = addressOf(arrangement, 'web');
+    assert.equal(
+      await servedCertificate(running),
+      running.memberCertificate,
+      'a deploy asked for a new certificate',
+    );
+    // And where the journal keeps every web server's lines, not one of the
+    // replaced containers asked for a certificate a second time. Without a
+    // journal the lines of a replaced container are gone with it.
+    if (arrangement.journal) {
+      assert.equal(
+        logOf(arrangement, 'web').match(
+          /"certificate obtained successfully","identifier":"app\.localhost"/g,
+        )?.length,
+        1,
+        'a deploy asked for a new certificate',
+      );
+    }
   });
 });

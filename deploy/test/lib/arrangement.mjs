@@ -10,7 +10,8 @@
 // not.
 //
 // It needs a container daemon, `openssl`, and the two images, built for the
-// domain "localhost" (the top of images.test.mjs gives the commands).
+// domain "localhost" and under the made-up name the checks look for (the top
+// of images.test.mjs gives the commands).
 // API_IMAGE and WEB_IMAGE name other tags than app-api:ci and app-web:ci.
 //
 // THE JOURNAL. On the server the API's log goes to the system journal. Where
@@ -30,6 +31,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import https from 'node:https';
+import tls from 'node:tls';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -44,6 +46,26 @@ export const MEMBER_NAME = 'app.localhost';
 export const SITE_NAME = 'localhost';
 export const WWW_NAME = 'www.localhost';
 export const MEMBER_ORIGIN = `https://${MEMBER_NAME}`;
+
+/**
+ * The name the web image under test is built to run under
+ * (`--build-arg "PRODUCT_NAME=Pilot Name"`; .github/workflows/ci.yml does
+ * so). It is made up, and plainly so. The checks look for it on a page of the
+ * site, on a screen of the member app and in an email, which is how they
+ * know that the setting reaches all three, and that the name in the message
+ * catalogue, a codename, is shown by none of them.
+ */
+export const PRODUCT_NAME = 'Pilot Name';
+
+/**
+ * The name of the person who runs the service, which the web image under
+ * test is built with (`--build-arg "RESPONSIBLE_PERSON_NAME=Asha Example
+ * Person"`, with a made-up city beside it; .github/workflows/ci.yml does
+ * so). Made up, and plainly so. The checks look for it in the member app's
+ * scripts and, in a browser, on the sign-up screen; and they see that the
+ * API is told neither the name nor the city.
+ */
+export const RESPONSIBLE_PERSON_NAME = 'Asha Example Person';
 
 /** The registry the images are pushed to and pulled from, so that they have digests. */
 const REGISTRY = 'localhost:5010';
@@ -387,10 +409,32 @@ export function onTerminal(command, environment, steps, { timeoutMs = 120_000 } 
   });
 }
 
-/** The container of a service, by its identifier, or '' when there is none. */
+/**
+ * The container of a service, by its identifier, or '' when there is none.
+ *
+ * Asked of Docker by the labels Compose puts on every container it starts,
+ * and not of `docker compose ps`: Compose reads the whole arrangement first,
+ * the files its `env_file` entries name among it, and some versions refuse
+ * to when one of those files does not parse (a stored address with a NUL
+ * byte in it, which a check here writes on purpose to see the scripts
+ * refuse it). The answer would then be no container at all, for a container
+ * that is running. One-off containers (`run`) are left out, as
+ * `docker compose ps` leaves them out.
+ */
 export function containerOf(arrangement, service) {
   return (
-    compose(arrangement, ['ps', '--all', '--quiet', service]).stdout.trim().split('\n')[0] ?? ''
+    must('docker', [
+      'ps',
+      '--all',
+      '--quiet',
+      '--no-trunc',
+      '--filter',
+      `label=com.docker.compose.project=${arrangement.project}`,
+      '--filter',
+      `label=com.docker.compose.service=${service}`,
+      '--filter',
+      'label=com.docker.compose.oneoff=False',
+    ]).split('\n')[0] ?? ''
   );
 }
 
@@ -524,6 +568,17 @@ export async function bringUp(arrangement, { apiImage = API_IMAGE, webImage = WE
       `The first deploy said "${deployed.output.trim()}".\n${readDeployLog(arrangement)}`,
     );
   }
+  // The checks look for one name on the pages and in the emails. An image
+  // built under another would fail them one by one, each for a reason that
+  // reads like a fault; say it once, here, without repeating either name.
+  const given = /^PRODUCT_NAME=(.*)$/m.exec(
+    readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8'),
+  )?.[1];
+  if (given !== PRODUCT_NAME) {
+    throw new Error(
+      `The web image ${webImage} was not built under the name the checks look for. Build it with --build-arg "PRODUCT_NAME=<the name>", as the top of deploy/test/images.test.mjs shows.`,
+    );
+  }
   return describeRunning(arrangement);
 }
 
@@ -576,12 +631,20 @@ export async function describeRunning(arrangement) {
   ]);
   writeFileSync(authority, `${root}\n`);
   chmodSync(authority, 0o644);
+  // The member app's certificate as the web server first made it, to compare
+  // with the one it keeps and serves after every deploy (a deploy must not
+  // make it ask for another). Recorded once, when the arrangement comes up.
+  const memberCertificate = storedCertificate(arrangement);
   const description = {
     ...saved(arrangement),
     name: arrangement.name,
     project: arrangement.project,
     journal: arrangement.journal,
     memberOrigin: MEMBER_ORIGIN,
+    /** The name the web image was built under, which the pages and the emails say. */
+    productName: PRODUCT_NAME,
+    /** The name of the person who runs the service, which the sign-up screen says. */
+    responsibleName: RESPONSIBLE_PERSON_NAME,
     httpPort: arrangement.httpPort,
     httpsPort: arrangement.httpsPort,
     /** The web server's own authority, for a client that checks certificates. */
@@ -589,6 +652,8 @@ export async function describeRunning(arrangement) {
     /** The public keys of that authority, for a browser that is told which keys to accept. */
     webAuthorityKeyHashes: [publicKeyHash(root), publicKeyHash(intermediate)],
     webAddress: addressOf(arrangement, 'web'),
+    /** The SHA-256 fingerprint of the member app's certificate when the arrangement came up. */
+    memberCertificate,
     /** The checks' window into the email stand-in. */
     emailWindow: `http://${addressOf(arrangement, 'email')}:8025`,
   };
@@ -707,6 +772,41 @@ export function request(
     sent.on('timeout', () => sent.destroy(new Error('The request timed out.')));
     sent.on('error', reject);
     sent.end(body);
+  });
+}
+
+/**
+ * The SHA-256 fingerprint of the certificate the web server keeps for a name,
+ * on its volume: the first certificate in the file, which is the server's own.
+ */
+export function storedCertificate(arrangement, name = MEMBER_NAME) {
+  return new X509Certificate(
+    must('docker', [
+      'exec',
+      containerOf(arrangement, 'web'),
+      'cat',
+      `/data/caddy/certificates/local/${name}/${name}.crt`,
+    ]),
+  ).fingerprint256;
+}
+
+/** The SHA-256 fingerprint of the certificate the web server presents for a name. */
+export function servedCertificate(running, name = MEMBER_NAME) {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({
+      host: running.webAddress,
+      port: 443,
+      servername: name,
+      ca: readFileSync(running.webAuthority),
+      timeout: 30_000,
+    });
+    socket.on('secureConnect', () => {
+      const { fingerprint256 } = socket.getPeerCertificate();
+      socket.end();
+      resolve(fingerprint256);
+    });
+    socket.on('timeout', () => socket.destroy(new Error('The connection timed out.')));
+    socket.on('error', reject);
   });
 }
 

@@ -4,14 +4,17 @@
  * Keys are grouped by surface and screen. A `{name}` placeholder is replaced
  * when the message is looked up; `{productName}` is always available.
  *
- * The product's display name is written here once, in `product.name`, and
- * nowhere else in the code. The current name is a codename: renaming the
- * product is a change to that one line.
+ * `product.name` is the product's display name where a build supplies no
+ * other, and it is written here once and nowhere else in the code. It is a
+ * codename. A deployment runs under another name, which is never written in
+ * this repository: its build is given the setting PRODUCT_NAME, and each
+ * surface creates its lookup with that name (`createTranslator`, and
+ * `product-name.ts` for what such a name may be).
  *
- * The name is also the name emails are sent under, written before the
- * sending address. For that it may hold only unaccented letters, digits and
- * single spaces between words: the API's real email sender refuses any other
- * name, and its tests say so first.
+ * A name is also the name emails are sent under, written before the sending
+ * address. For that it may hold only unaccented letters and digits, in words
+ * joined by single spaces or single hyphens: the API's real email sender
+ * refuses any other name, and its tests hold this entry to that too.
  */
 export const en = {
   'product.name': 'Veo',
@@ -57,6 +60,10 @@ export const en = {
   // Links to the documents, whose addresses come from the API.
   'member.documents.terms': 'Read the terms',
   'member.documents.privacyNotice': 'Read the full privacy notice',
+  // On the sign-up screen, under the links: what to do when a document does
+  // not open, so that nobody agrees to something they could not read.
+  'member.documents.cannotOpen':
+    'If a document does not open, wait until you can read it before you create your account. To ask for a copy, write to {contactAddress}.',
 
   // While a form is being sent, announced to screen readers.
   'member.form.sending': 'Sending. Please wait.',
@@ -101,10 +108,22 @@ export const en = {
   // "the Your account page" in `withdraw` is the title of the account screen,
   // `member.account.title`. A test keeps the two the same.
   'member.signUp.notice.title': 'What we do with your details',
+  // Who runs the service: the consent sentence below names only a product.
+  // The name is a setting of the build (`RESPONSIBLE_PERSON_NAME`), written
+  // nowhere in this repository; a build that was given none shows the
+  // placeholder the documents show, in square brackets.
+  'member.signUp.notice.who': '{productName} is run by one person, {responsibleName}.',
   'member.signUp.notice.collected':
     'We keep your email address and a record of what you agree to on this page. We also keep the times you sign in and last used {productName}, whether you used the website or the app, and changes to your account, such as closing it.',
   'member.signUp.notice.use':
     'We use your email address to send you sign-in codes and essential messages about your account. We use the other records to keep you signed in, to keep your account safe and to show what you agreed to. To stop misuse, we count sign-in attempts for up to a day, using a coded form of your email address and internet address.',
+  // Who delivers the emails, where, what it receives and for how long it
+  // keeps it: the fact an invited person would least expect. The country's
+  // name is the entry `country.*` for the contract's EMAIL_SERVICE_COUNTRY
+  // and the number is its EMAIL_SERVICE_RETENTION_DAYS; neither is written
+  // here.
+  'member.signUp.notice.delivery':
+    'A company in {emailCountry} delivers our emails. It receives your email address and keeps each email for up to {emailDays} days.',
   'member.signUp.notice.withdraw':
     'You can change your mind at any time. Delete your account from the Your account page, or write to us. After that we keep a small record for up to {days} days and then delete it. The delete page says what it holds.',
   'member.signUp.notice.contact': 'Our address for questions is {contactAddress}.',
@@ -182,11 +201,13 @@ export const en = {
     'If you delete your account, we remove it straight away. You are signed out on every phone and computer, and your email address can no longer be used to sign in.',
   'member.deleteAccount.kept':
     'We keep one record for {days} days and then delete it too. It holds your email address, the date you joined, the date you deleted your account, and what you agreed to when you joined.',
-  // Both reasons, and that the first is not settled: whether the rule applies
-  // to us is a question for a lawyer. Reword when it is answered. "It" is the
-  // record of `kept`, so this is shown straight after that entry.
+  // Both reasons, in this order: what the record is evidence of, then the
+  // rule that may apply, and that it is not yet certain that it does. Whether
+  // the rule applies to us is a question for a lawyer; reword when it is
+  // answered. "It" is the record of `kept`, so this is shown straight after
+  // that entry.
   'member.deleteAccount.why':
-    'We keep it for two reasons. Indian rules for online services can require registration details to be kept for this long after an account is closed. We are not yet sure that rule applies to us, so we keep the record to be safe. It also lets us show what you agreed to if a question comes up later. It cannot be seen in {productName} and cannot be used to sign in.',
+    'We keep it for two reasons. First, it lets us show what you agreed to if a question comes up later. Second, Indian rules for online services can require registration details to be kept for this long after an account is closed. We are not yet sure that rule applies to us, so we keep the record to be safe. It cannot be seen in {productName} and cannot be used to sign in.',
   // What deleting an account cannot remove at once: copies outside our own
   // database. Shown after the reasons, which are about the record above and
   // not about these. The email service's number comes from the contract,
@@ -248,18 +269,53 @@ export const en = {
 
   // Public site: landing page.
   'site.landing.title': '{productName}',
+  // "Is being built", because nothing can be posted yet; and what is exited
+  // is said, because "voluntary exit" alone can be misread.
   'site.landing.metaDescription':
-    '{productName} is a verified community for people around a voluntary exit, starting in India.',
+    '{productName} is being built as a community for people who took early retirement or a voluntary exit from an employer, starting in India.',
   'site.landing.heading': '{productName}',
   'site.landing.description':
-    '{productName} is a verified community for people around a voluntary exit, starting in India.',
+    '{productName} is being built as a community for people who took early retirement or a voluntary exit from an employer, starting in India.',
   'site.landing.audience':
     'It is for people who are considering a voluntary exit, going through one, or have completed one.',
   'site.landing.status': 'We are getting {productName} ready. Please check back soon.',
+
+  // Public site: the landing page's links to the two documents.
+  'site.landing.documents.terms': 'Terms',
+  'site.landing.documents.privacyNotice': 'Privacy notice',
+
+  // Public site: the page around the terms and the privacy notice. The text of
+  // each document is rendered by `@app/i18n/documents` and is not here: these
+  // are the words of the page itself, which no version covers.
+  //
+  // Every build but the one that publishes the documents shows them as
+  // drafts: with this statement, and with no version presented as in force.
+  'site.document.draft.title': 'Draft, not the published document',
+  'site.document.draft.body':
+    'This text is a draft for checking. It is not in force and nobody has agreed to it. Words in square brackets are still to be filled in or confirmed.',
+  // Under the title of a published document. Dates are written out in full.
+  'site.document.version.inForce': 'Version {version}, in force since {date}.',
+  'site.document.version.takesEffect':
+    'Version {version}, published on {publishedDate}. It takes effect on {date}.',
+  'site.document.version.untilThen':
+    'Until then, version {previous} applies to members who joined before {publishedDate}. Anyone who joins from {publishedDate} agrees to this version.',
+  'site.document.contents': 'Contents',
+  'site.document.changeLog.heading': 'What changed',
+  'site.document.changeLog.version': 'Version {version}, from {date}',
+  'site.document.changeLog.draft': 'A draft',
+  'site.document.changeLog.agreedWording':
+    'The words a person agrees to when they join changed with it.',
+  'site.document.changeLog.freshAgreement': 'Members were asked to agree again before it applied.',
+  'site.document.homeLink': 'Go to the {productName} home page',
 
   // Public site: a path the site does not serve.
   'site.notFound.title': 'Page not found',
   'site.notFound.heading': 'Page not found',
   'site.notFound.body': 'We could not find the page you were looking for.',
   'site.notFound.homeLink': 'Go to the {productName} home page',
+
+  // Countries, by the two-letter code a fact or the contract gives. Written so
+  // that "a company in {country}" reads properly.
+  'country.IN': 'India',
+  'country.US': 'the United States',
 } as const;

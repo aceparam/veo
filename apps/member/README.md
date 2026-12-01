@@ -36,17 +36,17 @@ from `@app/api-client`.
 
 ## Screens and addresses
 
-| Address           | Screen               | What it is for                                                                                                                                   |
-| ----------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`               | Home                 | Signed in: the product name, the address the person is signed in with, and the way to their account.                                             |
-| `/`               | Sign-in              | Signed out: the email address, advice to use a personal one, the contact address and reply time, and the way in for someone with an invitation.  |
-| `/`               | Code entry           | After asking for a code: six digits, a new code on request, and the way back to change the address.                                              |
-| `/invitation`     | Invitation           | Where an invitation link leads. On web the code after `#` is checked at once; without one, and on Android and iOS, the person pastes the code.   |
-| `/invitation`     | Invitation not valid | One message for an invitation that is used, expired, revoked or unknown, with the way to sign in.                                                |
-| `/invitation`     | Sign-up              | The email address, the short notice, three unticked boxes, and links to the terms and the privacy notice. Then code entry, as above.             |
-| `/invitation`     | Sign-up unavailable  | Shown instead when the configuration has no `documents`: nobody can agree to documents the app cannot show.                                      |
-| `/account`        | Account              | The email address, the date of joining, the three agreements with dates and versions, the address to write to, sign out, and the way to delete.  |
-| `/delete-account` | Delete account       | What is removed, what is kept, for how long and why, before any code is asked for. Then code entry for the deletion code, then the confirmation. |
+| Address           | Screen               | What it is for                                                                                                                                                                             |
+| ----------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`               | Home                 | Signed in: the product name, the address the person is signed in with, and the way to their account.                                                                                       |
+| `/`               | Sign-in              | Signed out: the email address, advice to use a personal one, the contact address and reply time, the way in for someone with an invitation, and links to the terms and the privacy notice. |
+| `/`               | Code entry           | After asking for a code: six digits, a new code on request, and the way back to change the address.                                                                                        |
+| `/invitation`     | Invitation           | Where an invitation link leads. On web the code after `#` is checked at once; without one, and on Android and iOS, the person pastes the code.                                             |
+| `/invitation`     | Invitation not valid | One message for an invitation that is used, expired, revoked or unknown, with the way to sign in.                                                                                          |
+| `/invitation`     | Sign-up              | The email address, the short notice, three unticked boxes, links to the terms and the privacy notice, and what to do if one does not open. Then code entry, as above.                      |
+| `/invitation`     | Sign-up unavailable  | Shown instead when the configuration has no `documents`: nobody can agree to documents the app cannot show.                                                                                |
+| `/account`        | Account              | The email address, the date of joining, the three agreements with dates and versions, links to the terms and the privacy notice, the address to write to, sign out, and the way to delete. |
+| `/delete-account` | Delete account       | What is removed, what is kept, for how long and why, before any code is asked for. Then code entry for the deletion code, then the confirmation.                                           |
 
 `/account` and `/delete-account` take a person who is not signed in to `/`.
 `/invitation` takes a signed-in person to `/`. Any other address leads to `/`.
@@ -79,6 +79,17 @@ page in the middle of such a step starts it again.
   its own version, consent to email use at the privacy notice's version, and
   the terms at theirs. If the API answers that they are out of date, the app
   reads the configuration again, clears the boxes and says so.
+- **The terms and the privacy notice can be opened from the sign-up, sign-in
+  and account screens** (spec `legal-documents`, "The documents can be
+  reached at any time"), at the addresses the configuration gives
+  (`documents.terms.url` and `documents.privacyNotice.url`), which are pages
+  of the public site. On web each opens in a new tab, so a half-filled form
+  stays as it is and nothing is written to the browser's storage; on Android
+  and iOS, in the device's browser (`src/components/AppLink.tsx`). When the
+  configuration has no documents, or an address that is not a web address,
+  no link is shown, and sign-up is unavailable. The sign-up screen also says
+  what to do if a document does not open: wait until it can be read, and
+  write to the contact address for a copy (`member.documents.cannotOpen`).
 
 ### Bringing a control into view
 
@@ -173,6 +184,78 @@ browser already refuses to call an `http` API from a page served over
 Everything in a variable whose name starts with `EXPO_PUBLIC_` is compiled
 into the app and can be read by anyone who has it. Never put a secret there.
 
+### The name the product runs under
+
+The screens say the product's name from the message catalogue, which is a
+codename, unless the build was given another: the setting `PRODUCT_NAME`. It
+is not an `EXPO_PUBLIC_` variable and is not in `.env.example`: a developer,
+the tests and the Android debug build never set it. A deployment does, and
+its real name is written nowhere in the repository
+(`deploy/README.md`, "The name the product runs under").
+
+`app.config.ts` reads `PRODUCT_NAME` from the environment of the build. With
+one, it becomes the app's display name and travels in the configuration's
+`extra.productName`, which Expo compiles into the app; `src/i18n.ts` reads it
+there (`expo-constants`) and creates the wording with it. Without one,
+nothing is added and the wording uses the catalogue's name. The app holds no
+rule for what a name may be: the tool that builds a deployment checks it
+before the export starts.
+
+Two things to know before building with it:
+
+- **The bundler does not notice that the name changed.** It keeps what it
+  compiled, and the configuration is not part of what it compares. A second
+  export on the same machine under another name, or under none, shows the
+  earlier name. `deploy/tools/export-member.mjs` gives each export an empty
+  store of its own for that reason and then checks which name the pages
+  show. An export made any other way needs `expo export --clear`, before it
+  and again before the next ordinary export.
+- **Android and iOS.** A native build made today shows the catalogue's name,
+  as its label and on its screens. The same two files would carry
+  `PRODUCT_NAME` into a native build if it were in the environment of that
+  build, but nobody has made such a build or run one on a device, and
+  nothing refuses a native build without it. That has to be built and
+  checked before any native build is distributed.
+
+The browser tests of the one-origin run (`pnpm test:one-origin`) create
+their own wording with the made-up name the web image under test is built
+with: `scripts/one-origin.mts` passes it to them as `TEST_PRODUCT_NAME`
+(`e2e/support/wording.ts`). Every other test run tests an export without a
+name.
+
+### The person who runs the service
+
+The short notice of the sign-up screen opens with who runs the service:
+"… is run by one person, …". The sentence a person agrees to further down
+names only a product, so the person is named before it. The name is the
+full legal name of the person responsible, and like the product's name it
+is **a setting of the build, written nowhere in the repository**:
+`RESPONSIBLE_PERSON_NAME`. It is not an `EXPO_PUBLIC_` variable and is not
+in `.env.example`.
+
+It travels exactly as the product's name does. `app.config.ts` reads it
+from the environment of the build and puts it into the configuration's
+`extra.responsibleName`; `src/i18n.ts` reads it there and exports
+`responsibleName`. The API is not told it: no email says it.
+
+- **A build that was given none shows the placeholder `[full name]`**, the
+  one the terms and the privacy notice show: a developer's machine, the
+  component and browser tests, the Android debug build. So does a build
+  given something that could not be a name (`packages/i18n`,
+  `src/responsible-person.ts`, holds the rule).
+- **A deployment cannot show the placeholder.** The tool that builds the web
+  image refuses to start without the setting, or with an unusable one, and
+  refuses an export that does not hold the name it was given
+  (`deploy/tools/settings.mjs`, `export-member.mjs`).
+- The bundler keeps what it compiled, as for the product's name: an export
+  made by hand after another needs `expo export --clear`.
+- A native build made today shows the placeholder. Like the product's name,
+  that has to be built and checked before any native build is distributed.
+
+The one-origin run passes the made-up name its web image was built with to
+the browser tests as `TEST_RESPONSIBLE_PERSON_NAME`, and the journey looks
+for it on the sign-up screen.
+
 The app has no store listing yet, which is why the store addresses default to
 each store's front page. Set them when the listings exist.
 
@@ -257,7 +340,10 @@ and move time themselves to test the ten minutes of a code.
 
 `src/test-support/screenCases.tsx` lists every screen, and each state of one
 that shows a message, with the steps that bring it up.
-`sign-in-accessibility.test.tsx` runs over that list: every control has a role
+`document-links.test.tsx` shows that each link to the terms and the privacy
+notice, on the sign-up, sign-in and account screens, opens the address the
+API served in the device's browser, and that none is shown when there are no
+documents. `sign-in-accessibility.test.tsx` runs over that list: every control has a role
 and a spoken name, messages about what is wrong are announced, touch targets
 are at least 48 by 48, and all text is shown in full at the largest font scale.
 
@@ -297,6 +383,10 @@ The others follow what a person does: `journeys.spec.ts` (signing up from the
 invitation link, signing in and out, deleting the account, each with axe on
 every screen, and again using only the keyboard), `forms.spec.ts` (messages
 beside fields, nothing typed lost, document links, the invitation address),
+`documents.spec.ts` (each document opening in a new tab from the sign-up,
+sign-in and account screens, the form as it was left on return, nothing in
+the browser's storage, what the sign-up screen says when a document does not
+open, and no link when the service serves no documents),
 `code-field.spec.ts` (the numeric keypad; the field and the main button
 staying in view when the keyboard opens; expiry by the screen's own clock),
 and the shell's own `start-up`, `cannot-connect`, `update-required` and
@@ -366,7 +456,12 @@ only this arrangement can show is tested around it: no preflight and no
 request to another origin, the account read with the cookie and no `Origin`
 header, the security headers in force without breaking the app, the session
 surviving a restart of the API, an email in flight still handed over when
-the API is stopped, and the app refusing to be framed.
+the API is stopped, and the app refusing to be framed. And the documents:
+each link of the sign-up screen opens the page at the version the API serves
+(its `document-version` meta element), which is the version held with the
+text in this checkout, nobody having typed it; the privacy notice names the
+company of the email sender the API runs with; and the tool that writes the
+API's settings in the web image build refuses a version that differs.
 
 It needs the two images, named by `API_IMAGE` and `WEB_IMAGE` (by default
 `app-api:ci` and `app-web:ci`), with the web image built for the domain
@@ -533,16 +628,29 @@ integration test, so run one at a time. The Lighthouse reports are kept in
 `expo serve` does not compress what it serves, so do not read transfer sizes
 from `serve:web`.
 
+**The app does not carry the terms or the privacy notice.** It links to the
+two documents, which are pages of the public site. Their wording is in a
+catalogue of its own that this app must never import: `@app/i18n/documents`
+and `@app/i18n/facts` are for the site and for tools. Importing either here
+would add the whole text of both documents to the first download, which is
+already well over its budget (it did, once: about 22 kB of script, 6 kB
+compressed). `e2e/bundle.spec.ts` looks through the files of the export and
+fails if a sentence of either document is in one, and the web image's build
+refuses such an export. Wording a screen needs comes from `@app/i18n`.
+
 ## Search engines
 
 Member areas must never appear in search results. Every page of the web export
 carries `<meta name="robots" content="noindex, nofollow">`, set in
 `src/app/+html.tsx`, and a browser test checks every exported page.
 
-The deployment should send the same instruction as a response header on every
-path, `X-Robots-Tag: noindex, nofollow`, so that it also covers responses that
-are not HTML pages. No host is chosen yet, so that header is not configured
-anywhere.
+The deployment also sends the same instruction as a response header,
+`X-Robots-Tag: noindex, nofollow`, on every answer from every name it serves,
+the member app's included, so that it covers responses that are not HTML
+pages and the errors the web server makes up itself (`deploy/Caddyfile`,
+`headers_everywhere`; `scripts/caddyfile.test.mjs` checks it). Where no
+such web server stands in front, as on a developer's machine, only the tag
+in the page is there.
 
 ## Adding a screen
 
@@ -562,8 +670,9 @@ anywhere.
   `useAnnounce()`, and never clear what the person typed. Send a form through
   `useSubmission()`, so it cannot be sent twice, and show `problemMessage()`
   for a failure that is not about a field.
-- Take wording from `t` in `src/i18n.ts`. Add new messages to `@app/i18n`. The
-  product name is never written in this app; a test fails if it is.
+- Take wording from `t` in `src/i18n.ts`. Add new messages to `@app/i18n`. No
+  product name is ever written in this app, the catalogue's or a
+  deployment's; a test fails if the catalogue's is.
 - Take colours from `src/theme/tokens.ts`. When two tokens are combined in a
   new way, add the pair to `contrastPairs`, where a test holds it to 4.5 to 1.
 - Call the API through `useApi()`, so that an `update_required` answer brings

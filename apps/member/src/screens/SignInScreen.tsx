@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { AppButton } from '../components/AppButton';
 import { AppLink } from '../components/AppLink';
 import { AppText } from '../components/AppText';
+import { DocumentLinks } from '../components/DocumentLinks';
 import { FormMessage } from '../components/FormMessage';
 import { Screen } from '../components/Screen';
 import { useAnnounce } from '../components/ScreenAnnouncer';
@@ -29,10 +30,11 @@ export interface SignInScreenProps {
  *
  * The answer is the same whether or not the address has an account, so this
  * screen never says whether it does. It also shows how to reach us, for a
- * person who cannot sign in, and the way in for someone with an invitation.
+ * person who cannot sign in, the way in for someone with an invitation, and
+ * links to the terms and the privacy notice.
  */
 export function SignInScreen({ email, onChangeEmail, onCodeRequested }: SignInScreenProps) {
-  const { api, contact, session } = useShell();
+  const { api, contact, documents, session } = useShell();
   const announce = useAnnounce();
   const { sending, sendingMessage, run } = useSubmission();
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -112,6 +114,10 @@ export function SignInScreen({ email, onChangeEmail, onCodeRequested }: SignInSc
           ? t('member.contact.replyTime.one')
           : t('member.contact.replyTime.many', { days: contact.replyDays })}
       </AppText>
+      {/* Anyone can read the documents from here, a suspended member
+          included, who sees nothing else. Not shown when the service has
+          none to serve. */}
+      {documents ? <DocumentLinks documents={documents} /> : null}
     </Screen>
   );
 }

@@ -40,13 +40,17 @@ account and the email service account created, and the contact mailbox made.
    share is the output of `sudo pilot-diagnose`, which holds none of them,
    and nothing else from the server.
 
-2. **The real domain, the server's address and the contact address are never
-   written in the repository,** nor in an issue, a pull request or a commit
-   message. The repository is public. That makes the domain **not
-   published**, which is less than secret: it is inside the web image, which
-   any workflow run in this repository can fetch, and it is public the moment
-   the first certificate is issued. Nothing depends on it staying unknown;
-   the rule only keeps it from being tied to the codename by our own hand.
+2. **The real domain, the name the product runs under, the server's address
+   and the contact address are never written in the repository,** nor in an
+   issue, a pull request or a commit message. The repository is public. That
+   makes the domain **not published**, which is less than secret: it is
+   inside the web image, which any workflow run in this repository can
+   fetch, and it is public the moment the first certificate is issued.
+   Nothing depends on it staying unknown; the rule only keeps it from being
+   tied to the codename by our own hand. The same goes for the name: every
+   visitor reads it on the first page, and it is still typed in one place
+   only, step G.10, and never written where the codename is.
+
 3. **Write down what you chose,** in the table at the end, on paper or in
    your password manager. Not in the repository.
 
@@ -415,13 +419,46 @@ environment**.
    branches and tags**, rule `main`. **No** required reviewers: the job
    that builds the images and the check that runs every 15 minutes both
    read it, and neither can wait for a person.
-10. Three **environment secrets**:
+10. Six **environment secrets**:
 
-    | Name             | Value                                                                           |
-    | ---------------- | ------------------------------------------------------------------------------- |
-    | `DOMAIN`         | the holding domain, bare and in lower case: no `https://`, no `www.`, no `app.` |
-    | `CONTACT_EMAIL`  | the address of the contact mailbox                                              |
-    | `SERVER_ADDRESS` | the server's address from step C.1                                              |
+    | Name                      | Value                                                                                                            |
+    | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+    | `DOMAIN`                  | the holding domain, bare and in lower case: no `https://`, no `www.`, no `app.`                                  |
+    | `PRODUCT_NAME`            | the name the pilot runs under, written as people should read it: the same word as the holding domain (see below) |
+    | `RESPONSIBLE_PERSON_NAME` | your full legal name, as the terms and the privacy notice will show it (see below)                               |
+    | `RESPONSIBLE_PERSON_CITY` | the city in India where you are based, as those documents will show it                                           |
+    | `CONTACT_EMAIL`           | the address of the contact mailbox                                                                               |
+    | `SERVER_ADDRESS`          | the server's address from step C.1                                                                               |
+
+    **The name** is what every page of the site and every screen of the app
+    says, the name the sign-in emails come from, and the name in their text.
+    It may hold unaccented letters and digits, in words joined by single
+    spaces or single hyphens, and 30 characters at the most. It must not be
+    the codename, alone or as one of the words: a build with the codename,
+    with no name, or with a name of any other form stops, and says which of
+    these it was without repeating what you typed. **Choose a made-up word
+    of five or more letters, not an ordinary English word.** The name is
+    blanked out of everything `sudo pilot-diagnose` prints and of GitHub's
+    logs wherever its letters stand, so an ordinary or very short word would
+    leave gaps all over ordinary text, which hides nothing and shows where
+    the name was. **It is typed here and nowhere else:** not in a file of
+    the repository, not in an issue, a pull request or a commit message. It
+    is entered as a secret, although every visitor will read it, because
+    GitHub blanks a secret's value wherever a log would show it, and this
+    repository's logs are public. If you tell the assistant the name, the
+    assistant must still never write it down.
+
+    **Your own name and city** are what the terms and the privacy notice
+    give as the person responsible for the service, and the sign-up screen
+    says the name where a person is about to agree to something. Each may
+    hold letters, full stops, apostrophes and hyphens, in words joined by
+    single spaces, and 100 characters at the most. A build without either
+    stops and says which is missing, without repeating what you typed; it
+    never shows the placeholder `[full name]` or `[city]` to anyone. Like
+    the pilot's name, **each is typed here and nowhere else**, and is a
+    secret only so that GitHub blanks it in the public logs: everyone who
+    reads the two documents will read both. No home address is entered
+    anywhere.
 
     `SERVER_ADDRESS` is entered twice on purpose: in `production`, where the
     deploy uses it to reach the server, and here, where the monitoring check
@@ -430,25 +467,27 @@ environment**.
 11. Under **Environment variables** (not secrets) → **Add environment
     variable**, still in `pilot-settings`:
 
-    | Name                               | Value                                                     |
-    | ---------------------------------- | --------------------------------------------------------- |
-    | `CONTACT_REPLY_DAYS`               | the working days within which you answer, for example `3` |
-    | `HSTS_MAX_AGE`                     | `86400`                                                   |
-    | `DOCUMENT_TERMS_VERSION`           | `draft-1`                                                 |
-    | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | `draft-1`                                                 |
-    | `DOCUMENT_AGE_DECLARATION_VERSION` | `draft-1`                                                 |
+    | Name                 | Value                                                     |
+    | -------------------- | --------------------------------------------------------- |
+    | `CONTACT_REPLY_DAYS` | the working days within which you answer, for example `3` |
+    | `HSTS_MAX_AGE`       | `86400`                                                   |
 
-    The three `draft-1` values are for your own first sign-up only. Nobody
-    else is invited until the terms and the privacy notice are published and
-    these hold their real versions.
+    **The versions of the terms, the privacy notice and the age declaration
+    are not entered anywhere.** Each deploy takes them from the text in the
+    commit it deploys, for the pages and for the service alike, and the
+    build stops if a page would show another version than the service
+    records. While they are drafts, nobody but you is invited:
+    `pilot-operator invite:create` makes one invitation at a time and asks
+    you to type the word FOUNDER to confirm it is for you (runbook, section
+    8.1).
 
 No secret of the running service is entered in GitHub: not the database's
 connection string, not the email credential, not the signing key.
 
 ### H. Let the server fetch the images (15 minutes)
 
-The two images hold the domain, so they are kept private, and the server
-needs a way to fetch them.
+The two images hold the domain and the name the pilot runs under, so they
+are kept private, and the server needs a way to fetch them.
 
 1. On GitHub: your picture → **Settings** → **Developer settings** →
    **Personal access tokens** → **Tokens (classic)** → **Generate new
@@ -479,7 +518,24 @@ the server is touched.
    green tick.
 2. **Actions** → **Deploy** → **Run workflow** → branch `main` → **Run
    workflow**. It builds the two images, about ten minutes, without asking
-   you anything.
+   you anything. If the step "Build the web image" fails, open it: a line
+   such as `- PRODUCT_NAME is not set` or `- DOMAIN must be …` names the
+   value in `pilot-settings` (step G.10, or the variables entered after it)
+   that is missing or not allowed, without repeating it. Correct it there
+   and start again. While a version of the terms or the privacy notice is a
+   draft, as it is until you approve the text, the build shows both
+   documents **as drafts**, with your real details and a statement that
+   they are drafts, and stops only if one of your details is missing or not
+   accepted: it then says the documents **cannot be shown by this build,
+   even as drafts**, and names the setting. Once no version is a draft, it
+   publishes them, and stops while anything is not ready: it says they
+   **cannot be published**, and the lines under that name a fact still to
+   confirm, a draft version, or a detail of yours. Either way you can
+   deploy and try the service with drafts; nobody but you is invited until
+   the documents are published (runbook, section 8.1). **Read a failed build's log yourself before you
+   share any of it with anyone, the agent included**: it may show your name
+   or the domain in an escaped spelling, such as `D\x27Souza` or
+   `Ana\xefs`, which GitHub does not hide.
 3. It then stops and asks for a review. **Before you approve, check the
    images are private.** Your picture → **Your profile** → **Packages**. Two
    are listed, `pilot-api` and `pilot-web`, each marked **Private**. If one
@@ -505,7 +561,10 @@ the server is touched.
 5. Press **Review deployments**, tick `production`, **Approve and deploy**.
    A minute or two later the last step prints `deploy: ok`.
 6. On your phone, on mobile data, open `https://app.<domain>`. The sign-in
-   screen appears, with a padlock.
+   screen appears, with a padlock, and its heading is "Sign in to" followed
+   by the name you entered at step G.10. Open `https://<domain>` too: the
+   same name is its heading. If either shows the codename, stop and say so:
+   nobody is invited to a service that says the wrong name.
 7. In the server's console: `sudo pilot-diagnose`. Under "Readiness" it says
    `200 {"status":"ready","lastPurgeAt":"…"}`.
 
@@ -550,6 +609,7 @@ repository.**
 | What                                                      | Your value |
 | --------------------------------------------------------- | ---------- |
 | The holding domain                                        |            |
+| The name the pilot runs under (step G.10)                 |            |
 | The server's address (step C.1)                           |            |
 | The contact mailbox                                       |            |
 | Working days to reply                                     |            |

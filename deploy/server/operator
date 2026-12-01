@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Runs an operator command on the running service (design decision 8).
 #
-#   pilot-operator invite:create --count N [--label]     N is 1 to 50
+#   pilot-operator invite:create --count N [--label] [--founder-only]     N is 1 to 50
 #   pilot-operator invite:revoke
 #   pilot-operator account:suspend | account:restore | account:end-sessions | account:delete
 #   pilot-operator data:purge
+#   pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
 #
 # What each command does is in apps/api/README.md, under "Operator commands".
 #
@@ -30,6 +31,25 @@
 #
 # `account:delete` cannot be undone, so this script asks before it runs it.
 #
+# WHILE THE DOCUMENTS ARE DRAFTS OR NOT YET PUBLISHED, `invite:create` makes
+# one invitation, for the founder alone (task 5.2 of
+# add-terms-and-privacy-notice): the command explains why and asks for the
+# word FOUNDER. So on a terminal the command is given a terminal of its own
+# to ask on. Where nobody can be asked, it needs `--founder-only`, which
+# this script passes on.
+#
+# `members:notify` SENDS EVERY MEMBER ONE EMAIL (task 5.1). This script asks
+# for the sentences a breach notice needs and a company's postal address,
+# never taken after the command; shows the email and the number of members
+# with a dry run, in a container whose output is stored nowhere; asks for
+# the word SEND; and only then starts the one container that can send
+# (`notifier`), which prints counts and the line that records the run, and
+# whose output the system journal keeps. `--dry-run` stops after showing.
+# When the dry run finds a notice of the same kind, document and date sent
+# before in other words (it exits 3), this one would go to every member
+# again: on a terminal this script then asks for the word AGAIN after SEND;
+# where nobody can be asked, it needs `--new-wording`.
+#
 # NOTHING IS RUN, and nothing is asked for, while the file of the stored
 # database address is not what `pilot-set-secret` writes: a file edited by
 # hand could send a command to another database, or without the check of the
@@ -42,17 +62,31 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() {
   cat >&2 <<'USAGE'
 Usage:
-  pilot-operator invite:create --count N [--label]     N is 1 to 50
+  pilot-operator invite:create --count N [--label] [--founder-only]     N is 1 to 50
   pilot-operator invite:revoke
   pilot-operator account:suspend
   pilot-operator account:restore
   pilot-operator account:end-sessions
   pilot-operator account:delete
   pilot-operator data:purge
+  pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
+      --kind document-change --document terms|privacy-notice --date D [--sooner R]
+      --kind name-change --new-name N --date D
+      --kind email-service-change --date D [--sooner R]
+      --kind retention-change --date D [--sooner R]
+      --kind company-takeover --company N --date D
+      --kind pilot-ending --date D [--sooner R]
+      --kind restore --date D --since D
+      --kind breach --date D
+      D is a date such as 2026-12-20. R is safety, law or company-failed.
 
 An email address, an invitation code or an invitation's label is never
 typed after the command: you are asked for it. `--label` takes nothing after
-it.
+it. While the documents are drafts, invite:create makes one invitation, for
+the founder alone, and asks you to type FOUNDER. members:notify shows the
+email and asks you to type SEND before it sends anything, and AGAIN as well
+when the same notice went out before in other words; a breach notice's
+sentences and a company's address are asked for.
 USAGE
   exit 2
 }
@@ -92,10 +126,14 @@ bad_count() {
 needs=''
 options=()
 wants_label=0
+founder_only=0
+notice_lines=()
+notice_dry_run=0
+notice_new_wording=0
 case "$command" in
   invite:create)
-    # The only command with options. Neither is followed by anything that
-    # could name a person: a count, and a label that is asked for below.
+    # Neither option is followed by anything that could name a person: a
+    # count, and a label that is asked for below.
     counted=0
     while [[ $# -gt 0 ]]; do
       case "$1" in
@@ -110,6 +148,11 @@ case "$command" in
           wants_label=1
           shift
           ;;
+        --founder-only)
+          founder_only=1
+          options+=("$1")
+          shift
+          ;;
         *) usage ;;
       esac
     done
@@ -119,12 +162,63 @@ case "$command" in
       exit 1
     fi
     ;;
+  members:notify)
+    # Each option is one of a fixed list, a date, or a name held to the rule
+    # for the product's name. What could hold more (a breach notice's
+    # sentences, a company's address) is asked for below.
+    kind=''
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --kind)
+          [[ $# -ge 2 ]] || usage
+          [[ "$2" =~ ^(document-change|name-change|email-service-change|retention-change|company-takeover|pilot-ending|restore|breach)$ ]] || usage
+          kind="$2"
+          options+=("$1" "$2")
+          shift 2
+          ;;
+        --document)
+          [[ $# -ge 2 && "$2" =~ ^(terms|privacy-notice)$ ]] || usage
+          options+=("$1" "$2")
+          shift 2
+          ;;
+        --date | --since)
+          [[ $# -ge 2 && "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage
+          options+=("$1" "$2")
+          shift 2
+          ;;
+        --sooner)
+          [[ $# -ge 2 && "$2" =~ ^(safety|law|company-failed)$ ]] || usage
+          options+=("$1" "$2")
+          shift 2
+          ;;
+        --new-name | --company)
+          [[ $# -ge 2 && ${#2} -le 60 && "$2" =~ ^[A-Za-z0-9]+([ -][A-Za-z0-9]+)*$ ]] || usage
+          options+=("$1" "$2")
+          shift 2
+          ;;
+        --include-uncertain)
+          options+=("$1")
+          shift
+          ;;
+        --dry-run)
+          notice_dry_run=1
+          shift
+          ;;
+        --new-wording)
+          notice_new_wording=1
+          shift
+          ;;
+        *) usage ;;
+      esac
+    done
+    [[ -n "$kind" ]] || usage
+    ;;
   data:purge) ;;
   invite:revoke) needs=code ;;
   account:suspend | account:restore | account:end-sessions | account:delete) needs=address ;;
   *) usage ;;
 esac
-if [[ "$command" != invite:create && $# -gt 0 ]]; then
+if [[ "$command" != invite:create && "$command" != members:notify && $# -gt 0 ]]; then
   echo "Nothing is typed after \"$command\". You will be asked for what it acts on." >&2
   exit 2
 fi
@@ -140,6 +234,19 @@ fi
 
 run() {
   compose run --rm --no-deps -T operator "$@"
+}
+
+# The same, on a terminal of the container's own, for a command that asks a
+# person something: invite:create while invitations are for the founder
+# alone. Only when this script is itself on a terminal.
+run_on_terminal() {
+  compose run --rm --no-deps operator "$@"
+}
+
+# The one container that sends email (members:notify). Its entry point runs
+# that command and no other; what it prints is kept by the system journal.
+notify() {
+  compose run --rm --no-deps -T notifier "$@"
 }
 
 if [[ "$wants_label" -eq 1 ]]; then
@@ -160,9 +267,75 @@ if [[ "$wants_label" -eq 1 ]]; then
   done
 fi
 
+if [[ "$command" == members:notify ]]; then
+  # One line each, on standard input, never on a command line. The command
+  # checks them again and refuses, without repeating them, what it does not
+  # take: an address, a web address, quotation marks, more than one line.
+  case "$kind" in
+    breach)
+      ask 'What happened, as it ends the sentence "On that day we found that ...". No names, no addresses: '
+      notice_lines+=("$REPLY_LINE")
+      ask 'What we are doing about it, in a sentence or two. No names, no addresses: '
+      notice_lines+=("$REPLY_LINE")
+      ;;
+    company-takeover)
+      ask "The company's postal address, on one line: "
+      notice_lines+=("$REPLY_LINE")
+      ;;
+  esac
+  given() {
+    if [[ ${#notice_lines[@]} -gt 0 ]]; then printf '%s\n' "${notice_lines[@]}"; fi
+  }
+  # First the email and the number of members, from a container whose
+  # output is stored nowhere. It holds the database address, as every
+  # `operator` container does, and neither the signing key nor the sending
+  # credential. Exit status 3: the same notice went out before in other
+  # words, and this one would go to every member again.
+  shown=0
+  given | run members:notify "${options[@]}" --dry-run || shown=$?
+  case "$shown" in
+    0) reworded=0 ;;
+    3) reworded=1 ;;
+    *)
+      echo "The dry run failed. Nothing was sent." >&2
+      exit 1
+      ;;
+  esac
+  if [[ "$notice_dry_run" -eq 1 ]]; then
+    exit 0
+  fi
+  ask 'Type SEND in capital letters to send it, or anything else to stop: '
+  if [[ "$REPLY_LINE" != SEND ]]; then
+    echo "Stopped. Nothing was sent." >&2
+    exit 1
+  fi
+  confirmations=(--confirmed)
+  if [[ "$reworded" -eq 1 ]]; then
+    if [[ -t 0 ]]; then
+      ask 'This goes to EVERY member again, those the earlier wording reached included. Type AGAIN in capital letters to send it, or anything else to stop: '
+      if [[ "$REPLY_LINE" != AGAIN ]]; then
+        echo "Stopped. Nothing was sent." >&2
+        exit 1
+      fi
+    elif [[ "$notice_new_wording" -ne 1 ]]; then
+      echo "Refused: the same notice went out before in other words, and this one would go to every member again. Nothing was sent. If that is meant, add --new-wording." >&2
+      exit 1
+    fi
+    confirmations+=(--new-wording)
+  fi
+  # Stops here, with the command's own status, when a member was not reached.
+  given | notify "${options[@]}" "${confirmations[@]}"
+  exit 0
+fi
+
 case "$needs" in
   '')
-    run "$command" "${options[@]:+${options[@]}}" < /dev/null
+    if [[ "$command" == invite:create && "$founder_only" -eq 0 && -t 0 ]]; then
+      # The command may need to ask for FOUNDER: give it a terminal.
+      run_on_terminal "$command" "${options[@]:+${options[@]}}"
+    else
+      run "$command" "${options[@]:+${options[@]}}" < /dev/null
+    fi
     ;;
   code)
     ask 'Invitation code or link (not shown while you type): ' hidden

@@ -5,7 +5,7 @@
 //
 // It needs a container daemon and the two images (API_IMAGE and WEB_IMAGE,
 // by default app-api:ci and app-web:ci); deploy/README.md says how to build
-// them. Ports 80 and 443 of this machine must be free: the member app in the
+// them, the web image under the made-up name the tests look for. Ports 80 and 443 of this machine must be free: the member app in the
 // web image calls https://app.localhost, which a browser finds on this
 // machine by itself.
 //
@@ -24,7 +24,11 @@ try {
   const up = arrangementTool(['up']);
   process.stderr.write(up.stderr);
   if (up.status !== 0) throw new Error('The arrangement did not come up.');
-  const { stateFile } = JSON.parse(up.stdout) as { stateFile: string };
+  const { stateFile, productName, responsibleName } = JSON.parse(up.stdout) as {
+    stateFile: string;
+    productName: string;
+    responsibleName: string;
+  };
 
   const playwright = path.join(MEMBER_DIRECTORY, 'node_modules', '@playwright', 'test', 'cli.js');
   const tests = spawnSync(
@@ -33,7 +37,15 @@ try {
     {
       cwd: MEMBER_DIRECTORY,
       stdio: 'inherit',
-      env: { ...inherited, ONE_ORIGIN_STATE: stateFile } as unknown as NodeJS.ProcessEnv,
+      // The web image is built under a made-up name, and the tests' wording
+      // is created with it (e2e/support/wording.ts), as the app's own is.
+      // The same goes for the name of the person who runs the service.
+      env: {
+        ...inherited,
+        ONE_ORIGIN_STATE: stateFile,
+        TEST_PRODUCT_NAME: productName,
+        TEST_RESPONSIBLE_PERSON_NAME: responsibleName,
+      } as unknown as NodeJS.ProcessEnv,
     },
   );
   status = tests.status ?? 1;

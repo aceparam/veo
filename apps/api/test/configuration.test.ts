@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 
+import { en } from '@app/i18n';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -80,6 +81,7 @@ describe('environment configuration', () => {
       memberAppOrigin: 'https://member.example.test',
       memberAppUrl: 'https://member.example.test/app',
       contact: { email: 'help@example.com', replyDays: 3 },
+      productName: null,
       documents: {
         terms: { version: '2026-12-01', url: 'https://site.example.test/terms' },
         privacyNotice: { version: '2026-12-02', url: 'https://site.example.test/privacy' },
@@ -94,6 +96,7 @@ describe('environment configuration', () => {
     expect(configuration.port).toBe(DEFAULT_PORT);
     expect(configuration.featureFlags).toEqual({});
     expect(configuration.trustedProxyHeader).toBeNull();
+    expect(configuration.productName).toBeNull();
     expect(configuration.documents).toBeNull();
   });
 
@@ -228,6 +231,36 @@ describe('the sign-in code key', () => {
   });
 });
 
+describe('the name the product runs under', () => {
+  it('is not asked for with the development sender: the catalogue\u2019s own name is then used', () => {
+    const configuration = loadConfiguration(complete);
+    expect(configuration.emailSender).toBe('development');
+    expect(configuration.productName).toBeNull();
+  });
+
+  it('may be given with the development sender, the catalogue\u2019s own included, and is still held to its form', () => {
+    expect(loadConfiguration({ ...complete, PRODUCT_NAME: 'Example Name' }).productName).toBe(
+      'Example Name',
+    );
+    expect(loadConfiguration({ ...complete, PRODUCT_NAME: en['product.name'] }).productName).toBe(
+      en['product.name'],
+    );
+    const error = problemsOf({ ...complete, PRODUCT_NAME: 'Example, Name' });
+    expect(error.problems.map(({ variable }) => variable)).toEqual(['PRODUCT_NAME']);
+    expect(error.message).not.toContain('Example');
+  });
+
+  it('is read from PRODUCT_NAME and from no other variable', () => {
+    const decoys = Object.fromEntries(
+      ['APP_NAME', 'EXPO_PUBLIC_PRODUCT_NAME', 'EMAIL_FROM_NAME', 'SENDER_NAME'].map((name) => [
+        name,
+        'Someone Else',
+      ]),
+    );
+    expect(loadConfiguration({ ...complete, ...decoys }).productName).toBeNull();
+  });
+});
+
 describe('the email sender', () => {
   it('is required and has no default', () => {
     const error = problemsOf(without('EMAIL_SENDER'));
@@ -271,6 +304,8 @@ const deployed = {
   EMAIL_SENDER: 'resend',
   RESEND_API_KEY: 'test-only-sending-credential-opens-nothing',
   EMAIL_FROM: 'signin@example.com',
+  // Made up. A deployment says its own name; the catalogue's is a codename.
+  PRODUCT_NAME: 'Example Name',
   TRUSTED_PROXY_HEADER: 'X-Caller-Address',
   DATABASE_URL: 'postgres://app:not-a-real-password@db.example.test:5432/app?sslmode=verify-full',
 };
@@ -287,6 +322,74 @@ describe('a real email sender', () => {
       from: 'signin@example.com',
     });
     expect(configuration.trustedProxyHeader).toBe('X-Caller-Address');
+    expect(configuration.productName).toBe('Example Name');
+  });
+
+  it.each(anyHost)('refuses to go without a name of its own, listening on %s, by name', (host) => {
+    const { PRODUCT_NAME: _removed, ...rest } = deployed;
+    for (const nothing of [{}, { PRODUCT_NAME: '' }, { PRODUCT_NAME: '   ' }]) {
+      const error = problemsOf({ ...rest, ...nothing, HOST: host });
+      expect(error.problems.map(({ variable }) => variable)).toEqual(['PRODUCT_NAME']);
+      expect(error.message).toContain(
+        '- PRODUCT_NAME is required when EMAIL_SENDER is not "development"',
+      );
+    }
+  });
+
+  it('refuses the name in the message catalogue, which is a codename, in any letter case and as one of the words, without repeating it', () => {
+    const name = en['product.name'];
+    for (const said of [
+      name,
+      name.toLowerCase(),
+      name.toUpperCase(),
+      `${name} Club`,
+      `Club-${name.toLowerCase()}`,
+    ]) {
+      const error = problemsOf({ ...deployed, PRODUCT_NAME: said });
+      expect(error.problems.map(({ variable }) => variable)).toEqual(['PRODUCT_NAME']);
+      expect(error.message).toContain(
+        '- PRODUCT_NAME must not be, or contain as a word, the name in the message catalogue',
+      );
+      expect(error.message).not.toMatch(new RegExp(`\\b${name}\\b`, 'i'));
+      expect(error.message).not.toContain('Club');
+    }
+    // A word that merely holds those letters is another word.
+    expect(loadConfiguration({ ...deployed, PRODUCT_NAME: `${name}x` }).productName).toBe(
+      `${name}x`,
+    );
+  });
+
+  it.each([
+    ['a comma', 'Example, Name'],
+    ['a quotation mark', 'Example "Name"'],
+    ['an angle bracket', 'Example <mallory@example.net>'],
+    ['a line break', 'Example\nName'],
+    ['an underscore', 'Example_Name'],
+    ['a full stop', 'Example.com'],
+    ['two spaces together', 'Example  Name'],
+    ['two hyphens together', 'Example--Name'],
+    ['an accented letter', 'Ex\u00e4mple'],
+    ['more than 30 characters', 'A'.repeat(31)],
+  ])('refuses a name with %s, by name and without repeating it', (_what, name) => {
+    const error = problemsOf({ ...deployed, PRODUCT_NAME: name });
+    expect(error.problems).toEqual([
+      {
+        variable: 'PRODUCT_NAME',
+        problem:
+          'may hold only unaccented letters and digits, in words joined by single spaces or single hyphens, and at most 30 characters',
+      },
+    ]);
+    expect(error.message).not.toContain(name);
+    expect(error.message).not.toContain('mallory');
+  });
+
+  it('takes a name of letters, digits, single spaces and single hyphens, up to 30 characters', () => {
+    for (const name of ['Example', 'Example Name', 'Example-Name 2', 'A'.repeat(30)]) {
+      expect(loadConfiguration({ ...deployed, PRODUCT_NAME: name }).productName).toBe(name);
+    }
+    expect(loadConfiguration({ ...deployed, PRODUCT_NAME: '  Example Name ' }).productName).toBe(
+      'Example Name',
+    );
   });
 
   it.each(anyHost)('refuses the example signing key, listening on %s, by name', (host) => {
@@ -339,6 +442,7 @@ describe('a real email sender', () => {
       'TRUSTED_PROXY_HEADER',
       'RESEND_API_KEY',
       'EMAIL_FROM',
+      'PRODUCT_NAME',
       'DATABASE_URL',
       'PGSSLMODE',
       'NODE_TLS_REJECT_UNAUTHORIZED',
@@ -642,9 +746,11 @@ describe('.env.example', () => {
       expect(example).toHaveProperty(name);
     }
     // Present, but only as comments: the header has no value that suits
-    // every host, and the real sender's two settings belong to no local file.
+    // every host, and the real sender's three settings belong to no local
+    // file. The name a deployment runs under is written nowhere in the
+    // repository at all.
     const text = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
-    for (const name of ['TRUSTED_PROXY_HEADER', 'RESEND_API_KEY', 'EMAIL_FROM']) {
+    for (const name of ['TRUSTED_PROXY_HEADER', 'RESEND_API_KEY', 'EMAIL_FROM', 'PRODUCT_NAME']) {
       expect(text).toMatch(new RegExp(`^# ${name}=$`, 'm'));
       expect(example).not.toHaveProperty(name);
     }

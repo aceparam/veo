@@ -55,8 +55,8 @@ See `proposal.md` for why. What shapes the approach:
 ### 1. The pilot has a boundary
 
 Everything here is written for "the pilot", which means: at most ten
-members, each an adult living in India whom the founder knows personally;
-free; no profiles, posts or messages; no documents uploaded; and looked at
+members besides the founder, each an adult living in India whom the founder knows personally;
+run by the founder as an individual; free; no profiles, posts or messages; no documents uploaded; and looked at
 again by 30 April 2027. A qualified lawyer reads both documents before any
 one of these stops being true. The date is before the Act's duties start.
 
@@ -138,9 +138,16 @@ versions and fingerprints, so that it has a timestamp no agent wrote.
 `/terms` and `/privacy`, statically rendered like the rest of the site,
 sharing one layout for long reading: a single column, headings in order, a
 list of sections with links, the version and date under the title, and a
-link home. The privacy notice opens with five lines "In short". The rendered
-notice is at most 1,300 words and the terms at most 900, both tested, which
-is about five minutes each on a phone.
+link home. The privacy notice is one page in two parts. It opens with "In
+short", a summary that is honest on its own; then a main part of at most
+1,500 words; then "The full list", the item-by-item detail rendered from
+the inventory. The summary is at most 160 words and the terms at most
+1,000; the whole notice is held to its measured size, rounded up to the
+next hundred (3,700). No sentence is over 60 words, and none in the terms
+over 35. Each limit is tested. (The
+first plan capped the whole notice at 1,300 words; listing every item with
+its purpose and period does not fit in that, and the founder chose this
+shape on 2026-11-30.)
 
 They are not marked as public content, so they are not indexable. A
 production build fails if the responsible person's name or the contact
@@ -254,17 +261,25 @@ step for it, and anything the founder must store to do it is in the notice.
 For the pilot that means: a copy (what the account screen shows, the
 periods, and on request the dates of emails the email service holds); a
 wrong or changed address (the account is deleted and a new invitation
-sent); deletion; withdrawing agreement (the same as deleting); naming
-someone to act if you die or cannot act (write with their name and email
-address, which are then kept in the contact mailbox, and the notice says
-so). Requests are made from the account's own address and never need an
-identity document. The founder keeps a private list of requests and of
-incidents, with dates and no content.
+sent); deletion; withdrawing agreement (the same as deleting). Naming
+someone to act if you die or cannot act is not offered during the pilot,
+by the founder's decision of 2026-11-30; it is added, with a procedure,
+before the Act's duties start. Requests are made from the address they are
+about and never need an identity document. The founder keeps a private
+list of requests and of incidents, with dates and no content, with one
+exception that the notice states: when an account is deleted or suspended
+on request, the line holds the email address for 14 days, so that it can
+be done again if a backup is restored, and the address is then struck out;
+the dated line is kept 180 days.
 
 ### 12. Where each piece lives
 
 - Shared code: the text, versions, change log, inventory and deployment
-  facts in `packages/i18n`; the eight periods in `packages/contract`.
+  facts in `packages/i18n`; the eight periods in `packages/contract`. The
+  facts and the inventory sit behind their own entry point,
+  `@app/i18n/facts`, which imports `@app/contract`, so the member app's
+  bundle does not carry them. The map from database columns to the
+  inventory is in `apps/api/test/support/stored-data.ts`.
 - Server (`apps/api`): imports the moved periods; the table-and-column
   test; the operator command that tells members about a change. No route
   changes, so nothing released on mobile could be affected; none is.
@@ -399,10 +414,10 @@ Wording for the hard paragraphs:
 
 ## Migration Plan
 
-Publish the pages, save the copies, configure the versions and addresses in
-the deployed service, have the founder delete and re-create their trial
-account, then invite. Rollback is removing the document settings, which
-switches sign-up off again.
+Publish the pages, save the copies, deploy (the versions come from the
+build since task 6.1), have the founder delete and re-create their trial
+account, then invite. Rollback is to stop inviting and revoke open
+invitations; removing the document settings no longer switches sign-up off.
 
 ## Open Questions
 
@@ -490,26 +505,358 @@ Log retention, where two reviews disagree. This belongs to
   anyone. Adding addresses would create the most sensitive record the
   service holds, and is a decision for before going beyond the pilot.
 
-Unresolved, visible until settled. These are the founder's decisions:
+Raised by the developer who built task group 2 (the facts as data), with
+what was decided:
 
-1. **What is published about you:** your full legal name and city, the
-   contact mailbox, and no home address (recommended by all three reviews).
-   You supply the name and city as build settings; they are not written in
-   the repository.
+- **"Within 24 hours" can be about 30.** Pending codes and limit counts are
+  removed by a purge that runs every six hours and whenever a code is
+  asked for, so on a quiet day a row can live up to six hours past its 24.
+  The sign-up screen already says "for up to a day". Decision: the notice
+  says "about a day" for these two and does not state the hours; whether
+  the purge should run hourly instead is put to the privacy persona with
+  the text.
+- **The email company's 30 days is written twice on purpose**: as a fact
+  with its source and date, and as the constant the delete screen uses. A
+  test holds them equal.
+- **The host is "a United States company"** on the strength of this
+  design's decision 13, not of a page anyone recorded. Kept as confirmed,
+  with that as its source; the founder's saved copy of the host's terms
+  (deployment task 1.9) will show it.
+- **Four facts belong to no founder's task**: the country of the DNS
+  company, of the code host and of the certificate authority, and that
+  certificate logs are permanent. They stay marked "to confirm" under task
+  1.4 here, and matter only if the text states them.
+- **The host's own record of network addresses** connecting to the server
+  was added to the inventory, period unknown until the host answers.
+- **Not made into entries, because it would have been guessing:** the
+  founder's private lists of requests and incidents, the session secret in
+  device storage on Android and iOS, the server's swap and deploy log, the
+  code host's retention of images and logs, and the emails in a member's
+  own mailbox. The text's drafter and the privacy persona decide which the
+  notice must mention.
+- **The reply time can be set longer than the 30-day full answer**, since
+  nothing ties the two. A build check is added with the pages (task 4.1).
+- **Nothing yet stops publishing while a fact is unconfirmed.** The helper
+  that lists them exists; the production build is wired to it in task 4.1.
+
+Decided by the founder on 2026-11-30. Asked whether to build this plan with
+the recommended answer to each of the seven decisions, the founder chose
+"yes, as recommended", which approves the plan and settles each as follows.
+
+1. **What is published about the founder:** the full legal name and city,
+   the contact mailbox, and no home address. The name and city are supplied
+   as build settings and are never written in the repository.
 2. **A lawyer before the first invitees:** not needed inside the boundary of
-   decision 1 (recommended), with an hour booked before 30 April 2027.
-3. **Courts:** the terms say only that Indian law applies (recommended).
-4. **The pilot's name and the public repository.** The neutral name was to
-   go into the one catalogue entry, which is public and sits beside the
-   codename. Either make the name a build setting, so that the repository
-   never holds it (recommended; about half a day's work in
-   `deploy-invite-only-pilot`), or accept that the two names can be linked.
+   decision 1; an hour is booked before 30 April 2027.
+3. **Courts:** the terms say only that Indian law applies.
+4. **The pilot's name is a build setting**, so that the public repository
+   never holds it beside the codename. Built in `deploy-invite-only-pilot`.
 5. **One more sentence in the short notice at sign-up**, saying that a
-   United States company delivers the emails and keeps each for 30 days
-   (recommended; the screen is already long, and now is the cheapest
-   moment).
-6. **API and server logs kept 30 days or 180 days** (180 recommended, since
-   they hold no personal data).
-7. **Rewording `CLAUDE.md`**, which says in public that the codename has a
-   known trademark conflict (recommended: say only that it is a codename
-   and not the product's name; the history keeps the old words).
+   United States company delivers the emails and keeps each for 30 days.
+6. **API and server logs are kept 180 days**, not 30. Changed in
+   `deploy-invite-only-pilot` before the server exists.
+7. **`CLAUDE.md` is reworded:** it says only that the name is a codename and
+   not the product's name.
+
+### The drafted text: reviews of task 3.6
+
+The legal-counsel, privacy-specialist and compliance-officer personas each
+read the first draft of both documents on 2026-11-30, as rendered and in
+the catalogue, against the specs, the code, the facts and the runbook. All
+three said the text can go to the founder for approval once their fixes
+are made; none found anything in force on the pilot date that is unmet in
+a way that should stop it. They ran nothing. Vendor and legal facts were
+read through search summaries that day, not in the Gazette or on the
+vendors' own pages. None of this is legal advice.
+
+Where they disagreed, and what the founder decided on 2026-11-30:
+
+- **Length.** The draft was about 2,700 words against a limit of 1,300. All
+  three said not to cut to 1,300 and to keep one page. Legal: a core of 900
+  words, a divider, then the detail, about 2,500 in all, and drop only the
+  repeated sign-up notice. Compliance: one piece of about 2,300, dropping
+  the paragraph on the domain company and the code host and trimming
+  technical detail. Privacy: a main part of about 1,500 and "the full
+  list" below it, nothing deleted, only moved. **Decided: two parts on one
+  page, a main part of at most 1,500 words, nothing cut except the sign-up
+  notice repeated in full; the consent sentence and the age declaration
+  stay word for word.** The spec is changed to say so.
+- **The summary.** Compliance asked for at most 60 words; privacy listed
+  eight lines without which the summary misleads on its own. Decided here,
+  not by the founder: privacy's eight lines, tested to hold what
+  compliance listed, with a limit of 130 words. With every fix in, the
+  summary measured 158 words and the terms 971 against 900; on 2026-11-30
+  the founder chose to raise the limits to 160 and 1,000 rather than cut.
+- **How long the founder's request list keeps a deleted member's address.**
+  Privacy: 14 days, then struck out. Compliance: 90 days. **Decided: 14
+  days; the dated line without the address is kept 180 days.**
+- **Naming someone to act.** Both gave wording that keeps the message
+  indefinitely; compliance offered leaving it out until the Act asks for
+  it. **Decided: not offered during the pilot.**
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| legal, compliance, privacy | The complaints paragraph says what a law "gives you" before that part of the law has started. | Legal's wording: the Act exists, parts do not apply yet, no lawyer has confirmed which apply, "as we read it" it asks for a complaint to us first and then to the Board. The 30 days run "from receiving it". |
+| legal, privacy | "Under its terms it may use your details only to deliver our emails" is not what the email company's terms say: they let it keep and use its own usage records. | Replaced: we give it the details for one purpose; its terms also let it keep and use its own records to keep its service safe and working and to run its business. The fact behind it stops being yes or no, and still waits for the founder to read the terms. |
+| legal, privacy | Absolutes the notice itself contradicts: "we do not sell or share", "nobody else works on it", "nobody else has access", "only … can read this record". | Each reworded: sold to nobody, given to nobody but the named companies, a court or authority when the law makes us, and a lawyer or court in a dispute with the member; no other person works on it, and an AI coding tool that is given nothing about members helps build it; the founder is the only user of the email account; staff of the named companies can reach what their company holds. |
+| compliance, privacy | "We open it only to fix a delivery problem" is contradicted by the runbook's weekly look at the email service. | Reworded to say the weekly check of settings and the do-not-send list, and that the list of sent emails is opened only for a delivery problem or a member's request. |
+| legal, privacy | The domain company "holds nothing about members", but it keeps a record of each name lookup for 31 days. | Legal's wording, which says so, with no country, so that no new fact gates publication. |
+| legal, privacy | "This is everything that holds something about you" is not true. | "These are the records that hold something about you"; the founder knows each invited person and messages outside the service are not covered; a sentence on the server's working memory. |
+| privacy, compliance | The founder's request list holds addresses, has no period, and is in neither the inventory nor the notice. | Added to both, with the founder's 14 days. |
+| privacy | Counts of sign-in attempts are listed as kept "with no link to you" while the notice calls them personal data. | Moved to "kept for its usual time"; the other outcome reads "no longer tied to an account". |
+| privacy | "We send nothing to an address that has no account and no invitation" is wrong: whoever holds an invitation can type any address. | Reworded, and the paragraph on unfinished sign-ups covers an address typed by mistake. |
+| privacy | "About a day" for codes and counts disagrees with the sign-in spec, the sign-up notice and the runbook, which all say 24 hours; rows can live about 30. | The code is changed so that no such row is older than 24 hours, and every text says "within a day". |
+| privacy | The internet address: "our own records do not hold it" is too broad; the server log sentence reads like signing in; an email carries technical details. | Reworded as the privacy persona wrote it. The server log's reasons gain "to keep the server safe" and "because a rule may apply". |
+| privacy | The host's console, in which the founder types a member's address to act on an account, is in neither the inventory nor the notice. | Added to both, its recording "to be confirmed" by the host's written answer. |
+| privacy | "Essential messages", which the consent sentence names, is never defined. | Defined in the notice: codes, notice of a change, of the pilot ending or a company taking over, and of something having gone wrong; nothing else. |
+| compliance, privacy | The notice promises 14 days before any change, which a spelling correction breaks; no time is given for acting on a request; "write from your account's address" fails when the address is lost. | The terms' sentence on corrections is added to the notice; "we do what you ask, or tell you why we cannot, within 30 days"; write from the address the request is about, or from another and be checked another way; a person who is not a member can ask the same way. |
+| compliance | The breach sentence should say what a member is told. No rule in force sets a time, and a number would be a self-made duty. | Reworded: what happened, what it may mean, what we are doing, what the member can do. No number. |
+| privacy | The sign-up notice does not say who runs the service or what the email company receives. | It opens with who runs it and says the company receives the address. The pinned wording's version is raised. |
+| privacy | Unconfirmed sentences read as plain fact in a draft; four facts gate publication without being needed; two host periods could block it for good if the host gives no number; three facts were marked confirmed from the checklist, not from real accounts. | A draft marks each unconfirmed sentence; the unneeded gates go with their sentences; "the hosting company does not say how long" is an allowed answer; the three become "to confirm" at the founder's provisioning. |
+| legal | The terms never say how the agreement is made, when it ends, or that keeping an account after a change means accepting it; the founder cannot end one membership; living in India is a condition nobody declares. | All added in legal's wording, including ending a membership at once for a serious breach and otherwise with 14 days' notice. The runbook gets the step. |
+| legal, privacy | The handover clause puts "members' data" in terms that say they hold no consent, and "delete your account first" implies nothing passes, when the 180-day record does. | The terms say the company takes the founder's place on the same terms and point to the notice; the notice says what the company then holds, that it may use it only as the notice says, and that the record of a deleted account passes for the rest of its 180 days. Legal and privacy both add: with ten members, ask each to agree again. Decision 1's boundary gains "run by the founder as an individual", so a handover brings in the lawyer. |
+| legal | The terms and the notice disagree on an under-18 account ("close and treat as deleted" against "delete") and the notice says nothing of the pilot ending, to which the terms point. | Made the same in both. |
+| legal | The promise section, fixed word for word in decision 10, should also say "We are also not responsible for what another member does." | Added, and listed for the founder to see when approving. |
+| legal, privacy | Smaller wording in the terms: feedback, "we do not check who members are", "asks for your agreement separately", a sentence that nothing stops a member going to a court. | Reworded as written; feedback is not published or attributed without asking. |
+| legal, privacy | The name is temporary and the consent sentence names the product, not the person. | Both documents say the name is temporary, that a change is told by email and changes nothing else. A rename gets a new version and new saved copies. |
+| legal | "Indian rules on how long records must be kept are changing" is a flat statement of law. | "New Indian rules … are expected, and no lawyer has yet told us what they will ask of us." |
+| legal | The landing page says the product "is a community" when nothing can be posted, and "voluntary exit" with no object can be misread. | "Is being built as a community for people who took early retirement or a voluntary exit from an employer". |
+| legal, compliance | "We will tell you by email" is promised in about eight cases; the planned command covers only a change of document, and nothing shows a notice was sent. | Task 5.1 is widened to a message of each kind, a line recording each run with counts and no address, and a retry that does not write twice to anyone. |
+| compliance | Procedures missing behind promises: a postal address on request, a lost address, a complaint with its deadline, an under-18 account, a lawful order, ending the pilot, ending one membership, counting members against the limit of ten. | Added to task 5.3. The working deadline for a complaint is 28 days, since "one month" can be that short. |
+| compliance | Evidence: the fingerprint changes when a draft is relabelled, so an approval could name the wrong one; the saved copies carry no independent date; nothing proves 14 days' notice was given. | The order is fixed in the tasks (relabel, store the fingerprint, the founder reads that build, approves, deploys); a hash of each saved copy is recorded with the approval; a version that changes something must take effect at least 14 days after it is published, by test; the page says when an approved version takes effect. |
+| compliance | Two runbook sentences state 180 days as a floor, which a flood of log lines can break. | Corrected with task 5.3. "Kept for up to 180 days" in the notice is right. |
+| compliance | Three tested limits in place of one, and no sentence over 35 words. | Limits as decided above; the sentence length is tested where the decided wording allows, and reported where it does not. |
+| legal | The founder should check, on the ministry's site or the Gazette, whether the Act's dates were brought forward: a February 2026 article reported a proposal. | A founder's task, before the first invitee. |
+| legal | The public preview on GitHub Pages still shows the codename as a product's name. | Recorded for the founder; not changed. The preview is not indexable and says it is a preview. |
+| legal | Additions to the founder's check of the pilot's name: two more classes, unregistered use by career or alumni services, nothing suggesting government or an employer, and that the name shows on a lock screen. | Added to task 1.3. |
+
+Added to the questions for a lawyer, from these reviews: a money cap in the
+terms; whether the founder stays liable after a handover; whether the
+180-day record may be kept for someone found to be under 18; where the
+founder can be sued with no court named; what counts as a lawful order;
+consent given to a product's name; whether the notice may describe the
+Act's complaint route before it starts; how long the request list and the
+proof of a notice may be kept; whether logs in one copy that a flood can
+push out meet the 180-day direction, if it applies.
+
+Raised by the developer who applied these fixes, with what was decided:
+
+- **The complaint to an outside body** (the Act and the Board) sits in the
+  full list; the main part keeps the complaint to us, its 30 days, the
+  sentence that nothing limits going to a court, and a pointer.
+- **The terms' handover sentence ends "what happens to what we keep about
+  you"** rather than legal's "your details", so that only "Your data"
+  speaks of data and the test needs no exception.
+- **A draft marks each unconfirmed sentence "[to be confirmed]"**, and each
+  block lists the facts it waits for.
+- **Unused codes and limit counts are deleted once 12 hours old**, two
+  turns of the six-hourly purge, so none is kept a day unless purges fail
+  for six hours on end. A count is only read for one hour and a code works
+  for ten minutes, so nothing that works is deleted; the API refuses to
+  start with numbers under which it would be.
+- **Nine decided sentences of the notice are over 35 words**, the longest
+  56, mostly lists rendered from the inventory. They are pinned by a test.
+- **The member app no longer carries the documents' text**: its first-load
+  script went from 429,231 to 425,437 bytes compressed, and a build check
+  refuses an export holding any sentence of either document.
+- **The notice relies on 34 facts, 13 still to confirm**, all by the founder
+  in the deployment's account tasks.
+
+The security-engineer persona reviewed the deploy and workflow changes of
+that round on 2026-11-30 (the founder's name and city as build settings),
+reading them and running the secret scan. Nothing blocks a first deploy or
+inviting people: the two values travel exactly as the pilot's name does,
+reach no log, command line, other job, the API or the server's diagnose
+output, and the rule for a name admits nothing that could be injected.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| security-engineer | A failed build prints its whole log, and a name with an apostrophe or a non-ASCII letter may appear there in an escaped spelling GitHub does not mask. | The checklist tells the founder to read a failed build's log before sharing it. |
+| security-engineer | CI only ever builds with a plain ASCII name, so a real name such as one with an apostrophe or a diacritic is checked only by a guess at how the bundler writes it; a wrong guess would stop the founder's first deploy. | A test with such a name against a real export, in the next round. |
+| security-engineer | The check that the export holds the name proves little for a very short name. | The stronger form the container test already uses, in the next round. |
+| security-engineer | The image build may attach provenance records that carry build arguments to the registry. The packages are private. | Switched off in the next round. |
+| security-engineer | The pages that will show the documents must render the name as text, never as HTML. | A condition of task 4.1, reviewed with it. |
+
+Raised by the developer who built task group 4 (the pages and links), with
+what was decided:
+
+- **A deployment's build refused drafts, so the first deploy could not
+  happen with draft documents**, as the deployment's task 5.5 plans, until
+  every fact was confirmed and the founder had approved the texts; some
+  facts wait on the host's written answer. **Decided by the founder on
+  2026-12-01: a deployment may show the documents as drafts, with the
+  draft statement and no version in force, so that the founder can deploy
+  and try the service at once. The gate moves to invitations:** while any
+  document is a draft or a fact it uses is unconfirmed, the invitation
+  command creates an invitation only after the operator confirms it is for
+  the founder alone. A deployment whose versions are not drafts must pass
+  every check of the published documents, as built.
+- **The reply time is compared with the 30 days for a full answer** by
+  turning working days into days (seven for every five), so at most 21
+  working days. Kept.
+- **CI's images are built for "checks"**, a purpose allowed only for a
+  `.localhost` domain and never passed by the deploy workflow, and show the
+  made-up details CI is given rather than placeholders, so that the name
+  can be checked on the pages. The spec's preview scenario is reworded.
+- **A real export with an accented name** showed that the bundler writes it
+  in an escaped form the check did not expect; the founder's first deploy
+  would have stopped. Fixed and tested in CI.
+- **The privacy page's blocking time** is under the budget's 200 ms by
+  median, with single runs above it. Watched.
+
+Raised by the developer who built task group 5 (2026-12-01), each kept:
+
+- **A mix of draft and approved versions is shown as all drafts**, since
+  the two documents point to each other and sign-up records all three
+  versions together. Unit-tested only.
+- **The site's setting `SITE_DOCUMENTS=published` is renamed `deployment`.**
+- **The invitation gate also counts the catalogue's own draft**, not only
+  the configured versions. It makes one invitation at a time, asks for
+  `FOUNDER` on a terminal and otherwise needs `--founder-only`.
+- **Two notices need typed text:** a breach (what happened, what is being
+  done) and a takeover (the company's postal address, which the terms
+  promise). Both are read from standard input, never the command line,
+  held to 20–400 characters (an address 10–200) of letters, digits and
+  plain punctuation, with no `@` or web address, and never repeated in a
+  refusal. The operator types `SEND` after a dry run in the container whose
+  output is kept nowhere.
+- **Each run leaves one record line** in the journal, under the tag
+  `pilot-notices`, kept as long as the API's lines; it holds no address,
+  name, company or breach text.
+- **Retry state is a new table, `member_notice`**, kept while the account
+  exists and deleted with it, mapped to the inventory item `account`. A
+  separate 90-day period would have taken the notice over its 3,700-word
+  limit. The privacy notice draft is now `draft-4`.
+- **The new `notifier` container receives `api.env`**, and so holds the
+  session signing key it never reads. Sent to the security review.
+- **A send that timed out is re-sent only on request**, with the email
+  service's `Idempotency-Key`; that the service honours it is from the
+  developer's knowledge, not tested against it.
+- **The daily allowance `EMAIL_DAILY_ALLOWANCE` defaults to 100**, the email
+  company's free plan, and is not a deployment setting.
+- **A breach notice goes to every member**; telling only some is not built.
+
+Security review of task group 5 (commit ce397ad, 2026-12-01): nothing
+blocks a deploy. No option or typed line reaches a shell, a compose
+argument, SQL, an email header or the journal; the TTY path keeps the code
+off the journal; the founder-only gate is not bypassed by the wrapper; no
+member can see another's address; giving `notifier` `api.env` is accepted
+for the pilot, since the loader needs the signing key and root can read both
+anyway (a notice-only loader could split the file later). Resend's
+documentation, read by the reviewer, confirms the `Idempotency-Key` header,
+its 24-hour window and its 409 answers. Raised and being fixed before the
+first real notice:
+
+- **Low: a 409 or 5xx answer counted as refused**, so a later run could send
+  an email that had in fact gone. To be treated as "not known whether it
+  arrived".
+- **Low: any change of wording or settings between runs makes a new
+  notice** that goes to everyone again. The dry run and the wrapper are to
+  say so and ask for a separate confirmation.
+- **Comment:** the dry-run container holds the database address; the
+  comments saying it holds no secret are to be corrected.
+
+Accepted as they are: a pasted multi-line answer at the breach prompts (it
+fails safe and the dry run shows the text), a new name or company in root's
+shell history on the server (meant to become public), and a run that stops
+at the email service's rate limit (the next run reaches the rest). Passed to
+the privacy and compliance reviews of group 6: the `member_notice` table and
+the email service keeping each notice's text, and what a breach notice must
+say and when.
+
+Raised by the developer who wrote task 5.3 (2026-12-01). The periods in
+the contract and the documents agree everywhere; the runbook was corrected
+where it disagreed with them (mailbox threads now deleted at the weekly look
+once closed 83 days; the request-list rule of 14 and 180 days; a suspended
+member told as soon as possible and why; requests from another address or
+from non-members; the counts are personal data). Open:
+
+- **The incident list is kept 180 days**, as the notice says, not "as a
+  lawyer says"; keeping it longer means changing the notice first.
+- **The notice keeps a deleted member's address in the request list only
+  for deletions made "for you"**; a restore also needs it for accounts the
+  founder closes (end of membership, under 18, end of the pilot, a
+  suspension). The runbook keeps it and marks the gap.
+- **The runbook tells members of a breach "unless the lawyer says
+  otherwise"**; the notice promises "without delay" with no exception.
+- **Which kind of version a rename is**, and with how much notice, is not
+  decided.
+- **Whether the founder's own account counts towards the ten** is not
+  decided; the runbook counts it.
+- **Ending the pilot needs a command that deletes every account**; none
+  exists. Members are counted meanwhile with a dry run of `members:notify`.
+  Nor is there a command to export one person's data.
+- **A changed document's page says "takes effect on…" until it is built
+  again**, so the runbook deploys again on the day it takes effect.
+- **The founder decides, before the first invitee,** which postal address is
+  given for a formal notice and where the saved copies of each version live.
+
+Decided by the founder on 2026-12-01, on the points the runbook raised:
+
+- **The incident list is kept 180 days**, as the notice says; keeping it
+  longer means changing the notice first.
+- **The notice is widened**: the address stays 14 days in the request list
+  (the line 180) also for accounts the founder closes or suspends (end of a
+  membership, under 18, the pilot ending, a suspension), so that a restore
+  can apply them again. Built as `draft-5`: one sentence of the full list
+  changed; the whole notice, with a build's details, is now exactly at its
+  3,700-word limit, so the next addition needs a cut elsewhere.
+- **Members are told of a breach without delay, with no lawyer exception**;
+  the runbook's exception is removed. The lawyer may advise on wording.
+- **The founder's own account does not count towards the ten**: ten members
+  besides the founder. Decision 1 and the runbook say so.
+
+Still undecided and not asked yet: which kind of version a rename is and
+with how much notice; a command to delete every account at the pilot's end
+and one to export a person's data.
+
+Security re-review of the fixes (commit e3a8f53, 2026-12-01): nothing
+blocks a deploy. The dry run's exit status cannot be read as success when it
+failed, the operator cannot reach `--confirmed`, `--new-wording` reaches the
+sender only after AGAIN or when typed, nothing printed names a member or
+repeats typed text, and sign-in sees the same error kinds. The notifier
+re-checks a rewording itself, so the wrapper's reading is only advisory.
+Two lows: a failed dry run exited without a word (a message added), and
+going back to finish an older wording after a newer one was sent does not
+warn (the runbook says never to). The containers were not run by the
+reviewer; the developer ran the arrangement test, 85 of 85.
+
+Raised by the developer who built task 6.1 (2026-12-01):
+
+- **The versions are no longer settings.** The web image build takes them
+  from the catalogue it renders the pages from, so the founder types none;
+  a value given under the old names must equal the text's, or the build
+  stops before any image exists. The page addresses still come from the
+  domain.
+- **A draft page names its version only in a `<meta>` element** nobody is
+  shown, so the check works while drafts are deployed; a published page's
+  visible version line is checked as well.
+- **The export refuses a notice that does not name the configured email
+  sender's company.**
+- **No server-side check was added**: the pages and the API's settings come
+  from one build stage, so nothing under `deploy/server/` changed.
+- **A deployment now always serves its documents.** The Migration Plan's
+  "rollback is removing the document settings" no longer holds; sign-up is
+  held back by invitations, founder-only while anything is a draft, and
+  `invite:revoke`. An explicit off switch could be added if wanted.
+- **`.github/workflows/ci.yml`, `deploy.yml` and `deploy/web.Dockerfile`
+  changed**: sent to the security review.
+
+Security review of task 6.1 (commit 0e1aab0, 2026-12-01): nothing blocks a
+deploy. No build input can reach the API's settings file or the pages'
+HTML (the written versions come only from the catalogue; a newline-injected
+value is refused with nothing printed); a refused value is never repeated;
+nothing identifying is newly logged or committed; the server's
+`check_settings` is not weakened; and a deployment that always serves its
+documents is accepted for the pilot, since sign-up needs an invitation only
+root can create. Low: the docs said a GitHub variable left under an old
+name is compared, but the workflow no longer reads it; reworded to say it
+does nothing and should be deleted. Noted for the privacy and compliance
+reviews: while drafts are live, the only control on "nobody is invited on a
+draft" is the founder typing `FOUNDER`.
+
+Unresolved, visible until settled:
+
+- Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
+  to 6.4) are open, and the questions for a lawyer under Open Questions
+  remain open.

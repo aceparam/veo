@@ -15,6 +15,7 @@
     "test": "pnpm run test:tools && pnpm --recursive --if-present run test",
     "test:tools": "node --test \"scripts/*.test.mjs\"",
     "test:images": "node --test deploy/test/images.test.mjs",
+    "test:exports": "node --test --test-concurrency=1 deploy/test/exports.test.mjs",
     "test:arrangement": "node deploy/test/as-root.mjs deploy/test/arrangement.test.mjs deploy/test/monitor.test.mjs",
     "check:licences": "node scripts/licence-check.mjs",
     "check:migrations": "node scripts/migration-check.mjs",

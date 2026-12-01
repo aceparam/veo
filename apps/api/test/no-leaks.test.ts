@@ -1,6 +1,5 @@
 import type { RouteName } from '@app/contract';
 import { apiPaths } from '@app/contract';
-import { en } from '@app/i18n';
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -10,13 +9,15 @@ import { join } from 'node:path';
 
 import { createDatabase } from '../src/modules/database/index.ts';
 import { hashSecret } from '../src/modules/secrets/index.ts';
-import { DEVELOPMENT_EMAIL_EVENT } from '../src/modules/sign-in/index.ts';
+import { DEVELOPMENT_EMAIL_EVENT, EmailDeliveryError } from '../src/modules/sign-in/index.ts';
 import type { TestApp } from './support/app.ts';
 import {
   createTestApp,
   CURRENT_AGREEMENTS,
   MEMBER_ORIGIN,
   SITE_ORIGIN,
+  TEST_CONTACT,
+  TEST_DOCUMENTS,
   UNREACHABLE_DATABASE_URL,
 } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema, testDatabaseUrl } from './support/database.ts';
@@ -38,6 +39,7 @@ import {
   codeHandedOver,
   startResendStub,
   TEST_FROM_ADDRESS,
+  TEST_FROM_NAME,
   TEST_SENDING_CREDENTIAL,
   VENDOR_ANSWER_MARKER,
 } from './support/resend-stub.ts';
@@ -204,9 +206,57 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     await record.call('signOut', { client: asApp });
     await record.call('account', { client: asApp });
 
+    // The operator sends every member a notice (task 5.1): refused once,
+    // then sent; with no answer once, then sent again to that member alone;
+    // and a breach notice, whose two sentences are typed.
+    const notices = {
+      context: {
+        productName: null,
+        contact: TEST_CONTACT,
+        documentAddresses: {
+          terms: TEST_DOCUMENTS.terms.url,
+          privacyNotice: TEST_DOCUMENTS.privacyNotice.url,
+        },
+      },
+      versions: {
+        terms: TEST_DOCUMENTS.terms.version,
+        privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+        ageDeclaration: TEST_DOCUMENTS.ageDeclaration.version,
+      },
+      sender: testApp.emails,
+      dailyAllowance: 100,
+    };
+    const notify = (args: string[], input?: string) =>
+      runCommand(testApp, ['members:notify', ...args], input, { notices });
+    const change = ['--kind', 'document-change', '--document', 'terms', '--date', '2026-12-20'];
+    testApp.emails.failWith(new EmailDeliveryError('refused'));
+    const noticeRuns = [await notify([...change, '--confirmed'])];
+    testApp.emails.failWith(new Error(`550 mailbox ${ASHA} is unavailable`));
+    noticeRuns.push(await notify([...change, '--confirmed']));
+    testApp.emails.failWith(null);
+    noticeRuns.push(
+      await notify([...change, '--confirmed']),
+      await notify([...change, '--confirmed', '--include-uncertain']),
+      await notify(
+        ['--kind', 'breach', '--date', '2026-12-01', '--dry-run'],
+        'a copy of the database was left where others could read it.\nWe have removed it and are checking who opened it.',
+      ),
+      // An address typed where a sentence goes is refused, and not repeated.
+      await notify(
+        ['--kind', 'breach', '--date', '2026-12-01', '--confirmed'],
+        `the address ${RAVI} was seen by someone else.\nWe are looking into it.`,
+      ),
+    );
+    expect(noticeRuns.map((run) => run.exitCode)).toEqual([1, 1, 0, 0, 0, 1]);
+    const noticeLines = noticeRuns.flatMap((run) => [...run.printed, ...run.complaints]);
+    expect(noticeLines).toContain('Sent: 0. Not sent: 2. No answer, so not known: 0.');
+    expect(noticeLines).toContain('Sent: 0. Not sent: 0. No answer, so not known: 2.');
+    expect(noticeLines).toContain('Sent: 2. Not sent: 0. No answer, so not known: 0.');
+
     // The operator suspends, restores, ends sessions and deletes, with the
     // address on standard input; and, by mistake, with it on the command line.
     const commands = [
+      ...noticeRuns,
       await runCommand(testApp, ['account:suspend'], RAVI),
       await runCommand(testApp, ['account:restore'], RAVI),
       await runCommand(testApp, ['account:end-sessions'], RAVI),
@@ -222,7 +272,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       await runCommand(testApp, ['data:purge']),
       revoked,
     ];
-    expect(commands.map((command) => command.exitCode)).toEqual([
+    expect(commands.slice(noticeRuns.length).map((command) => command.exitCode)).toEqual([
       0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0,
     ]);
 
@@ -379,6 +429,7 @@ describe('the running service', () => {
       'invite:create',
       '--count',
       '1',
+      '--founder-only',
     ]);
     const invitation = /^Code: (.+)$/m.exec(created.stdout)?.[1] ?? '';
     expect(invitation).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -490,13 +541,14 @@ describe('the running service with the real email sender', () => {
       EMAIL_SENDER: 'resend',
       RESEND_API_KEY: TEST_SENDING_CREDENTIAL,
       EMAIL_FROM: TEST_FROM_ADDRESS,
+      PRODUCT_NAME: TEST_FROM_NAME,
       TRUSTED_PROXY_HEADER: 'X-Real-Client-Address',
       DATABASE_URL: encrypted.url,
     };
     const created = await runNode(
       'src/operator.ts',
       { DATABASE_URL: testDatabaseUrl(), MEMBER_APP_URL: serviceEnvironment.MEMBER_APP_URL },
-      ['invite:create', '--count', '1'],
+      ['invite:create', '--count', '1', '--founder-only'],
     );
     const invitation = /^Code: (.+)$/m.exec(created.stdout)?.[1] ?? '';
     expect(invitation).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -516,6 +568,9 @@ describe('the running service with the real email sender', () => {
       TEST_SENDING_CREDENTIAL,
       VENDOR_ANSWER_MARKER,
       TEST_FROM_ADDRESS,
+      // The name the service runs under is a setting like the others, and
+      // the service prints none of them.
+      TEST_FROM_NAME,
     ]);
     const request = (
       path: string,
@@ -570,7 +625,7 @@ describe('the running service with the real email sender', () => {
       ).toBe(202);
       await expect.poll(() => stub.requests.length).toBe(3);
       expect(stub.requests[2]?.json).toMatchObject({
-        from: `${en['product.name']} <${TEST_FROM_ADDRESS}>`,
+        from: `${TEST_FROM_NAME} <${TEST_FROM_ADDRESS}>`,
         to: [ASHA],
       });
       expect(stub.requests[2]?.headers.authorization).toBe(`Bearer ${TEST_SENDING_CREDENTIAL}`);

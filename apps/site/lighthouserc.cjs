@@ -39,7 +39,14 @@ module.exports = {
   budgets,
   ci: {
     collect: {
-      url: [`http://localhost:${port}/`],
+      // The landing page, and the two documents a person opens from sign-up
+      // on a phone (spec: legal-documents), held to the same budget. Each
+      // address is measured five times and checked on its own.
+      url: [
+        `http://localhost:${port}/`,
+        `http://localhost:${port}/terms`,
+        `http://localhost:${port}/privacy`,
+      ],
       startServerCommand: `node node_modules/next/dist/bin/next start --port ${port}`,
       startServerReadyPattern: 'Ready in',
       numberOfRuns: 5,

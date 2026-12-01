@@ -16,19 +16,19 @@ export {
   EmailTimeoutError,
   freshCode,
   refuseUnstorableAddress,
+  withTimeout,
 } from './deliver.ts';
-export type { EmailContact, EmailMessage, EmailSender } from './email.ts';
+export type { EmailContact, EmailMessage, EmailSender, EmailWording } from './email.ts';
 export {
   createDevelopmentEmailSender,
-  deleteAccountEmail,
+  createEmailWording,
   DEVELOPMENT_EMAIL_EVENT,
-  senderName,
-  signInEmail,
 } from './email.ts';
-export type { EmailFailureKind, ResendSenderSettings } from './resend.ts';
+export type { EmailAnswerClass, EmailFailureKind, ResendSenderSettings } from './resend.ts';
 export {
   createResendEmailSender,
   EmailDeliveryError,
+  emailAnswerClasses,
   emailFailureKinds,
   EmailRecipientError,
   EmailSenderLineError,

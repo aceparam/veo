@@ -1,3 +1,4 @@
+import { ACCOUNT_EVENT_RETENTION_DAYS } from '@app/contract';
 import { eq, lte } from 'drizzle-orm';
 
 import type { Executor } from '../database/index.ts';
@@ -8,7 +9,7 @@ export type { AccountEventKind } from './schema.ts';
 export { accountEventKinds } from './schema.ts';
 
 /** How long the record of an event is kept. */
-export const ACCOUNT_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+export const ACCOUNT_EVENT_RETENTION_MS = ACCOUNT_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 export interface AccountEvent {
   /** The identifier of the account the event happened to. */

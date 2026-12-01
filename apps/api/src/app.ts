@@ -27,6 +27,7 @@ import { requestIdentifier, requestLogging } from './modules/request-context/ind
 import { purgeStaleData } from './modules/retention/index.ts';
 import type { EmailSender } from './modules/sign-in/index.ts';
 import {
+  createEmailWording,
   createRequestSignInCodeHandler,
   createVerifySignInCodeHandler,
 } from './modules/sign-in/index.ts';
@@ -42,6 +43,7 @@ export interface AppDependencies {
     | 'memberAppOrigin'
     | 'documents'
     | 'contact'
+    | 'productName'
     | 'signInCodeKey'
   >;
   readonly logger: Logger;
@@ -140,6 +142,9 @@ export function createApp(dependencies: AppDependencies): App {
     emailSender,
     key,
     contact: configuration.contact,
+    // Worded under the name the deployment gave, which is also the name the
+    // sender is built with (`createConfiguredEmailSender`).
+    emails: createEmailWording(configuration.productName),
     purge: (now: Date) => purgeStaleData(db, now),
     ...(dependencies.emailSendTimeoutMs === undefined
       ? {}

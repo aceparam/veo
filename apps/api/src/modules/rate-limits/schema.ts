@@ -5,7 +5,8 @@ import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
  * `window_start`. `key` is a keyed hash of what is being counted (which
  * limit, and the email address or network address it counts for). The
  * address itself is never stored and cannot be read back from the key. Rows
- * are deleted within 24 hours.
+ * are deleted within 24 hours: the purge removes one once it is 12 hours
+ * old, long after its hour is over.
  *
  * The index on `window_start` is for that deletion, which runs on every
  * request for a code: anyone can add rows to this table by asking for codes,

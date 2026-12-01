@@ -1,4 +1,8 @@
-import { checkInvitationRequestSchema } from '@app/contract';
+import {
+  checkInvitationRequestSchema,
+  INVITATION_LIFETIME_DAYS,
+  INVITATION_RETENTION_DAYS,
+} from '@app/contract';
 import { and, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 
 import type { Clock } from '../clock/index.ts';
@@ -10,10 +14,10 @@ import { generateSecret, hashSecret } from '../secrets/index.ts';
 import { invitation } from './schema.ts';
 
 /** How long an invitation can be used after it was created. */
-export const INVITATION_LIFETIME_MS = 14 * 24 * 60 * 60 * 1000;
+export const INVITATION_LIFETIME_MS = INVITATION_LIFETIME_DAYS * 24 * 60 * 60 * 1000;
 
 /** How long the record is kept after the invitation was used or expired. */
-export const INVITATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const INVITATION_RETENTION_MS = INVITATION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 /** The most invitations one run of the command creates. */
 export const INVITATIONS_PER_COMMAND = 50;

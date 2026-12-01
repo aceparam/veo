@@ -5,6 +5,7 @@ import {
   featureFlagsSchema,
   versionSchema,
 } from '@app/contract';
+import { isCatalogueProductName, PRODUCT_NAME_RULE, productNameProblem } from '@app/i18n';
 import { z } from 'zod';
 
 import { PLACEHOLDER_SIGN_IN_CODE_KEY, SIGN_IN_CODE_KEY_MIN_LENGTH } from '../secrets/index.ts';
@@ -66,6 +67,13 @@ export interface Configuration {
   /** Where the member web app is served, with no trailing slash. Invitation links start with it. */
   readonly memberAppUrl: string;
   readonly contact: Contact;
+  /**
+   * The product's display name as the deployment gave it: the name emails
+   * are sent under and the name in their text. `null` when none is
+   * configured, which is only allowed with the development sender: the
+   * message catalogue's own name, a codename, is then used.
+   */
+  readonly productName: string | null;
   /**
    * What a person is shown at sign-up, each at its current version, or `null`
    * when none is configured: sign-up is then unavailable.
@@ -253,6 +261,10 @@ const environmentSchema = z.object({
       error: 'must be a whole number of working days from 1 to 99',
     })
     .transform(Number),
+  PRODUCT_NAME: z
+    .string()
+    .refine((value) => productNameProblem(value) === null, { error: PRODUCT_NAME_RULE })
+    .optional(),
   DOCUMENT_TERMS_VERSION: documentVersion().optional(),
   DOCUMENT_TERMS_URL: documentAddress().optional(),
   DOCUMENT_PRIVACY_NOTICE_VERSION: documentVersion().optional(),
@@ -355,6 +367,19 @@ function problemsBetween(values: z.infer<typeof environmentSchema>): Configurati
   }
 
   if (realSender) {
+    // A service that sends real email is a deployment, and a deployment runs
+    // under its own name: never under the catalogue's, which is a codename.
+    if (values.PRODUCT_NAME === undefined) {
+      problems.push({
+        variable: 'PRODUCT_NAME',
+        problem: `is required when ${WITH_A_REAL_SENDER}: it is the name emails are sent under, and the name in the message catalogue is a codename`,
+      });
+    } else if (isCatalogueProductName(values.PRODUCT_NAME)) {
+      problems.push({
+        variable: 'PRODUCT_NAME',
+        problem: `must not be, or contain as a word, the name in the message catalogue, which is a codename, when ${WITH_A_REAL_SENDER}`,
+      });
+    }
     if (skipsCertificateCheck(values.DATABASE_URL)) {
       problems.push({
         variable: 'DATABASE_URL',
@@ -489,6 +514,7 @@ export function loadConfiguration(environment: Environment): Configuration {
     memberAppOrigin: values.MEMBER_APP_ORIGIN,
     memberAppUrl: values.MEMBER_APP_URL,
     contact: { email: values.CONTACT_EMAIL, replyDays: values.CONTACT_REPLY_DAYS },
+    productName: values.PRODUCT_NAME ?? null,
     documents: documentsOf(values),
   };
 }
@@ -510,30 +536,153 @@ export interface OperatorSettings {
    * which does not read it.
    */
   readonly memberAppUrl: string | null;
+  /**
+   * The three versions of what a person agrees to, as the service is
+   * configured with them, for the command that creates invitations: it
+   * makes one only for the founder while any is a draft. `null` when none is
+   * configured, or the command does not read them.
+   */
+  readonly documentVersions: {
+    readonly terms: string;
+    readonly privacyNotice: string;
+    readonly ageDeclaration: string;
+  } | null;
 }
 
 /**
  * Reads what one operator command needs, and nothing else. Every command
  * needs the database address. Only the command that prints invitation links
- * also needs the address of the member web app. None needs the signing key,
- * the sending credential or anything else the service holds, so a command
- * can run in a place that was given no other secret. Each value is validated
- * as the service validates it.
+ * also needs the address of the member web app, and reads the three
+ * document versions. None needs the signing key, the sending credential or
+ * anything else the service holds, so a command can run in a place that
+ * was given no other secret. Each value is validated as the service
+ * validates it.
  */
 export function loadOperatorSettings(
   environment: Environment,
-  needs: { readonly memberAppUrl: boolean },
+  needs: { readonly memberAppUrl: boolean; readonly documentVersions?: boolean },
 ): OperatorSettings {
+  const versions = needs.documentVersions === true;
+  const versionNames = [
+    'DOCUMENT_TERMS_VERSION',
+    'DOCUMENT_PRIVACY_NOTICE_VERSION',
+    'DOCUMENT_AGE_DECLARATION_VERSION',
+  ] as const;
   const parsed = z
     .object({
       DATABASE_URL: databaseUrlSchema,
       // Not looked at, whatever it holds, by a command that does not need it.
       MEMBER_APP_URL: needs.memberAppUrl ? memberAppUrlSchema : z.string().optional(),
+      DOCUMENT_TERMS_VERSION: versions ? documentVersion().optional() : z.string().optional(),
+      DOCUMENT_PRIVACY_NOTICE_VERSION: versions
+        ? documentVersion().optional()
+        : z.string().optional(),
+      DOCUMENT_AGE_DECLARATION_VERSION: versions
+        ? documentVersion().optional()
+        : z.string().optional(),
     })
-    .safeParse(pick(environment, ['DATABASE_URL', 'MEMBER_APP_URL']));
+    .safeParse(pick(environment, ['DATABASE_URL', 'MEMBER_APP_URL', ...versionNames]));
   if (!parsed.success) throw new ConfigurationError(problemsOf(parsed.error));
+  const values = parsed.data;
+  let documentVersions: OperatorSettings['documentVersions'] = null;
+  if (versions) {
+    const set = versionNames.filter((name) => values[name] !== undefined);
+    if (set.length > 0 && set.length < versionNames.length) {
+      throw new ConfigurationError(
+        versionNames
+          .filter((name) => values[name] === undefined)
+          .map((variable) => ({
+            variable,
+            problem: 'is required because another DOCUMENT_ version is set: set all three, or none',
+          })),
+      );
+    }
+    if (
+      values.DOCUMENT_TERMS_VERSION !== undefined &&
+      values.DOCUMENT_PRIVACY_NOTICE_VERSION !== undefined &&
+      values.DOCUMENT_AGE_DECLARATION_VERSION !== undefined
+    ) {
+      documentVersions = {
+        terms: values.DOCUMENT_TERMS_VERSION,
+        privacyNotice: values.DOCUMENT_PRIVACY_NOTICE_VERSION,
+        ageDeclaration: values.DOCUMENT_AGE_DECLARATION_VERSION,
+      };
+    }
+  }
   return {
-    databaseUrl: parsed.data.DATABASE_URL,
-    memberAppUrl: needs.memberAppUrl ? (parsed.data.MEMBER_APP_URL ?? null) : null,
+    databaseUrl: values.DATABASE_URL,
+    memberAppUrl: needs.memberAppUrl ? (values.MEMBER_APP_URL ?? null) : null,
+    documentVersions,
   };
+}
+
+/** What `members:notify` reads for a dry run: the wording's settings, and no secret. */
+export interface NoticeWordingSettings {
+  readonly databaseUrl: string;
+  readonly contact: Contact;
+  readonly productName: string | null;
+  readonly documents: Documents | null;
+  /** The most emails a day: `EMAIL_DAILY_ALLOWANCE`, or `null` for the default. */
+  readonly emailDailyAllowance: number | null;
+}
+
+const emailDailyAllowanceSchema = z
+  .string()
+  .refine((value) => /^[1-9]\d{0,4}$/.test(value), {
+    error: 'must be a whole number of emails a day, from 1 to 99999',
+  })
+  .transform(Number)
+  .optional();
+
+/**
+ * Reads what `members:notify` needs to word a notice and count its
+ * recipients, validated as the service validates it: the database address,
+ * the contact address and reply time, the product name and the documents.
+ * No secret: a dry run can be made where none was given. A run that sends
+ * reads the service's whole configuration with `loadConfiguration`, and the
+ * daily allowance with `loadEmailDailyAllowance`.
+ */
+export function loadNoticeWordingSettings(environment: Environment): NoticeWordingSettings {
+  const schema = environmentSchema.pick({
+    DATABASE_URL: true,
+    CONTACT_EMAIL: true,
+    CONTACT_REPLY_DAYS: true,
+    PRODUCT_NAME: true,
+    DOCUMENT_TERMS_VERSION: true,
+    DOCUMENT_TERMS_URL: true,
+    DOCUMENT_PRIVACY_NOTICE_VERSION: true,
+    DOCUMENT_PRIVACY_NOTICE_URL: true,
+    DOCUMENT_AGE_DECLARATION_VERSION: true,
+  });
+  const parsed = schema.safeParse(pick(environment, Object.keys(schema.shape)));
+  if (!parsed.success) throw new ConfigurationError(problemsOf(parsed.error));
+  const values = parsed.data;
+  const documentsSet = documentVariables.filter((name) => values[name] !== undefined);
+  if (documentsSet.length > 0 && documentsSet.length < documentVariables.length) {
+    throw new ConfigurationError(
+      documentVariables
+        .filter((variable) => values[variable] === undefined)
+        .map((variable) => ({
+          variable,
+          problem:
+            'is required because another DOCUMENT_ variable is set: set all five, or none to make sign-up unavailable',
+        })),
+    );
+  }
+  return {
+    databaseUrl: values.DATABASE_URL,
+    contact: { email: values.CONTACT_EMAIL, replyDays: values.CONTACT_REPLY_DAYS },
+    productName: values.PRODUCT_NAME ?? null,
+    documents: documentsOf(values as z.infer<typeof environmentSchema>),
+    emailDailyAllowance: loadEmailDailyAllowance(environment),
+  };
+}
+
+/** `EMAIL_DAILY_ALLOWANCE`, validated, or `null` when it is not set. */
+export function loadEmailDailyAllowance(environment: Environment): number | null {
+  const parsed = z
+    .object({ EMAIL_DAILY_ALLOWANCE: emailDailyAllowanceSchema })
+    .safeParse(pick(environment, ['EMAIL_DAILY_ALLOWANCE']));
+  if (!parsed.success) throw new ConfigurationError(problemsOf(parsed.error));
+  return parsed.data.EMAIL_DAILY_ALLOWANCE ?? null;
 }

@@ -9,7 +9,8 @@
 # 2. Runs the database migrations in a container of the new API image that is
 #    given the database address and nothing else. If they fail it stops here,
 #    and the version that is running has not been touched.
-# 3. Starts the two containers and waits for the API to say it is ready.
+# 3. Starts the two containers and waits for the API to say it is ready, then
+#    checks each container itself rather than take Docker Compose's word.
 # 4. If it does not, starts the previous version again, and fails.
 # 5. Notes which version is running and which one ran before, and removes the
 #    images of every older version.
@@ -65,20 +66,43 @@ note() {
   printf '%s %s\n' "$(date --utc +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$LOG_FILE"
 }
 
-# Copies the API's settings out of the web image that is about to run (see
-# the top of compose.yaml), into a file beside the one in use.
-extract_settings() {
-  local found="$SETTINGS_FILE.found" line
-  rm -f "$found"
-  compose run --rm --no-deps -T settings > "$found" 2>> "$LOG_FILE" < /dev/null || return 1
-  [[ -s "$found" ]] || return 1
-  # Lines of NAME=value and nothing else: no quote, space or `$` that
-  # whatever reads the file could take for more than text. And only names
-  # that are settings of the API (lib.sh): the file becomes the environment
-  # of the API's container, where other names mean other things.
-  local name known
-  while IFS= read -r line; do
-    [[ "$line" =~ ^[A-Z][A-Z0-9_]*=[A-Za-z0-9._~:/@%+,=-]*$ ]] || return 1
+# Checks what a web image says the API's settings are, in the file given, and
+# keeps every line that passed in CHECKED_SETTINGS. The API's container is
+# given those lines, written out again one by one, and never the bytes the
+# image printed (extract_settings below): so what Docker Compose reads is
+# what was looked at here, line for line.
+#
+# Lines of NAME=value and nothing else: no quote, space or `$` that whatever
+# reads the file could take for more than text. One value may hold spaces,
+# the name the product runs under, and only as single spaces or single
+# hyphens between words of letters and digits. (Its characters are all that
+# is looked at here. How long it may be, and that it is not the name in the
+# message catalogue, is left to the API, which refuses to start with such a
+# name: the deploy then ends "not-ready", and the previous version, if there
+# is one, runs again.) And only names that are settings of the API (lib.sh):
+# the file becomes the environment of the API's container, where other names
+# mean other things, NODE_OPTIONS for one.
+#
+# EVERY line is held to this, the last one too when no line end follows it:
+# Docker Compose reads such a line like any other. A file with a NUL byte or
+# a carriage return anywhere in it is refused whole, because bash drops a NUL
+# from a line it reads, so the line looked at would not be the line the
+# image holds. An empty line, or one of spaces, is refused like any other
+# line that is not NAME=value: the settings tool writes none.
+CHECKED_SETTINGS=()
+check_settings() {
+  local printed="$1" line name known
+  CHECKED_SETTINGS=()
+  if [[ "$(tr -cd '\000\r' < "$printed" | wc -c)" != 0 ]]; then
+    note "the web image's settings hold a NUL byte or a carriage return"
+    return 1
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" == PRODUCT_NAME=* ]]; then
+      [[ "$line" =~ ^PRODUCT_NAME=[A-Za-z0-9]+([\ -][A-Za-z0-9]+)*$ ]] || return 1
+    else
+      [[ "$line" =~ ^[A-Z][A-Z0-9_]*=[A-Za-z0-9._~:/@%+,=-]*$ ]] || return 1
+    fi
     known=0
     for name in "${API_SETTING_NAMES[@]}"; do
       [[ "${line%%=*}" == "$name" ]] && known=1
@@ -87,8 +111,25 @@ extract_settings() {
       note "the web image holds a setting this server does not know: ${line%%=*}"
       return 1
     fi
-  done < "$found"
-  chmod 0644 "$found"
+    CHECKED_SETTINGS+=("$line")
+  done < "$printed"
+  [[ "${#CHECKED_SETTINGS[@]}" -gt 0 ]]
+}
+
+# Reads the API's settings out of the web image that is about to run (see the
+# top of compose.yaml), checks them, and writes the lines that passed into a
+# file beside the one in use. What the image printed is kept only for as long
+# as it takes to check it.
+extract_settings() {
+  local found="$SETTINGS_FILE.found" printed="$SETTINGS_FILE.printed" checked=0
+  rm -f "$found" "$printed"
+  if compose run --rm --no-deps -T settings > "$printed" 2>> "$LOG_FILE" < /dev/null &&
+    check_settings "$printed"; then
+    checked=1
+  fi
+  rm -f "$printed"
+  [[ "$checked" -eq 1 ]] || return 1
+  printf '%s\n' "${CHECKED_SETTINGS[@]}" | write_file "$found" 0644
 }
 
 # Whether both images of the pair that API_DIGEST and WEB_DIGEST name are on
@@ -104,12 +145,49 @@ images_are_here() {
 }
 
 # Starts the pair that API_DIGEST and WEB_DIGEST name, with the settings from
-# its own web image, and waits until the API is ready.
+# its own web image, and waits until the API is ready: Docker Compose waits,
+# and then each container is checked here (service_is_ready).
 bring_up() {
   extract_settings || return 2
-  mv -f "$SETTINGS_FILE.found" "$SETTINGS_FILE"
+  mv -f "$SETTINGS_FILE.found" "$SETTINGS_FILE" || return 2
   compose up --detach --no-build --pull never --wait --wait-timeout "$READY_TIMEOUT" web api \
-    >> "$LOG_FILE" 2>&1 < /dev/null
+    >> "$LOG_FILE" 2>&1 < /dev/null || return 1
+  # Docker Compose's word that both are ready is not taken on trust: a version
+  # of it has been seen to end its wait without an error while the API was
+  # still starting. So each container is looked at here, and anything less
+  # than ready counts as not ready, as when the wait runs out.
+  service_is_ready api "$API_DIGEST" healthy || return 1
+  service_is_ready web "$WEB_DIGEST" healthy-or-none || return 1
+}
+
+# Whether the one container Docker Compose runs for a service is running, runs
+# the image of the given digest, and is healthy: "healthy" when the service
+# must have a health check (the API), "healthy-or-none" when it has none (the
+# web server) but would have to say healthy if it had one. What is found goes
+# to the deploy log and nowhere else.
+#
+# Docker Compose reads the same files here as for the `up` just before, so a
+# file it could not read would have stopped that already; if it fails here all
+# the same, the service counts as not ready.
+service_is_ready() {
+  local service="$1" digest="$2" wanted="$3" ids status health image
+  ids="$(compose ps --quiet "$service" 2>> "$LOG_FILE" < /dev/null)" || ids=''
+  if [[ -z "$ids" || "$ids" == *$'\n'* ]]; then
+    note "Docker Compose said the version was ready, but there is not exactly one running $service container"
+    return 1
+  fi
+  if ! read -r status health image < <(docker inspect --format \
+    '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.Config.Image}}' \
+    "$ids" 2>> "$LOG_FILE"); then
+    note "Docker Compose said the version was ready, but the $service container could not be looked at"
+    return 1
+  fi
+  if [[ "$status" != running ]] ||
+    [[ "$health" != healthy && ! ("$wanted" == healthy-or-none && "$health" == none) ]] ||
+    [[ "$image" != *"@$digest" ]]; then
+    note "Docker Compose said the version was ready, but the $service container is not: $status, health $health, image ${image##*@}"
+    return 1
+  fi
 }
 
 # Removes the images of versions older than the two on record. Nothing here

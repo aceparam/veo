@@ -252,6 +252,12 @@ test.describe('deleting the account', () => {
     await expectAccessibleScreen(page, 'delete-account-screen');
     await expect(page).toHaveURL('/delete-account');
     await expect(page.getByText(t('member.deleteAccount.kept', { days: 180 }))).toBeVisible();
+    // Why it is kept: what it is evidence of first, the rule that may apply second.
+    await expect(
+      page.getByText(
+        'We keep it for two reasons. First, it lets us show what you agreed to if a question comes up later. Second, Indian rules for online services can require',
+      ),
+    ).toBeVisible();
     await expect(page.getByText(t('member.deleteAccount.copies', { emailDays: 30 }))).toBeVisible();
     await expect(page.getByText(t('member.deleteAccount.cannotUndo'))).toBeVisible();
     expect(api.requestsTo('POST /v1/account/deletion-codes')).toHaveLength(0);

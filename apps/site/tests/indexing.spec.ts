@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { indexable, notIndexable, publicContent } from '../src/indexing';
-import { landingPath, unknownPath } from './support/pages';
+import { landingPath, privacyNoticePath, termsPath, unknownPath } from './support/pages';
 
 // Spec: public-site, "Indexing limited to public pages".
 
@@ -49,6 +49,19 @@ test('a route that is not marked as public content tells search engines not to i
   expect(instructions).toContain('noindex, nofollow');
   for (const instruction of instructions) {
     expect(instruction).toContain('noindex');
+  }
+});
+
+// Spec: legal-documents, "The documents stay out of search engines during the pilot".
+test('the terms and the privacy notice tell search engines not to index them, and only the landing page is public', async ({
+  page,
+}) => {
+  expect(publicRoutes).toEqual([landingPath]);
+  for (const path of [termsPath, privacyNoticePath]) {
+    const response = await page.goto(path);
+    expect(response?.status(), path).toBe(200);
+    expect(await robotsInstructions(page), path).toEqual(['noindex, nofollow']);
+    expect(builtRoutes(), path).toContain(path);
   }
 });
 

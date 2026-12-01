@@ -15,7 +15,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { apiVariables, readSettings } from '../deploy/tools/settings.mjs';
+import { apiVariables, readSettings, SETTING_NAMES } from '../deploy/tools/settings.mjs';
+import { documentVersionVariables } from '../packages/i18n/src/documents/versions.ts';
+import { en } from '../packages/i18n/src/en.ts';
+import { productNameProblem } from '../packages/i18n/src/product-name.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
@@ -58,6 +61,43 @@ describe('the container arrangement the server runs', () => {
       assert.match(service, /logging:\n {6}driver: none/, name);
       assert.match(service, /profiles:\n {6}- one-off/, name);
     }
+    // The one-off container that sends notices: its output is the record of
+    // each run, which the journal keeps, under a tag of its own.
+    const notifier = serviceOf(compose, 'notifier');
+    assert.match(notifier, /profiles:\n {6}- one-off/);
+    assert.match(
+      notifier,
+      /logging:\n {6}driver: journald\n {6}options:\n {8}tag: \$\{COMPOSE_PROJECT_NAME\}-notices/,
+    );
+  });
+
+  it('runs one command, and only one, with the sending credential beside the API: members:notify', () => {
+    const notifier = serviceOf(compose, 'notifier');
+    assert.match(
+      notifier,
+      /entrypoint:\n {6}- node\n {6}- src\/operator\.ts\n {6}- members:notify\n/,
+    );
+    assert.match(
+      notifier,
+      /env_file:\n {6}- \$\{PILOT_STATE:-\/var\/lib\/pilot\}\/api-settings\.env\n {6}- \$\{PILOT_ETC:-\/etc\/pilot\}\/database\.env\n {6}- \$\{PILOT_ETC:-\/etc\/pilot\}\/api\.env\n/,
+    );
+    // No other service but the API is given the secrets' file.
+    for (const name of ['web', 'operator', 'migrate', 'settings']) {
+      assert.doesNotMatch(serviceOf(compose, name), /\/api\.env/, name);
+    }
+    // The wrapper starts it only after the dry run and the typed word.
+    const operator = read('deploy/server/operator');
+    const shown = operator.indexOf('given | run members:notify "${options[@]}" --dry-run');
+    const asked = operator.indexOf("ask 'Type SEND in capital letters");
+    const sent = operator.indexOf('given | notify "${options[@]}" "${confirmations[@]}"');
+    assert.match(operator, /confirmations=\(--confirmed\)\n/);
+    // A new wording is sent only after AGAIN, or --new-wording where nobody is asked.
+    assert.match(operator, /\[\[ "\$REPLY_LINE" != AGAIN \]\]/);
+    assert.ok(shown !== -1 && shown < asked && asked < sent, 'shown, then asked, then sent');
+    assert.match(operator, /\[\[ "\$REPLY_LINE" != SEND \]\]/);
+    // And nothing typed after the command reaches it but a fixed word, a
+    // date or a name of plain letters and digits.
+    assert.doesNotMatch(operator, /^\s*--confirmed\)/m, 'the operator cannot type --confirmed');
   });
 
   it('lets no container leave a copy of its memory behind when it crashes', () => {
@@ -67,7 +107,7 @@ describe('the container arrangement the server runs', () => {
       /^x-confined: &confined\n(?: {2}.*\n)* {2}ulimits:\n {4}core: 0\n/m,
       'the limit is not in what every container is denied',
     );
-    for (const name of ['web', 'api', 'operator', 'migrate', 'settings']) {
+    for (const name of ['web', 'api', 'operator', 'notifier', 'migrate', 'settings']) {
       assert.match(serviceOf(compose, name), /^ {4}<<: \*confined$/m, name);
       assert.doesNotMatch(serviceOf(compose, name), /ulimits:/, `${name} sets a limit of its own`);
     }
@@ -75,7 +115,7 @@ describe('the container arrangement the server runs', () => {
 
   it('names every image of our own by a digest that is handed over, never by a tag', () => {
     const images = [...compose.matchAll(/^ {4}image: (.+)$/gm)].map(([, image]) => image);
-    assert.equal(images.length, 5);
+    assert.equal(images.length, 6);
     for (const image of images) {
       assert.match(image, /^ghcr\.io\/[a-z0-9-]+\/pilot-(api|web)@\$\{(API|WEB)_DIGEST:\?[^}]+\}$/);
     }
@@ -122,13 +162,20 @@ describe('the container arrangement the server runs', () => {
     const settings = apiVariables(
       readSettings({
         DOMAIN: 'example.com',
+        PRODUCT_NAME: 'Example Name',
+        RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+        RESPONSIBLE_PERSON_CITY: 'Example City',
         CONTACT_EMAIL: 'help@example.com',
         CONTACT_REPLY_DAYS: '3',
       }),
     );
+    // (The addresses of the app and of the two documents' pages are where
+    // people are sent, not where email goes.)
     assert.deepEqual(
       Object.keys(settings).filter(
-        (name) => /RESEND|EMAIL_(API|URL|HOST)|_URL$/.test(name) && name !== 'MEMBER_APP_URL',
+        (name) =>
+          /RESEND|EMAIL_(API|URL|HOST)|_URL$/.test(name) &&
+          !['MEMBER_APP_URL', 'DOCUMENT_TERMS_URL', 'DOCUMENT_PRIVACY_NOTICE_URL'].includes(name),
       ),
       [],
     );
@@ -276,11 +323,15 @@ describe("the server's scripts", () => {
   });
 
   /** Runs a few lines of bash after reading lib.sh, with the secrets' directory somewhere else. */
-  const withLib = (etc, lines) =>
-    spawnSync('bash', ['-c', `source "$1"\n${lines}`, 'test', path.join(directory, 'lib.sh')], {
-      encoding: 'utf8',
-      env: { PATH: process.env.PATH, PILOT_ETC: etc, PILOT_STATE: etc },
-    });
+  const withLib = (etc, lines, ...args) =>
+    spawnSync(
+      'bash',
+      ['-c', `source "$1"\n${lines}`, 'test', path.join(directory, 'lib.sh'), ...args],
+      {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, PILOT_ETC: etc, PILOT_STATE: etc },
+      },
+    );
 
   it('the check of the stored database address takes one line as set-secret writes it, and nothing else', () => {
     const etc = mkdtempSync(path.join(tmpdir(), 'pilot-stored-address-'));
@@ -340,6 +391,12 @@ describe("the server's scripts", () => {
         `DATABASE_URL='mysql://app:planted-pass@db.example.com/app${ending}'\n`,
         `DATABASE_URL='${base}${ending}'\r\n`,
         `DATABASE_URL='${base}${ending}' # a note\n`,
+        // A NUL byte, which bash drops from the line it looks at: the file
+        // would read as the good one, and hold something else.
+        `DATABASE_URL='${base}${ending}'\0\n`,
+        `DATABASE_URL='${base}\0${ending}'\n`,
+        `\0${good}`,
+        `${good}\0`,
       ]) {
         assert.equal(accepts(text), false, JSON.stringify(text));
       }
@@ -364,15 +421,15 @@ describe("the server's scripts", () => {
     const listed = /^API_SETTING_NAMES=\(\n((?: {2}[A-Z_]+\n)+)\)$/m.exec(lib)?.[1];
     assert.ok(listed, 'lib.sh holds no list of setting names');
     const names = listed.trim().split(/\s+/);
-    // Everything the tool can produce: with the document versions, and without.
+    // Everything the tool can produce: the document versions are always there.
     const withDocuments = apiVariables(
       readSettings({
         DOMAIN: 'example.com',
+        PRODUCT_NAME: 'Example Name',
+        RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+        RESPONSIBLE_PERSON_CITY: 'Example City',
         CONTACT_EMAIL: 'help@example.com',
         CONTACT_REPLY_DAYS: '3',
-        DOCUMENT_TERMS_VERSION: '1',
-        DOCUMENT_PRIVACY_NOTICE_VERSION: '1',
-        DOCUMENT_AGE_DECLARATION_VERSION: '1',
       }),
     );
     assert.deepEqual([...names].sort(), Object.keys(withDocuments).sort());
@@ -388,6 +445,252 @@ describe("the server's scripts", () => {
       readFileSync(path.join(directory, 'deploy.sh'), 'utf8'),
       /for name in "\$\{API_SETTING_NAMES\[@\]\}"; do/,
     );
+    assert.ok(names.includes('PRODUCT_NAME'), 'the server does not know the setting PRODUCT_NAME');
+    // The name and city of the person who runs the service are compiled into
+    // the pages and are not the API's to know: the server is never handed
+    // either, so a line that named one would be a setting it does not know.
+    for (const name of ['RESPONSIBLE_PERSON_NAME', 'RESPONSIBLE_PERSON_CITY']) {
+      assert.ok(!names.includes(name), `the server is told ${name}`);
+      assert.doesNotMatch(readFileSync(path.join(directory, 'lib.sh'), 'utf8'), new RegExp(name));
+    }
+  });
+
+  it('the deploy script takes the product name a web image hands over as words and nothing else, by the rule the build and the API use', () => {
+    // The two patterns a line of a web image's settings is held to: one for
+    // the name, the only value that may hold a space, and one for the rest.
+    const script = readFileSync(path.join(directory, 'deploy.sh'), 'utf8');
+    const forTheName =
+      /^ {4}if \[\[ "\$line" == PRODUCT_NAME=\* \]\]; then\n {6}\[\[ "\$line" =~ (.+) \]\] \|\| return 1\n {4}else\n {6}\[\[ "\$line" =~ (.+) \]\] \|\| return 1\n {4}fi$/m.exec(
+        script,
+      );
+    assert.ok(forTheName, 'deploy.sh no longer checks the lines of the settings this way');
+    const [, namePattern, otherPattern] = forTheName;
+    // No other value may hold a space, a quote, a `$` or a `#`.
+    assert.equal(otherPattern, '^[A-Z][A-Z0-9_]*=[A-Za-z0-9._~:/@%+,=-]*$');
+
+    // Tried with bash itself, as the server does, a line at a time.
+    const accepted = (line) =>
+      spawnSync('bash', ['-c', `[[ "$1" =~ ${namePattern} ]]`, 'bash', line]).status === 0;
+    const names = [
+      'Example',
+      'Example Name',
+      'Example-Name 2',
+      'A'.repeat(30),
+      '',
+      ' ',
+      ' Example',
+      'Example ',
+      'Example  Name',
+      'Example--Name',
+      '-Example',
+      'Example - Name',
+      'Example$HOME',
+      'Example `id`',
+      'Example #1',
+      "Example's",
+      'Example "Name"',
+      'Example\\Name',
+      'Example=Name',
+      'Example;Name',
+      'Ex\u00e4mple',
+      'Example\tName',
+    ];
+    for (const name of names) {
+      assert.equal(
+        accepted(`PRODUCT_NAME=${name}`),
+        productNameProblem(name) !== 'characters',
+        JSON.stringify(name),
+      );
+    }
+    // The pattern is for that one name only.
+    assert.equal(accepted('NODE_OPTIONS=Example Name'), false);
+    assert.equal(accepted('PRODUCT_NAME=Example Name\nNODE_OPTIONS=x'), false);
+  });
+
+  it('the deploy script holds every line a web image hands over to the rule, the last one too, and writes out the lines it checked', () => {
+    const script = readFileSync(path.join(directory, 'deploy.sh'), 'utf8');
+    const check = /^CHECKED_SETTINGS=\(\)\ncheck_settings\(\) \{\n[\s\S]*?\n\}\n/m.exec(
+      script,
+    )?.[0];
+    assert.ok(check, 'deploy.sh has no function that checks the settings');
+    const work = mkdtempSync(path.join(tmpdir(), 'pilot-settings-check-'));
+    const file = path.join(work, 'printed');
+    // The function itself, after lib.sh, with the script's `note` printing
+    // where this test can read it. Prints the lines it kept, each ended.
+    const checked = (text) => {
+      writeFileSync(file, text);
+      const result = withLib(
+        work,
+        `note() { printf 'NOTE %s\\n' "$*" >&2; }\n${check}check_settings "$2" || exit 1\nprintf '%s\\n' "\${CHECKED_SETTINGS[@]}"`,
+        file,
+      );
+      return { kept: result.status === 0 ? result.stdout : null, said: result.stderr };
+    };
+    try {
+      const good =
+        'MEMBER_APP_ORIGIN=https://app.example.com\nPRODUCT_NAME=Example Name\nEMAIL_SENDER=resend\nCONTACT_REPLY_DAYS=3\n';
+      assert.deepEqual(checked(good), { kept: good, said: '' });
+      // No line end after the last line: it is checked like the others, and
+      // what is kept ends every line.
+      assert.deepEqual(checked(good.trimEnd()), { kept: good, said: '' });
+      assert.deepEqual(checked('EMAIL_SENDER=resend'), { kept: 'EMAIL_SENDER=resend\n', said: '' });
+
+      // A last line without a line end is no way past the list of names ...
+      for (const [name, line] of [
+        ['NODE_OPTIONS', 'NODE_OPTIONS=--inspect=0.0.0.0:9229'],
+        ['HOST', 'HOST=0.0.0.0'],
+        ['DATABASE_URL', 'DATABASE_URL=postgres://planted@elsewhere/app'],
+      ]) {
+        for (const text of [`${good}${line}`, line, `${good}${line}\n`]) {
+          const { kept, said } = checked(text);
+          assert.equal(kept, null, JSON.stringify(text));
+          // The name is noted for the founder, and never the value.
+          assert.equal(
+            said,
+            `NOTE the web image holds a setting this server does not know: ${name}\n`,
+            JSON.stringify(text),
+          );
+        }
+      }
+      // ... nor past the rule for a value.
+      for (const line of [
+        'PRODUCT_NAME=Example  Name',
+        'PRODUCT_NAME=Example $(id)',
+        'CONTACT_EMAIL=help@example.com # planted',
+        'CONTACT_EMAIL="help@example.com"',
+        'export EMAIL_SENDER=resend',
+        'EMAIL_SENDER',
+        ' EMAIL_SENDER=resend',
+      ]) {
+        for (const text of [`${good}${line}`, `${good}${line}\n`]) {
+          assert.deepEqual(checked(text), { kept: null, said: '' }, JSON.stringify(text));
+        }
+      }
+      // An empty line, or one of spaces, is not a setting; nor is no line at all.
+      for (const text of ['', '\n', `\n${good}`, `${good}\n`, `${good} \n`, `${good}\t`]) {
+        assert.deepEqual(checked(text), { kept: null, said: '' }, JSON.stringify(text));
+      }
+      // A NUL byte, which bash drops from the line it looks at, and a
+      // carriage return: the file is refused whole, wherever the byte is.
+      for (const text of [
+        good.replace('resend', 'res\0end'),
+        good.replace('EMAIL_SENDER', 'EMAIL\0_SENDER'),
+        `${good}\0`,
+        `\0${good}`,
+        `${good}NODE_OPTIONS=--inspect\0`,
+        good.replaceAll('\n', '\r\n'),
+        `${good.trimEnd()}\r`,
+        `${good}EMAIL_SENDER=res\rend\n`,
+      ]) {
+        assert.deepEqual(
+          checked(text),
+          {
+            kept: null,
+            said: "NOTE the web image's settings hold a NUL byte or a carriage return\n",
+          },
+          JSON.stringify(text),
+        );
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+
+    // What becomes the API's environment is those lines written out again,
+    // never the file the image printed, which is removed however the check
+    // ends.
+    const extract = /^extract_settings\(\) \{\n[\s\S]*?\n\}\n/m.exec(script)?.[0];
+    assert.ok(extract, 'deploy.sh has no function that reads the settings out of the image');
+    assert.match(extract, /compose run --rm --no-deps -T settings > "\$printed" /);
+    assert.match(extract, /&&\n\s+check_settings "\$printed"; then/);
+    assert.match(
+      extract,
+      /\n {2}printf '%s\\n' "\$\{CHECKED_SETTINGS\[@\]\}" \| write_file "\$found" 0644\n\}\n$/,
+    );
+    assert.ok(
+      extract.indexOf('rm -f "$printed"\n') < extract.indexOf('[[ "$checked" -eq 1 ]] || return 1'),
+    );
+    assert.doesNotMatch(extract, /\b(mv|cp|cat|install)\b/);
+    // And the one place that puts the file in use takes the checked one.
+    assert.equal(script.match(/\bmv -f [^\n]*SETTINGS_FILE[^\n]*/g)?.length, 1);
+    assert.match(script, /^ {2}mv -f "\$SETTINGS_FILE\.found" "\$SETTINGS_FILE" \|\| return 2$/m);
+    assert.doesNotMatch(script, /SETTINGS_FILE\.printed" "\$SETTINGS_FILE"/);
+  });
+
+  it('the scripts read letters and bytes the same way whatever language the server is set to', () => {
+    const lib = readFileSync(path.join(directory, 'lib.sh'), 'utf8');
+    // Before anything else the file does.
+    const code = lib.split('\n').filter((line) => line !== '' && !line.startsWith('#'));
+    assert.equal(code[0], 'export LC_ALL=C');
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        'source "$1"\nprintf \'%s|\' "$LC_ALL"\nenv | grep "^LC_ALL="',
+        'test',
+        path.join(directory, 'lib.sh'),
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          LC_ALL: 'tr_TR.UTF-8',
+          LANG: 'tr_TR.UTF-8',
+          LC_CTYPE: 'tr_TR.UTF-8',
+        },
+      },
+    );
+    assert.equal(result.stdout, 'C|LC_ALL=C\n', result.stderr);
+    // Every script that decides something with a pattern reads lib.sh first.
+    for (const name of [
+      'deploy.sh',
+      'operator',
+      'set-secret',
+      'prepare-database',
+      'diagnose',
+      'redeploy',
+      'stop',
+    ]) {
+      assert.match(
+        readFileSync(path.join(directory, name), 'utf8'),
+        /^source "\$\(dirname "\$\(readlink -f "\$\{BASH_SOURCE\[0\]\}"\)"\)\/lib\.sh"$/m,
+        name,
+      );
+    }
+  });
+
+  it('a last line without a line end is a line to everything that reads a stored file', () => {
+    const etc = mkdtempSync(path.join(tmpdir(), 'pilot-last-line-'));
+    const file = path.join(etc, 'api.env');
+    try {
+      // What diagnose blanks out is what value_of returns.
+      writeFileSync(file, "SIGN_IN_CODE_KEY='planted-key'\nRESEND_API_KEY='planted-credential'");
+      const read = (name) => withLib(etc, `value_of "$SECRETS_FILE" ${name}`).stdout;
+      assert.equal(read('SIGN_IN_CODE_KEY'), 'planted-key');
+      assert.equal(read('RESEND_API_KEY'), 'planted-credential');
+
+      // set-secret: a secret on such a line is set, and is kept when the
+      // other one is stored.
+      const setSecret = readFileSync(path.join(directory, 'set-secret'), 'utf8');
+      const functions = ['is_set', 'store'].map((name) => {
+        const text = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(
+          setSecret,
+        )?.[0];
+        assert.ok(text, `set-secret has no function ${name}`);
+        return text;
+      });
+      const withFunctions = (lines) => withLib(etc, `${functions.join('')}${lines}`);
+      assert.equal(withFunctions('is_set "$SECRETS_FILE" RESEND_API_KEY').status, 0);
+      assert.equal(withFunctions('is_set "$SECRETS_FILE" SIGN_IN_CODE_KEY').status, 0);
+      assert.notEqual(withFunctions('is_set "$SECRETS_FILE" DATABASE_URL').status, 0);
+      const stored = withFunctions('store "$SECRETS_FILE" SIGN_IN_CODE_KEY new-key');
+      assert.equal(stored.status, 0, stored.stderr);
+      assert.equal(
+        readFileSync(file, 'utf8'),
+        "RESEND_API_KEY='planted-credential'\nSIGN_IN_CODE_KEY='new-key'\n",
+      );
+    } finally {
+      rmSync(etc, { recursive: true, force: true });
+    }
   });
 
   it('the deploy script finishes what it began when the login that asked for it is lost', () => {
@@ -503,6 +806,99 @@ describe("the server's scripts", () => {
       for (const use of uses) assert.match(use, /^(hide|url=|origin=)/, use);
     }
     assert.match(text, /report 2>&1 \| blank_out$/m);
+    // The three settings that are written nowhere in the repository are
+    // blanked out of everything it prints, whatever their length: the
+    // contact address, the domain and the name the product runs under.
+    assert.match(text, /^ {2}hide_always "\$\(value_of "\$SETTINGS_FILE" CONTACT_EMAIL\)"$/m);
+    assert.match(text, /^ {2}hide_name "\$\(value_of "\$SETTINGS_FILE" PRODUCT_NAME\)"$/m);
+    assert.match(text, /^ {2}hide_always "\$origin"$/m);
+    // Of the journal as a whole it prints a size and a date, each only in
+    // the form it must have, and never a line.
+    const journal = /^journal_size_and_age\(\) \{\n[\s\S]*?\n\}\n/m.exec(text)?.[0];
+    assert.ok(journal, 'diagnose says nothing about the journal as a whole');
+    assert.deepEqual(
+      [...journal.matchAll(/^\s*(echo|printf)\b.*$/gm)].map(([line]) => line.trim()),
+      [
+        'echo "the system journal takes up: $size"',
+        'echo "the oldest line in the system journal is from: $oldest"',
+      ],
+    );
+    assert.match(journal, /size="\$\{BASH_REMATCH\[1\]\}"\n {2}else\n {4}size='could not be read'/);
+    assert.match(
+      journal,
+      /oldest="\$\{BASH_REMATCH\[1\]\}"\n {2}else\n {4}oldest='could not be read'/,
+    );
+  });
+
+  it('diagnose blanks the product name as written, in small letters and in capitals, and no word of it alone', () => {
+    const text = readFileSync(path.join(directory, 'diagnose'), 'utf8');
+    const filter = /^# --- The filter -+\n([\s\S]*?)^# --- What is collected/m.exec(text)?.[1];
+    assert.ok(filter, 'diagnose has no filter');
+    const state = mkdtempSync(path.join(tmpdir(), 'pilot-blanking-'));
+    const blanked = (settings, lines) => {
+      writeFileSync(path.join(state, 'api-settings.env'), settings);
+      const result = spawnSync(
+        'bash',
+        [
+          '-c',
+          `source "$1"\n${filter}collect_what_to_hide\nblank_out`,
+          'test',
+          path.join(directory, 'lib.sh'),
+        ],
+        {
+          encoding: 'utf8',
+          input: lines,
+          env: { PATH: process.env.PATH, PILOT_ETC: state, PILOT_STATE: state },
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    try {
+      const settings =
+        'MEMBER_APP_ORIGIN=https://app.qxzy.example\nPRODUCT_NAME=Qxzy Name\nCONTACT_EMAIL=help@qxzy.example\n';
+      assert.equal(
+        blanked(
+          settings,
+          'Sign in to Qxzy Name today\n' +
+            'sign in to qxzy name today\n' +
+            'SIGN IN TO QXZY NAME TODAY\n' +
+            // Whole, and before the name: nothing of the domain is left over.
+            'asked for app.qxzy.example by help@qxzy.example\n' +
+            // A word of the name alone is an ordinary word, and stays.
+            'the name of a setting; Name: none; qxzy alone\n' +
+            'a last line with Qxzy Name and no line end',
+        ),
+        'Sign in to [hidden] today\n' +
+          'sign in to [hidden] today\n' +
+          'SIGN IN TO [hidden] TODAY\n' +
+          'asked for app.[hidden] by [hidden]\n' +
+          'the name of a setting; Name: none; qxzy alone\n' +
+          'a last line with [hidden] and no line end\n',
+      );
+      // A name of one word, and one that is in small letters already.
+      assert.equal(
+        blanked('PRODUCT_NAME=Qxzy\n', 'Qxzy qxzy QXZY qXzY\n'),
+        '[hidden] [hidden] [hidden] qXzY\n',
+      );
+      assert.equal(
+        blanked('PRODUCT_NAME=qxzy 2', 'qxzy 2, QXZY 2, Qxzy 2\n'),
+        '[hidden], [hidden], Qxzy 2\n',
+      );
+      // A name that is the domain's first word: the domain goes whole, and
+      // none of it is left standing beside a blank.
+      assert.equal(
+        blanked(
+          'MEMBER_APP_ORIGIN=https://app.qxzy.example\nPRODUCT_NAME=Qxzy\n',
+          'app.qxzy.example and Qxzy\n',
+        ),
+        'app.[hidden] and [hidden]\n',
+      );
+      // No name at all blanks nothing.
+      assert.equal(blanked('CONTACT_REPLY_DAYS=2\n', 'a line as it is\n'), 'a line as it is\n');
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
   });
 
   it('the deploy script says one line and keeps every detail on the server', () => {
@@ -563,9 +959,12 @@ describe("the server's scripts", () => {
         'a restart window': /Unattended-Upgrade::Automatic-Reboot-Time "21:30";/,
         'a swap file of 1 GB': /fallocate --length 1G \/swapfile/,
         'IPv6 off': /net\.ipv6\.conf\.all\.disable_ipv6 = 1/,
-        // 29, so that with a new file a day no line is older than 30 days.
-        'the journal kept 30 days at the most': /^MaxRetentionSec=29day$/m,
+        // 179, so that with a new file a day no line is older than 180 days.
+        'the journal kept 180 days at the most': /^MaxRetentionSec=179day$/m,
         'a journal file a day': /^MaxFileSec=1day$/m,
+        // Without it the journal keeps 100 files, which is 100 days.
+        'room for a file a day for all of those days': /^SystemMaxFiles=1000$/m,
+        'space for them': /^SystemMaxUse=8G$/m,
         'no second copy of the log': /^ForwardToSyslog=no$/m,
         'time kept by the network': /^timedatectl set-ntp true$/m,
         'Docker from the distribution': /^apt --yes install docker\.io docker-compose-v2 /m,
@@ -592,6 +991,15 @@ describe("the server's scripts", () => {
       })) {
         assert.match(text, pattern, what);
       }
+      // One period for the journal, and it is the founder's 180 days: the
+      // setting, with a day taken off for whole files, and what is said of it.
+      assert.deepEqual(text.match(/^MaxRetentionSec=.*$/gm), ['MaxRetentionSec=179day']);
+      assert.match(text, /nothing older than 180 days/);
+      assert.match(text, /No log line is kept longer than 180 days/);
+      assert.doesNotMatch(text, /\b(29|30)[ -]days?\b|29day|30day/);
+      // Enough files for the period: more than one a day, as the comment works out.
+      const files = Number(/^SystemMaxFiles=(\d+)$/m.exec(text)?.[1]);
+      assert.ok(files >= 2 * 180, 'the journal may keep too few files for 180 days');
       // No other package source, and nothing piped from the network into a shell.
       assert.doesNotMatch(
         text,
@@ -868,7 +1276,17 @@ describe('the workflows', () => {
         { name: 'gate', environment: null, secrets: [] },
         // The settings, with no key and nobody to wait for. It checks out the
         // repository and runs its code, so it is never inside `production`.
-        { name: 'build', environment: 'pilot-settings', secrets: ['CONTACT_EMAIL', 'DOMAIN'] },
+        {
+          name: 'build',
+          environment: 'pilot-settings',
+          secrets: [
+            'CONTACT_EMAIL',
+            'DOMAIN',
+            'PRODUCT_NAME',
+            'RESPONSIBLE_PERSON_CITY',
+            'RESPONSIBLE_PERSON_NAME',
+          ],
+        },
         {
           name: 'deploy',
           environment: 'production',
@@ -978,13 +1396,290 @@ describe('the workflows', () => {
     }
   });
 
+  // Task 6.1 of add-terms-and-privacy-notice: the versions of the documents
+  // come from the text in the commit an image is built from, in CI as in a
+  // deploy. A workflow that passed one would either repeat it or contradict
+  // it, and the second stops the build.
+  it('pass no document version to an image build: the build takes them from the text', () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    for (const { file, text } of workflows) {
+      const mentions = text
+        .split('\n')
+        .filter((line) => /DOCUMENT_/.test(line) && !line.trim().startsWith('#'));
+      assert.deepEqual(mentions, [], file);
+    }
+    for (const name of Object.keys(documentVersionVariables())) {
+      assert.ok(!SETTING_NAMES.includes(name), name);
+    }
+  });
+
   it('build the web image without a setting on a command line, and hold no secret of the running service', () => {
     const build = jobOf(deploy, 'build');
     assert.doesNotMatch(build, /--build-arg \w+=/);
-    assert.match(build, /docker build --quiet --file deploy\/web\.Dockerfile/);
+    assert.match(build, /docker build --quiet --provenance=false --file deploy\/web\.Dockerfile/);
     for (const workflow of [deploy, monitor, ci]) {
       assert.doesNotMatch(workflow, /secrets\.(DATABASE_URL|SIGN_IN_CODE_KEY|RESEND_API_KEY)/);
     }
+  });
+
+  // The name the product runs under is written nowhere in the repository,
+  // and must not reach a public log beside the codename. So it is a secret
+  // of the settings environment, which GitHub blanks in logs; one job reads
+  // it; and that job hands it on by its name alone.
+  it('hand the product name to the job that builds the images, from a secret, by name, and to nothing else', () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    assert.ok(workflows.length >= 4);
+
+    // Read from `secrets`, once, in the `build` job of the deploy workflow.
+    const readers = workflows.flatMap(({ file, text }) =>
+      jobsOf(text)
+        .filter((job) => /(secrets|vars)\.PRODUCT_NAME\b/.test(job.text))
+        .map((job) => `${file}: ${job.name}`),
+    );
+    assert.deepEqual(readers, ['deploy.yml: build']);
+    for (const { file, text } of workflows) {
+      assert.doesNotMatch(text, /vars\.PRODUCT_NAME/, `${file} reads the name from a variable`);
+      assert.doesNotMatch(text, /secrets\[|toJSON\(secrets\)|secrets: inherit/, file);
+    }
+    assert.equal(deploy.match(/\$\{\{ secrets\.PRODUCT_NAME \}\}/g)?.length, 1);
+
+    // In that job it is the environment of the one step that builds the web
+    // image, and a build argument given by name: never a value on a command
+    // line, never printed.
+    const build = jobOf(deploy, 'build');
+    const uses = build
+      .split('\n')
+      .filter((line) => /PRODUCT_NAME/.test(line) && !line.trim().startsWith('#'))
+      .map((line) => line.trim());
+    assert.deepEqual(uses, [
+      'PRODUCT_NAME: ${{ secrets.PRODUCT_NAME }}',
+      '--build-arg PRODUCT_NAME',
+    ]);
+    const step = build.slice(build.indexOf('- name: Build the web image'));
+    assert.match(step, /^ {10}PRODUCT_NAME: \$\{\{ secrets\.PRODUCT_NAME \}\}$/m);
+    assert.ok(
+      step.indexOf('PRODUCT_NAME: ${{') < step.indexOf('- name: Publish the images'),
+      'the name is not in the environment of the step that builds the web image',
+    );
+    assert.doesNotMatch(build, /\$\{?PRODUCT_NAME|echo[^\n]*PRODUCT/);
+    // The other jobs of that workflow, and the monitoring workflow, never see it.
+    for (const job of ['gate', 'deploy']) assert.doesNotMatch(jobOf(deploy, job), /PRODUCT_NAME/);
+    assert.doesNotMatch(monitor, /PRODUCT_NAME/);
+    assert.doesNotMatch(read('deploy/monitor/check.mjs'), /PRODUCT_NAME|productName/);
+
+    // Everywhere else the name is either absent, which means the message
+    // catalogue's own, or the made-up one the checks' images are built with.
+    for (const { file, text } of workflows) {
+      if (file === 'deploy.yml') continue;
+      const mentions = text
+        .split('\n')
+        .filter((line) => /PRODUCT_NAME/.test(line) && !line.trim().startsWith('#'))
+        .map((line) => line.trim());
+      assert.deepEqual(
+        mentions,
+        file === 'ci.yml' ? ['--build-arg "PRODUCT_NAME=Pilot Name"'] : [],
+        file,
+      );
+    }
+    assert.match(jobOf(ci, 'images'), /--build-arg "PRODUCT_NAME=Pilot Name"/);
+    // The made-up name is what the arrangement's tests look for, is a name a
+    // build accepts, and has nothing of the codename in it.
+    assert.match(
+      read('deploy/test/lib/arrangement.mjs'),
+      /^export const PRODUCT_NAME = 'Pilot Name';$/m,
+    );
+    assert.equal(
+      readSettings({
+        DOMAIN: 'localhost',
+        PRODUCT_NAME: 'Pilot Name',
+        RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+        RESPONSIBLE_PERSON_CITY: 'Example City',
+        CONTACT_EMAIL: 'help@example.com',
+        CONTACT_REPLY_DAYS: '2',
+      }).productName,
+      'Pilot Name',
+    );
+    assert.doesNotMatch('Pilot Name', new RegExp(en['product.name'], 'i'));
+  });
+
+  // The name and city of the person who runs the service are written nowhere
+  // in the repository either, and must not reach a public log. They are
+  // handled exactly as the product's name is: secrets of the settings
+  // environment, read by the one job that builds the images, handed on by
+  // name. Unlike the product's name they go no further than the build: the
+  // API, the server and the monitoring check are never told.
+  it('hand the name and city of the person responsible to the job that builds the images, from secrets, by name, and to nothing else', () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    assert.ok(workflows.length >= 4);
+    const build = jobOf(deploy, 'build');
+    const step = build.slice(build.indexOf('- name: Build the web image'));
+
+    for (const name of ['RESPONSIBLE_PERSON_NAME', 'RESPONSIBLE_PERSON_CITY']) {
+      // Read from `secrets`, once, in the `build` job of the deploy workflow.
+      const readers = workflows.flatMap(({ file, text }) =>
+        jobsOf(text)
+          .filter((job) => new RegExp(`(secrets|vars)\\.${name}\\b`).test(job.text))
+          .map((job) => `${file}: ${job.name}`),
+      );
+      assert.deepEqual(readers, ['deploy.yml: build'], name);
+      for (const { file, text } of workflows) {
+        assert.doesNotMatch(
+          text,
+          new RegExp(`vars\\.${name}`),
+          `${file} reads ${name} from a variable`,
+        );
+      }
+      assert.equal(deploy.match(new RegExp(`\\$\\{\\{ secrets\\.${name} \\}\\}`, 'g'))?.length, 1);
+
+      // In that job it is the environment of the one step that builds the
+      // web image, and a build argument given by name: never a value on a
+      // command line, never printed.
+      const uses = build
+        .split('\n')
+        .filter((line) => line.includes(name) && !line.trim().startsWith('#'))
+        .map((line) => line.trim());
+      assert.deepEqual(uses, [`${name}: \${{ secrets.${name} }}`, `--build-arg ${name}`], name);
+      assert.match(step, new RegExp(`^ {10}${name}: \\$\\{\\{ secrets\\.${name} \\}\\}$`, 'm'));
+      assert.ok(
+        step.indexOf(`${name}: \${{`) < step.indexOf('- name: Publish the images'),
+        `${name} is not in the environment of the step that builds the web image`,
+      );
+      assert.doesNotMatch(build, new RegExp(`\\$\\{?${name}|echo[^\\n]*RESPONSIBLE`));
+      // The other jobs of that workflow, and the monitoring workflow, never see it.
+      for (const job of ['gate', 'deploy']) {
+        assert.doesNotMatch(jobOf(deploy, job), new RegExp(name), `${job} names ${name}`);
+      }
+      assert.doesNotMatch(monitor, new RegExp(name));
+      assert.doesNotMatch(read('deploy/monitor/check.mjs'), /RESPONSIBLE_PERSON|responsibleName/);
+      // The web image is told it by a build argument of that name.
+      assert.match(read('deploy/web.Dockerfile'), new RegExp(`^ARG ${name}$`, 'm'));
+    }
+
+    // Everywhere else each is either absent, which means a placeholder in
+    // square brackets, or the made-up value the checks' images are built with.
+    const madeUp = {
+      RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+      RESPONSIBLE_PERSON_CITY: 'Example City',
+    };
+    for (const { file, text } of workflows) {
+      if (file === 'deploy.yml') continue;
+      const mentions = text
+        .split('\n')
+        .filter((line) => /RESPONSIBLE_PERSON/.test(line) && !line.trim().startsWith('#'))
+        .map((line) => line.trim());
+      assert.deepEqual(
+        mentions,
+        file === 'ci.yml'
+          ? Object.entries(madeUp).map(([name, value]) => `--build-arg "${name}=${value}"`)
+          : [],
+        file,
+      );
+    }
+    // The made-up name is the one the arrangement's tests look for on the
+    // sign-up screen, and both are values a build accepts.
+    assert.match(
+      read('deploy/test/lib/arrangement.mjs'),
+      /^export const RESPONSIBLE_PERSON_NAME = 'Asha Example Person';$/m,
+    );
+    const settings = readSettings({
+      DOMAIN: 'localhost',
+      PRODUCT_NAME: 'Pilot Name',
+      ...madeUp,
+      CONTACT_EMAIL: 'help@example.com',
+      CONTACT_REPLY_DAYS: '2',
+    });
+    assert.equal(settings.responsibleName, madeUp.RESPONSIBLE_PERSON_NAME);
+    assert.equal(settings.responsibleCity, madeUp.RESPONSIBLE_PERSON_CITY);
+    // Neither is among what the API is told.
+    assert.deepEqual(
+      Object.keys(apiVariables(settings)).filter((name) => /RESPONSIBLE/.test(name)),
+      [],
+    );
+  });
+
+  // The security review of the name and city settings, 2026-11-30: an image
+  // build can attach a provenance attestation, which records the build's
+  // arguments and goes to the registry with the image. Every image build in
+  // a workflow switches it off.
+  it('attach no provenance record to any image they build', () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    let builds = 0;
+    for (const { file, text } of workflows) {
+      for (const [command] of text.matchAll(/docker build\b[^\n]*/g)) {
+        builds += 1;
+        assert.match(
+          command,
+          /^docker build (--quiet )?--provenance=false /,
+          `${file}: ${command}`,
+        );
+      }
+      assert.doesNotMatch(text, /docker buildx|--attest|--sbom|provenance=(true|mode)/, file);
+    }
+    // The two images in each of the deploy workflow and CI.
+    assert.equal(builds, 4);
+    assert.equal(
+      jobOf(deploy, 'build').match(/docker build --quiet --provenance=false /g)?.length,
+      2,
+    );
+  });
+
+  // Task 4.1 of add-terms-and-privacy-notice. CI builds its web image for
+  // checks, with made-up settings, so that its site shows the terms and the
+  // privacy notice as drafts; the deploy workflow never says what its image
+  // is for, so it is always a deployment's, which publishes them or stops.
+  it("build a deployment's web image in the deploy workflow, and an image for checks only in CI", () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    for (const { file, text } of workflows) {
+      const mentions = text
+        .split('\n')
+        .filter((line) => /WEB_IMAGE_PURPOSE/.test(line) && !line.trim().startsWith('#'))
+        .map((line) => line.trim());
+      assert.deepEqual(
+        mentions,
+        file === 'ci.yml' ? ['--build-arg WEB_IMAGE_PURPOSE=checks'] : [],
+        file,
+      );
+    }
+    assert.match(jobOf(ci, 'images'), /^ {10}--build-arg WEB_IMAGE_PURPOSE=checks$/m);
+    // Nothing in the deploy workflow can choose another purpose: not a
+    // build argument, not a variable or secret of that name, not an input.
+    const commands = deploy
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    assert.doesNotMatch(commands, /PURPOSE|=checks\b/);
+    assert.doesNotMatch(deploy, /--build-arg-file|--build-arg \$|BUILD_ARGS/);
+    // The image's own default is a deployment's, and the settings a deploy
+    // is given cannot hold a purpose.
+    assert.match(read('deploy/web.Dockerfile'), /^ARG WEB_IMAGE_PURPOSE=deployment$/m);
+    assert.equal(read('deploy/web.Dockerfile').match(/WEB_IMAGE_PURPOSE/g)?.length, 2);
+    assert.ok(!SETTING_NAMES.includes('WEB_IMAGE_PURPOSE'));
+    assert.doesNotMatch(read('deploy/settings.example.env'), /PURPOSE/);
+    // CI's image is built for a name no browser elsewhere can reach, which
+    // is the only kind an image for checks may have.
+    assert.match(jobOf(ci, 'images'), /^ {10}--build-arg DOMAIN=localhost$/m);
+    // And real exports under names with an apostrophe and a letter outside
+    // ASCII, with a deployment's site export that must stop, run in CI.
+    assert.match(jobOf(ci, 'tests'), /^ {8}run: pnpm test:exports$/m);
+    assert.match(
+      read('package.json'),
+      /"test:exports": "node --test [^"]*deploy\/test\/exports\.test\.mjs"/,
+    );
   });
 
   it('publish the images where the server arrangement looks for them', () => {
@@ -1020,13 +1715,16 @@ describe('the workflows', () => {
   });
 
   it('run the arrangement and the journey on the images the images job built, once', () => {
-    assert.equal(ci.match(/docker build --file deploy\/(api|web)\.Dockerfile/g)?.length, 2);
+    assert.equal(
+      ci.match(/docker build --provenance=false --file deploy\/(api|web)\.Dockerfile/g)?.length,
+      2,
+    );
     for (const job of ['arrangement', 'arrangement-webkit']) {
       assert.match(jobOf(ci, job), /^ {4}needs: images$/m);
       assert.match(jobOf(ci, job), /gh run download "\$GITHUB_RUN_ID" --name container-images/);
     }
     assert.match(jobOf(ci, 'arrangement'), /pnpm test:arrangement/);
-    // On the runner, which has a system journal, the two tests about the
+    // On the runner, which has a system journal, the tests about the
     // journal fail when none is found; they are never passed over there. The
     // variable has to get through `sudo`, and the tests have to read it.
     assert.match(
@@ -1040,7 +1738,9 @@ describe('the workflows', () => {
       /assert\.notEqual\(\n\s+process\.env\.ARRANGEMENT_REQUIRE_JOURNAL,\n\s+'1',/,
     );
     assert.equal(tests.match(/\bt\.skip\(/g)?.length, 1, 'a test is skipped some other way');
-    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 3);
+    // Its definition, and the three tests about the journal: the API's lines,
+    // their outliving the container, and the record of a notice's run.
+    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 4);
     assert.match(jobOf(ci, 'arrangement'), /pnpm --filter @app\/member test:one-origin$/m);
     assert.match(jobOf(ci, 'arrangement-webkit'), /PLAYWRIGHT_WEBKIT: '1'/);
   });
@@ -1180,10 +1880,19 @@ describe("the founder's provisioning checklist", () => {
     assert.match(checklist, /Never paste at the prompt that\nends in `\$`/);
   });
 
+  it('keeps the name the product runs under out of the repository, with the domain', () => {
+    const rule = between('2. **The real domain', '3. **Write down what you chose');
+    assert.match(rule, /2\. \*\*The real domain, the name the product runs under,/);
+    assert.match(rule, /never\s+written in the repository/);
+    assert.match(rule, /commit\s+message/);
+    // No name but made-up ones, and the codename as the codename, is in the checklist.
+    assert.doesNotMatch(checklist, new RegExp(`\\b${en['product.name']}\\b`));
+  });
+
   it('calls the domain not published, and not secret', () => {
     const rule = between('2. **The real domain', '3. **Write down what you chose');
     assert.match(rule, /\*\*not\s+published\*\*, which is less than secret/);
-    assert.match(rule, /any workflow run in this repository can fetch/);
+    assert.match(rule, /any workflow run in this repository can\s+fetch/);
     assert.match(checklist, /\*\*Require approval for all\nexternal contributors\*\*/);
   });
 
@@ -1241,13 +1950,45 @@ describe("the founder's provisioning checklist", () => {
     assert.deepEqual(named(settings), [
       'CONTACT_EMAIL',
       'CONTACT_REPLY_DAYS',
-      'DOCUMENT_AGE_DECLARATION_VERSION',
-      'DOCUMENT_PRIVACY_NOTICE_VERSION',
-      'DOCUMENT_TERMS_VERSION',
       'DOMAIN',
       'HSTS_MAX_AGE',
+      'PRODUCT_NAME',
+      'RESPONSIBLE_PERSON_CITY',
+      'RESPONSIBLE_PERSON_NAME',
       'SERVER_ADDRESS',
     ]);
+    // The name is a secret there, not a variable: GitHub shows a variable's
+    // value in a log, and blanks a secret's.
+    const secrets = settings.slice(
+      settings.indexOf('**environment secrets**'),
+      settings.indexOf('**Environment variables**'),
+    );
+    assert.match(secrets, /^ {4}\| `PRODUCT_NAME` +\|/m);
+    assert.doesNotMatch(
+      settings.slice(settings.indexOf('**Environment variables**')),
+      /PRODUCT_NAME/,
+    );
+    // So are the founder's own name and city, for the same reason; and the
+    // checklist asks for no home address anywhere.
+    for (const name of ['RESPONSIBLE_PERSON_NAME', 'RESPONSIBLE_PERSON_CITY']) {
+      assert.match(secrets, new RegExp(`^ {4}\\| \`${name}\` +\\|`, 'm'), name);
+      assert.doesNotMatch(
+        settings.slice(settings.indexOf('**Environment variables**')),
+        new RegExp(name),
+      );
+    }
+    assert.match(settings, /\*\*each is typed here and nowhere else\*\*/);
+    assert.match(settings, /No home address is entered\s+anywhere/);
+    // The founder enters no document version: each deploy takes them from
+    // the text (task 6.1 of add-terms-and-privacy-notice), and the step says so.
+    for (const name of Object.keys(documentVersionVariables())) {
+      assert.doesNotMatch(settings, new RegExp(name), name);
+    }
+    assert.match(
+      settings,
+      /\*\*The versions of the terms, the privacy notice and the age declaration\s+are not entered anywhere\.\*\*/,
+    );
+    assert.match(settings, /typed here and\s+nowhere\s+else/);
     assert.match(settings, /rule `main`\. \*\*No\*\* required reviewers/);
     // Monitoring needs the server's address too, and is told where it lives.
     assert.match(settings, /`SERVER_ADDRESS` is entered twice on purpose/);
@@ -1354,7 +2095,7 @@ describe("the founder's provisioning checklist", () => {
     }
     for (const [number, opening] of Object.entries({
       7: "In the server's console type `sudo pilot-new-deploy-key`",
-      10: 'Three **environment secrets**:',
+      10: 'Six **environment secrets**:',
       11: 'Under **Environment variables** (not secrets)',
     })) {
       assert.ok(section.includes(`\n${number}. ${opening}`), `step G.${number}`);
@@ -1391,6 +2132,11 @@ describe("the founder's provisioning checklist", () => {
       wanted.delete(optional);
     }
     assert.ok(wanted.size >= 11, [...wanted].join(' '));
+    // No document version: each deploy takes them from the text.
+    assert.ok(![...wanted].some((name) => name.startsWith('DOCUMENT_')), [...wanted].join(' '));
+    assert.ok(wanted.has('PRODUCT_NAME'));
+    assert.ok(wanted.has('RESPONSIBLE_PERSON_NAME'));
+    assert.ok(wanted.has('RESPONSIBLE_PERSON_CITY'));
     for (const name of wanted) assert.match(checklist, new RegExp(`\`${name}\``), name);
   });
 

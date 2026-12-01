@@ -101,7 +101,7 @@ switch (command) {
     const { status, output } = scriptOnTerminal(
       arrangement,
       'operator',
-      ['invite:create', '--count', '1', '--label'],
+      ['invite:create', '--count', '1', '--label', '--founder-only'],
       ['one-origin'],
     );
     const link = /^Link: (\S+)$/m.exec(output)?.[1];

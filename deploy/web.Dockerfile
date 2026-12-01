@@ -2,16 +2,21 @@
 # the static exports of the member web app and the public site. Build it from
 # the repository root, with the deployment's settings as build arguments:
 #
-#   docker build --file deploy/web.Dockerfile --tag app-web \
-#     $(node deploy/tools/settings.mjs build-args deploy/settings.env) .
+#   mapfile -t settings < <(node deploy/tools/settings.mjs build-args deploy/settings.env)
+#   docker build --file deploy/web.Dockerfile --tag app-web "${settings[@]}" .
 #
 # The exports are built here, inside the image build, from the settings and
-# from nothing on the machine that builds: the API address and the contact
-# details are compiled into the member app from the same settings the API is
-# given (deploy/tools/settings.mjs), and the public site is built as a preview,
+# from nothing on the machine that builds: the API address, the contact
+# details and the name the product runs under are compiled into the member
+# app from the same settings the API is given (deploy/tools/settings.mjs),
+# together with the name of the person who runs the service, which the API is
+# not given; and the public site is built under that name and as a preview,
 # so that no page of it is indexable. An image is therefore built for one
-# domain. The image CI tests is built for a ".localhost" domain from this same
-# file; the one that is deployed differs from it in those settings only.
+# domain and one name. The image CI tests is built for a ".localhost" domain
+# and made-up names from this same file, with WEB_IMAGE_PURPOSE=checks so
+# that its site shows the terms and the privacy notice as drafts; the one
+# that is deployed differs from it in those settings, and shows them with the
+# real details: as drafts while a version is one, published otherwise.
 #
 # Both base images are pinned by digest, and the Node version is the one in
 # .node-version; scripts/image-pinning.test.mjs fails if either stops being
@@ -48,11 +53,30 @@ COPY apps/member apps/member
 COPY apps/site apps/site
 COPY deploy/tools deploy/tools
 
-# The settings. The first three are required: export-member.mjs stops the
-# build, naming the one at fault, when one is missing or unusable.
+# The settings. The first six are required: export-member.mjs stops the
+# build, naming the one at fault and never its value, when one is missing or
+# unusable. PRODUCT_NAME is the name the product runs under: a build without
+# one, or with the message catalogue's own name, which is a codename, stops
+# here, and so does one whose pages turn out not to show it.
+# RESPONSIBLE_PERSON_NAME and RESPONSIBLE_PERSON_CITY are the full legal name
+# of the person who runs the service and the city in India where they are
+# based: a build without either stops here too, because the sign-up screen
+# and the two documents would show a placeholder in their place.
 ARG DOMAIN
+ARG PRODUCT_NAME
+ARG RESPONSIBLE_PERSON_NAME
+ARG RESPONSIBLE_PERSON_CITY
 ARG CONTACT_EMAIL
 ARG CONTACT_REPLY_DAYS
+
+# What the image is for (deploy/tools/image-purpose.mjs). Not a setting: the
+# deploy workflow never passes it, so a deployment's image is always built
+# with this default: its site shows the terms and the privacy notice with the
+# real details, as drafts while any version is a draft and published once
+# none is, and the build stops while they cannot be shown so. Only CI and a
+# developer's machine pass "checks", which shows them as drafts with made-up
+# details and is refused for a domain other than a .localhost one.
+ARG WEB_IMAGE_PURPOSE=deployment
 
 RUN node deploy/tools/export-member.mjs /exports/member
 RUN node deploy/tools/export-site.mjs /exports/site
@@ -65,7 +89,11 @@ RUN node deploy/tools/content-security-policy.mjs /exports/member /exports/membe
 # settings as the member app above, so that the API which runs beside this
 # image cannot be told anything else (design decision 2). The server gives
 # this file to the API's container; see deploy/compose.yaml. It holds no
-# secret. The settings below are optional: see deploy/settings.example.env.
+# secret. The two minimum versions are optional settings: see
+# deploy/settings.example.env. The three document versions are not settings:
+# the API is told those of the text in this checkout, which the site export
+# above was checked to show. They are declared only so that one given all the
+# same reaches the settings tool, which stops the build if it differs.
 ARG MINIMUM_VERSION_ANDROID
 ARG MINIMUM_VERSION_IOS
 ARG DOCUMENT_TERMS_VERSION

@@ -53,14 +53,10 @@ describe(`deleting the account on ${testPlatform}`, () => {
       expect(said).toContain(
         'your email address, the date you joined, the date you deleted your account, and what you agreed to',
       );
-      // Why: both reasons, and that the first is not yet settled.
-      expect(said).toContain('We keep it for two reasons.');
+      // Why: both reasons. What the record is evidence of comes first, the
+      // rule that may apply second, and that it is not yet certain it applies.
       expect(said).toContain(
-        'Indian rules for online services can require registration details to be kept for this long after an account is closed.',
-      );
-      expect(said).toContain('We are not yet sure that rule applies to us');
-      expect(said).toContain(
-        'It also lets us show what you agreed to if a question comes up later.',
+        'We keep it for two reasons. First, it lets us show what you agreed to if a question comes up later. Second, Indian rules for online services can require registration details to be kept for this long after an account is closed. We are not yet sure that rule applies to us, so we keep the record to be safe.',
       );
       // What deletion cannot remove at once, after the reasons.
       expect(EMAIL_SERVICE_RETENTION_DAYS).toBe(30);
