@@ -55,7 +55,7 @@ See `proposal.md` for why. What shapes the approach:
 ### 1. The pilot has a boundary
 
 Everything here is written for "the pilot", which means: at most ten
-members, each an adult living in India whom the founder knows personally;
+members besides the founder, each an adult living in India whom the founder knows personally;
 run by the founder as an individual; free; no profiles, posts or messages; no documents uploaded; and looked at
 again by 30 April 2027. A qualified lawyer reads both documents before any
 one of these stops being true. The date is before the Act's duties start.
@@ -790,6 +790,23 @@ from non-members; the counts are personal data). Open:
   again**, so the runbook deploys again on the day it takes effect.
 - **The founder decides, before the first invitee,** which postal address is
   given for a formal notice and where the saved copies of each version live.
+
+Decided by the founder on 2026-12-01, on the points the runbook raised:
+
+- **The incident list is kept 180 days**, as the notice says; keeping it
+  longer means changing the notice first.
+- **The notice is widened**: the address stays 14 days in the request list
+  (the line 180) also for accounts the founder closes or suspends (end of a
+  membership, under 18, the pilot ending, a suspension), so that a restore
+  can apply them again. A new draft version.
+- **Members are told of a breach without delay, with no lawyer exception**;
+  the runbook's exception is removed. The lawyer may advise on wording.
+- **The founder's own account does not count towards the ten**: ten members
+  besides the founder. Decision 1 and the runbook say so.
+
+Still undecided and not asked yet: which kind of version a rename is and
+with how much notice; a command to delete every account at the pilot's end
+and one to export a person's data.
 
 Unresolved, visible until settled:
 

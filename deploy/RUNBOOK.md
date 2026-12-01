@@ -2167,7 +2167,7 @@ Write each thing you did in the incident list, with the time.
    involved, write to the breach-notice address in the terms you saved in
    task 1.9, from your account's address. If the notice came from them, read
    what they say was affected and for how long; it decides whom you tell.
-4. **The members.** Unless the lawyer says otherwise, tell them with
+4. **The members.** Tell them without delay, as the notice promises, with
    `sudo pilot-operator members:notify --kind breach` (section 22.7), never
    from the contact mailbox: it sends each member an email of their own
    saying what happened and when, what it may mean for them (it can only
@@ -2874,7 +2874,7 @@ deleted after 180 days.
 
 ### 23.15 Count the members before each invitation
 
-The pilot is for **at most ten members** (decision 1 of the change). There
+The pilot is for **at most ten members besides you** (decision 1 of the change). There
 is no command that counts accounts or lists invitations, so count before
 every invitation. 5 minutes.
 
@@ -2895,10 +2895,11 @@ every invitation. 5 minutes.
    that was used is counted twice (once as an account); that errs on the
    safe side.
 3. **Accounts plus open invitations, plus the one you are about to create,
-   must be 10 or fewer.** If not, do not create it.
+   must be 11 or fewer**: ten members besides you, and your own account.
+   If not, do not create it.
 
-Whether your own account counts as one of the ten is not settled; until it
-is, count it.
+Your own account does not count as one of the ten (decided by the founder
+on 2026-12-01), which is why the limit in step 3 is 11.
 
 ### 23.16 End the pilot
 
