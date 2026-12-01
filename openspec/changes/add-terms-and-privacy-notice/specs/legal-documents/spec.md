@@ -281,6 +281,11 @@ members post SHALL NOT be made by notice alone.
 - **WHEN** a change is needed at once for safety, because a law demands it, or because a company the service depends on failed
 - **THEN** it may take effect sooner, and the email says why
 
+#### Scenario: Sent again after a failure
+
+- **WHEN** a notice to every member is sent again after some were not reached
+- **THEN** only those not reached receive it, and nobody receives it twice
+
 #### Scenario: A new use of data
 
 - **WHEN** a change would use a person's data for something new
@@ -330,8 +335,8 @@ label begins with "draft" is a draft.
 
 #### Scenario: Draft versions configured
 
-- **WHEN** the operator creates an invitation while a draft version is configured, or while a fact the published text uses is unconfirmed
-- **THEN** the command says that only the founder may use it and creates nothing unless the operator confirms that it is for the founder
+- **WHEN** the operator creates an invitation while a draft version is configured, while the text itself is a draft, or while a fact the published text uses is unconfirmed
+- **THEN** the command says that only the founder may use it and creates nothing unless the operator confirms that it is for the founder; it makes one invitation at a time, asks for a typed confirmation on a terminal and otherwise needs an explicit flag
 
 #### Scenario: Published versions deployed
 

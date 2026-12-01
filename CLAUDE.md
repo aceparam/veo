@@ -19,7 +19,9 @@ marks those tasks "Founder"). A fourth, `add-terms-and-privacy-notice`,
 approved on 2026-11-30, is being applied: the facts and the inventory the
 notice is written from are built, and the two texts are drafted and under
 review; nothing is published, and the texts are drafts until the founder
-approves them. There are no other member features. Nothing is deployed except
+approves them; a deployment shows them marked as drafts until then. The
+pages, the links to them, the invitation safeguard and the command that
+emails every member are built. There are no other member features. Nothing is deployed except
 a non-indexable preview of the public site on GitHub Pages: no server, no
 database and no domain exist yet, and neither the deploy workflow nor the
 monitoring workflow has ever run.
@@ -41,7 +43,8 @@ decisions and, under `## Review`, what was left open.
 
 - Personal data is stored: email address, the agreements given at sign-up,
   sessions, account events, a closed-account record kept 180 days after
-  deletion, and day-long counters that limit abuse. The specs
+  deletion, day-long counters that limit abuse, and which notices were
+  emailed to each member (kept with the account). The specs
   (`member-sign-in`, `member-account`) say what each is for and when it is
   removed; a change that stores anything new says the same in its spec,
   adds it to the inventory in `packages/i18n/src/facts`, and maps each new
@@ -226,11 +229,11 @@ Run and check:
 | `pnpm check:secrets` | Scans the history and the current files for credentials. |
 | `pnpm check:migrations` | Fails when an existing migration file changed, or a new one removes or alters structure without a `-- cannot-be-undone:` line. CI adds `--baseline-ref origin/main`. |
 | `pnpm test:images` | Tests the two container images. Needs a container daemon and the images built first, named by `API_IMAGE` and `WEB_IMAGE`; `deploy/README.md` gives the build commands. |
-| `pnpm test:arrangement` | Runs the production arrangement in containers and tests it: the server's scripts, deploying and going back, the monitoring checks. Needs root, a container daemon, the two images and `psql`; two tests are skipped where there is no system journal. |
+| `pnpm test:arrangement` | Runs the production arrangement in containers and tests it: the server's scripts, deploying and going back, the monitoring checks. Needs root, a container daemon, the two images and `psql`; the tests that read the system journal are skipped where there is none. |
 | `pnpm --filter @app/member test:one-origin` | The sign-up, sign-in and delete-account journey in a browser against the production arrangement, over HTTPS on one origin, at phone size. Same needs as `test:arrangement`, and ports 80 and 443 free. CI also runs it in WebKit at iPhone size. |
 | `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
 | `openspec validate --all --strict` | Validates the specs and changes. |
-| `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions` and `data:purge` are run the same way; `apps/api/README.md` describes each. |
+| `pnpm --filter @app/api invite:create --count 1 --founder-only` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `data:purge` and `members:notify` (one email to every member, for each case the documents promise one) are run the same way; while any document is a draft, `invite:create` asks the operator to confirm the invitation is for the founder; `apps/api/README.md` describes each. |
 
 To work on one workspace, filter: `pnpm --filter @app/api test`,
 `pnpm --filter @app/site dev`. After changing the contract, run

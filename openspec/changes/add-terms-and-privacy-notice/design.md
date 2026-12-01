@@ -704,6 +704,38 @@ what was decided:
 - **The privacy page's blocking time** is under the budget's 200 ms by
   median, with single runs above it. Watched.
 
+Raised by the developer who built task group 5 (2026-12-01), each kept:
+
+- **A mix of draft and approved versions is shown as all drafts**, since
+  the two documents point to each other and sign-up records all three
+  versions together. Unit-tested only.
+- **The site's setting `SITE_DOCUMENTS=published` is renamed `deployment`.**
+- **The invitation gate also counts the catalogue's own draft**, not only
+  the configured versions. It makes one invitation at a time, asks for
+  `FOUNDER` on a terminal and otherwise needs `--founder-only`.
+- **Two notices need typed text:** a breach (what happened, what is being
+  done) and a takeover (the company's postal address, which the terms
+  promise). Both are read from standard input, never the command line,
+  held to 20–400 characters (an address 10–200) of letters, digits and
+  plain punctuation, with no `@` or web address, and never repeated in a
+  refusal. The operator types `SEND` after a dry run in the container whose
+  output is kept nowhere.
+- **Each run leaves one record line** in the journal, under the tag
+  `pilot-notices`, kept as long as the API's lines; it holds no address,
+  name, company or breach text.
+- **Retry state is a new table, `member_notice`**, kept while the account
+  exists and deleted with it, mapped to the inventory item `account`. A
+  separate 90-day period would have taken the notice over its 3,700-word
+  limit. The privacy notice draft is now `draft-4`.
+- **The new `notifier` container receives `api.env`**, and so holds the
+  session signing key it never reads. Sent to the security review.
+- **A send that timed out is re-sent only on request**, with the email
+  service's `Idempotency-Key`; that the service honours it is from the
+  developer's knowledge, not tested against it.
+- **The daily allowance `EMAIL_DAILY_ALLOWANCE` defaults to 100**, the email
+  company's free plan, and is not a deployment setting.
+- **A breach notice goes to every member**; telling only some is not built.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
