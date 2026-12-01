@@ -72,8 +72,8 @@ present a document as being in force.
 
 #### Scenario: Preview build
 
-- **WHEN** either document is built for tests, checks or the public preview
-- **THEN** it shows placeholder details for the responsible person, no version, and a statement that it is a draft and not the published document
+- **WHEN** either document is built for tests, checks or the public preview, or deployed while its version is a draft
+- **THEN** it shows placeholder details for the responsible person, or the made-up details a test build is given, or the real ones on a deployment, with no version in force and a statement that it is a draft and not the published document
 
 ### Requirement: Each document has one version, shown and recorded alike
 
@@ -330,8 +330,13 @@ label begins with "draft" is a draft.
 
 #### Scenario: Draft versions configured
 
-- **WHEN** the operator creates an invitation while a draft version is configured
-- **THEN** the command warns that only the founder may use it and asks for confirmation
+- **WHEN** the operator creates an invitation while a draft version is configured, or while a fact the published text uses is unconfirmed
+- **THEN** the command says that only the founder may use it and creates nothing unless the operator confirms that it is for the founder
+
+#### Scenario: Published versions deployed
+
+- **WHEN** a deployment is built with versions that are not drafts
+- **THEN** the build stops unless every detail is supplied and every fact the documents use is confirmed
 
 #### Scenario: The founder's trial account
 

@@ -677,6 +677,33 @@ output, and the rule for a name admits nothing that could be injected.
 | security-engineer | The image build may attach provenance records that carry build arguments to the registry. The packages are private. | Switched off in the next round. |
 | security-engineer | The pages that will show the documents must render the name as text, never as HTML. | A condition of task 4.1, reviewed with it. |
 
+Raised by the developer who built task group 4 (the pages and links), with
+what was decided:
+
+- **A deployment's build refused drafts, so the first deploy could not
+  happen with draft documents**, as the deployment's task 5.5 plans, until
+  every fact was confirmed and the founder had approved the texts; some
+  facts wait on the host's written answer. **Decided by the founder on
+  2026-12-01: a deployment may show the documents as drafts, with the
+  draft statement and no version in force, so that the founder can deploy
+  and try the service at once. The gate moves to invitations:** while any
+  document is a draft or a fact it uses is unconfirmed, the invitation
+  command creates an invitation only after the operator confirms it is for
+  the founder alone. A deployment whose versions are not drafts must pass
+  every check of the published documents, as built.
+- **The reply time is compared with the 30 days for a full answer** by
+  turning working days into days (seven for every five), so at most 21
+  working days. Kept.
+- **CI's images are built for "checks"**, a purpose allowed only for a
+  `.localhost` domain and never passed by the deploy workflow, and show the
+  made-up details CI is given rather than placeholders, so that the name
+  can be checked on the pages. The spec's preview scenario is reworded.
+- **A real export with an accented name** showed that the bundler writes it
+  in an escaped form the check did not expect; the founder's first deploy
+  would have stopped. Fixed and tested in CI.
+- **The privacy page's blocking time** is under the budget's 200 ms by
+  median, with single runs above it. Watched.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
