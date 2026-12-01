@@ -662,6 +662,21 @@ Raised by the developer who applied these fixes, with what was decided:
 - **The notice relies on 34 facts, 13 still to confirm**, all by the founder
   in the deployment's account tasks.
 
+The security-engineer persona reviewed the deploy and workflow changes of
+that round on 2026-11-30 (the founder's name and city as build settings),
+reading them and running the secret scan. Nothing blocks a first deploy or
+inviting people: the two values travel exactly as the pilot's name does,
+reach no log, command line, other job, the API or the server's diagnose
+output, and the rule for a name admits nothing that could be injected.
+
+| Persona | What it raised | Decision |
+|---|---|---|
+| security-engineer | A failed build prints its whole log, and a name with an apostrophe or a non-ASCII letter may appear there in an escaped spelling GitHub does not mask. | The checklist tells the founder to read a failed build's log before sharing it. |
+| security-engineer | CI only ever builds with a plain ASCII name, so a real name such as one with an apostrophe or a diacritic is checked only by a guess at how the bundler writes it; a wrong guess would stop the founder's first deploy. | A test with such a name against a real export, in the next round. |
+| security-engineer | The check that the export holds the name proves little for a very short name. | The stronger form the container test already uses, in the next round. |
+| security-engineer | The image build may attach provenance records that carry build arguments to the registry. The packages are private. | Switched off in the next round. |
+| security-engineer | The pages that will show the documents must render the name as text, never as HTML. | A condition of task 4.1, reviewed with it. |
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
