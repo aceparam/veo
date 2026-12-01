@@ -47,7 +47,12 @@ export type NoticeRequest =
       readonly date: NoticeDate;
       readonly sooner: SoonerReason | null;
     }
-  | { readonly kind: 'name-change'; readonly date: NoticeDate; readonly newName: string }
+  | {
+      readonly kind: 'name-change';
+      readonly date: NoticeDate;
+      readonly newName: string;
+      readonly sooner: SoonerReason | null;
+    }
   | {
       readonly kind: 'email-service-change' | 'retention-change';
       readonly date: NoticeDate;
@@ -156,6 +161,7 @@ export function renderNotice(request: NoticeRequest, context: NoticeContext): No
       subject = t('notice.nameChange.subject');
       body = [
         t('notice.nameChange.what', { date, newName: request.newName }),
+        ...sooner,
         t('notice.nameChange.nothingElse'),
       ];
       break;

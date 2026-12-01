@@ -1144,6 +1144,7 @@ describe("the operator's tools", () => {
       ['account:delete', person.address],
       ['invite:revoke', person.invitation],
       ['data:purge', '--force'],
+      ['members:count', person.address],
     ]) {
       const refused = script(arrangement, 'operator', [command, value]);
       assert.equal(refused.status, 2, command);
@@ -1247,6 +1248,45 @@ describe("the operator's tools", () => {
     }
     const deploy = asNobody('deploy.sh', running.digests.api, running.digests.web);
     assert.equal(deploy.output, 'deploy: failed (not-root)\n');
+  });
+
+  it('counts the accounts and the open invitations, numbers only, without a terminal and without changing anything', () => {
+    const accounts = Number(sql('select count(*) from member'));
+    const suspended = Number(sql("select count(*) from member where status = 'suspended'"));
+    const open = Number(
+      sql(
+        'select count(*) from invitation where used_at is null and revoked_at is null and expires_at > now()',
+      ),
+    );
+    assert.ok(accounts >= 1, 'the person signed up before');
+    const before = sql(
+      "select string_agg(id::text || status, ',' order by id) from member union all select string_agg(id::text || coalesce(revoked_at::text, '') || coalesce(used_at::text, ''), ',' order by id) from invitation",
+    );
+    const counted = script(arrangement, 'operator', ['members:count']);
+    assert.equal(counted.status, 0, counted.output);
+    const total = accounts + open + 1;
+    assert.equal(
+      counted.output,
+      [
+        `Accounts: ${accounts}, of which suspended: ${suspended}. Suspended accounts and the founder\u2019s own count.`,
+        `Open invitations: ${open}. These were created in the last 14 days and are not used, revoked or expired.`,
+        `Accounts, plus open invitations, plus the one about to be created: ${total}. The limit is 11: ten members besides the founder, and the founder\u2019s own account.`,
+        total <= 11
+          ? 'One more invitation fits the limit.'
+          : 'One more invitation does NOT fit the limit. Do not create it.',
+        '',
+      ].join('\n'),
+    );
+    assert.ok(!counted.output.includes(person.address));
+    assert.doesNotMatch(counted.output, /@|[0-9a-f]{8}-[0-9a-f]{4}/);
+    assert.equal(
+      sql(
+        "select string_agg(id::text || status, ',' order by id) from member union all select string_agg(id::text || coalesce(revoked_at::text, '') || coalesce(used_at::text, ''), ',' order by id) from invitation",
+      ),
+      before,
+    );
+    // The list of commands names it, taking nothing.
+    assert.match(script(arrangement, 'operator', []).output, /^ {2}pilot-operator members:count$/m);
   });
 
   it('asks before deleting an account, and deletes nothing without the word', () => {

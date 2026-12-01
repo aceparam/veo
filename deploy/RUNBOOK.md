@@ -34,51 +34,51 @@ How to read it:
 
 ## Find what you need
 
-| I want to…                                                                | Section |
-| ------------------------------------------------------------------------- | ------- |
-| Open the server's console                                                 | 1       |
-| See how the service is, or collect what to share for help                 | 2       |
-| Deploy a new version                                                      | 3       |
-| Understand why a deploy failed                                            | 3.4     |
-| Change a setting (reply days, HTTPS-only, your details)                   | 3.5     |
-| Change the name the pilot runs under                                      | 3.6     |
-| Go back to the previous version                                           | 4       |
-| Restart the service, or stop it                                           | 5       |
-| Bring the server's own files up to a newer commit                         | 6       |
-| Check that only I can release (the two GitHub environments)               | 7       |
-| Create, send or revoke an invitation                                      | 8       |
-| Suspend, restore, sign out or delete an account                           | 9       |
-| Find the log lines of one request                                         | 10      |
-| Act on a monitoring issue ("The service is not well")                     | 11      |
-| Prepare the database, or restore it from a backup                         | 12      |
-| Replace a secret (a key, a password, a token)                             | 13      |
-| Rebuild the server                                                        | 14      |
-| Raise the base images (every month)                                       | 15      |
-| Change the domain                                                         | 16      |
-| Do the regular looks (weekly, monthly, after a reboot)                    | 17      |
-| Know the rules for handling members' data                                 | 18      |
-| Answer a member who asks for a copy, for deletion, or withdraws agreement | 19      |
-| Act in the first hour of a suspected breach                               | 20      |
-| Find where something is kept                                              | 21      |
-| Tell every member something by email (a change, a breach…)                | 22      |
-| Keep a promise the terms or the privacy notice make                       | 23      |
-| Keep my request list and incident list as the notice says                 | 23.1    |
-| Change the terms or the privacy notice (or the name, my details)          | 23.2    |
-| Save the copies of a published version                                    | 23.3    |
-| Re-check the vendors' facts and the Board at a new version                | 23.4    |
-| Send somebody a past version of a document                                | 23.5    |
-| Do what follows every deletion (the do-not-send list)                     | 23.6    |
-| Answer a member whose address is wrong or has changed                     | 23.7    |
-| Answer somebody who can no longer use their address                       | 23.8    |
-| Give a postal address for a formal notice                                 | 23.9    |
-| Answer a complaint (28 days)                                              | 23.10   |
-| Suspend an account and tell the member, or end a membership               | 23.11   |
-| Close the account of somebody under 18                                    | 23.12   |
-| Act on a demand from the police, a court or an authority                  | 23.13   |
-| Know which email to every member to send, and when                        | 23.14   |
-| Count the members before an invitation (at most ten)                      | 23.15   |
-| End the pilot                                                             | 23.16   |
-| Report an incident to CERT-In (within six hours)                          | 20.4    |
+| I want to…                                                                | Section  |
+| ------------------------------------------------------------------------- | -------- |
+| Open the server's console                                                 | 1        |
+| See how the service is, or collect what to share for help                 | 2        |
+| Deploy a new version                                                      | 3        |
+| Understand why a deploy failed                                            | 3.4      |
+| Change a setting (reply days, HTTPS-only, your details)                   | 3.5      |
+| Change the name the pilot runs under                                      | 3.6      |
+| Go back to the previous version                                           | 4        |
+| Restart the service, or stop it                                           | 5        |
+| Bring the server's own files up to a newer commit                         | 6        |
+| Check that only I can release (the two GitHub environments)               | 7        |
+| Create, send or revoke an invitation                                      | 8        |
+| Suspend, restore, sign out or delete an account                           | 9        |
+| Find the log lines of one request                                         | 10       |
+| Act on a monitoring issue ("The service is not well")                     | 11       |
+| Prepare the database, or restore it from a backup                         | 12       |
+| Replace a secret (a key, a password, a token)                             | 13       |
+| Rebuild the server                                                        | 14       |
+| Raise the base images (every month)                                       | 15       |
+| Change the domain                                                         | 16       |
+| Do the regular looks (weekly, monthly, after a reboot)                    | 17       |
+| Know the rules for handling members' data                                 | 18       |
+| Answer a member who asks for a copy, for deletion, or withdraws agreement | 19       |
+| Act in the first hour of a suspected breach                               | 20       |
+| Find where something is kept                                              | 21       |
+| Tell every member something by email (a change, a breach…)                | 22       |
+| Keep a promise the terms or the privacy notice make                       | 23       |
+| Keep my request list and incident list as the notice says                 | 23.1     |
+| Change the terms or the privacy notice (or the name, my details)          | 23.2     |
+| Save the copies of a published version                                    | 23.3     |
+| Re-check the vendors' facts and the Board at a new version                | 23.4     |
+| Send somebody a past version of a document                                | 23.5     |
+| Do what follows every deletion (the do-not-send list)                     | 23.6     |
+| Answer a member whose address is wrong or has changed                     | 23.7     |
+| Answer somebody who can no longer use their address                       | 23.8     |
+| Give a postal address for a formal notice                                 | 23.9     |
+| Answer a complaint (28 days)                                              | 23.10    |
+| Suspend an account and tell the member, or end a membership               | 23.11    |
+| Close the account of somebody under 18                                    | 23.12    |
+| Act on a demand from the police, a court or an authority                  | 23.13    |
+| Know which email to every member to send, and when                        | 23.14    |
+| Count the members before an invitation (at most ten)                      | 8, 23.15 |
+| End the pilot                                                             | 23.16    |
+| Report an incident to CERT-In (within six hours)                          | 20.4     |
 
 ## Never
 
@@ -461,7 +461,8 @@ told about first, as with a new domain (section 16, step 1): the sign-in
 emails will arrive from a name they have not seen, and the box they ticked
 at sign-up, and the short notice above it, name the product. The terms and
 the privacy notice treat a change of name as something members are told by
-email, not as a new agreement, and a rename is a new version of both
+email, not as a new agreement: an ordinary change, told at least 14 days
+before the new name takes effect. A rename is a new version of both
 documents with new saved copies. Do it as section 23.2 says, with the email
 of section 22.2. The name and the domain are meant to be the same word, so
 they normally change together: section 16.
@@ -680,7 +681,14 @@ once, within 14 days.
 **Before you create one:** invitations go only to people you know, and to
 nobody but yourself until the privacy notice that names the vendors is
 published (section 18). **Count first:** the pilot is for at most ten
-members, and section 23.15 says how to count before every invitation.
+members besides you. Before every invitation, type
+
+```bash
+sudo pilot-operator members:count
+```
+
+and create it only if the last line says `One more invitation fits the limit.`
+Section 23.15 says what the lines mean.
 
 ### 8.1 Create an invitation
 
@@ -2212,6 +2220,7 @@ All are typed in the server's console with `sudo` in front.
 | `pilot-operator account:end-sessions`    | Signs a person out everywhere. (Section 9)                                                                                                      |
 | `pilot-operator account:delete`          | Deletes an account for good; asks for the address, then for the word `DELETE`. (Section 9.1)                                                    |
 | `pilot-operator data:purge`              | Deletes everything past its time, now. The service also does it every six hours. (Sections 11 and 12.3)                                         |
+| `pilot-operator members:count`           | Counts the accounts and the open invitations, and says whether one more invitation fits the limit. Numbers only. (Sections 8 and 23.15)         |
 | `pilot-operator members:notify --kind K` | Sends every member one email of their own: a change, a breach, a restore, the end of the pilot. Shows it first, asks for `SEND`. (Section 22)   |
 | `pilot-set-secret`                       | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13) |
 | `pilot-prepare-database`                 | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1) |
@@ -2355,11 +2364,19 @@ or layout is not sent at all.
 
 ### 22.2 The name changes
 
+A new name is an ordinary change (decided on 2026-12-01): members are told
+at least 14 days before it takes effect. It is a new version of both
+documents (section 23.2), so send this the day those are published, with
+`--date` the day the new name takes effect:
+
 ```bash
 sudo pilot-operator members:notify --kind name-change --new-name "New Name" --date 2027-01-20
 ```
 
-Before you change `PRODUCT_NAME` (section 3.6): the email is sent under the
+A date less than 14 days ahead is refused unless `--sooner R` says why
+(safety, a law, or a company the service depends on failed); the email then
+says why. Send it before you change `PRODUCT_NAME` (section 3.6), and
+change the name on the day it takes effect: the email is sent under the
 name the service runs under now, and says the new one. The new name is held
 to the same rule as `PRODUCT_NAME`.
 
@@ -2514,7 +2531,9 @@ steps 1 to 7, then 14 days of waiting, then one more deploy.
    - **A correction of spelling or layout:** a new version, and no email.
      Skip steps 8 and 9.
    - **An ordinary change:** members are told by email at least 14 days
-     before it takes effect.
+     before it takes effect. **A new name is one** (decided on
+     2026-12-01): a new version of both documents, each of the kind
+     `change`, taking effect at least 14 days after it is published.
    - **An urgent change**, needed at once for safety, because a law
      demands it, or because a company the service depends on failed: it may
      take effect sooner, and the email says why.
@@ -2548,9 +2567,13 @@ steps 1 to 7, then 14 days of waiting, then one more deploy.
 5. **The versions are not set anywhere.** The deploy takes them from the
    text in the commit it deploys, for the pages and for the service alike,
    and its build stops if a page would show another version than the
-   service records. Change a setting the change is about (such as
-   `PRODUCT_NAME`, section 3.6) now, but for a new name send the email of
-   section 22.2 **first**. If a variable `DOCUMENT_TERMS_VERSION`,
+   service records. Change a setting the change is about (such as your
+   name or the reply days) now. **A new name is different:** it is an
+   ordinary change of both documents, whose new versions say the new name
+   takes effect at least 14 days after they are published. Publish them,
+   send the email of section 22.2 the same day (step 8), and change
+   `PRODUCT_NAME` (section 3.6) only on the day the new name takes effect
+   (step 10). If a variable `DOCUMENT_TERMS_VERSION`,
    `DOCUMENT_PRIVACY_NOTICE_VERSION` or `DOCUMENT_AGE_DECLARATION_VERSION`
    is still in `pilot-settings` from an earlier checklist, delete it: the
    deploy no longer reads it.
@@ -2568,8 +2591,9 @@ steps 1 to 7, then 14 days of waiting, then one more deploy.
 
    `--document privacy-notice` for the notice; if both changed, run it once
    for each. For a new email service or a changed period, use the kind of
-   section 22.3 or 22.4 instead; for a new name, section 22.2; for a
-   company, 22.5. An urgent change adds `--sooner safety`, `--sooner law`
+   section 22.3 or 22.4 instead; for a new name, section 22.2, with
+   `--date` the day the new name takes effect, at least 14 days ahead; for
+   a company, 22.5. An urgent change adds `--sooner safety`, `--sooner law`
    or `--sooner company-failed`. 10 minutes, and run it again later if not
    everybody was reached.
 
@@ -2577,7 +2601,8 @@ steps 1 to 7, then 14 days of waiting, then one more deploy.
    delete their account meanwhile; answer any question within the reply
    days. Nothing else to do.
 10. **On the day it takes effect, or the day after, deploy again**
-    (sections 3.1 to 3.3), even if nothing changed on `main`. The pages are
+    (sections 3.1 to 3.3), even if nothing changed on `main`. For a new
+    name, change `PRODUCT_NAME` (section 3.6) just before this deploy. The pages are
     built once, at the deploy, and go on saying "takes effect on …" until
     they are built again. Good: each page says
     `Version <label>, in force since <date>.` 30 minutes.
@@ -2878,7 +2903,7 @@ gives each command.
 | When                                                                           | Kind                   | Sent                                                             | Section |
 | ------------------------------------------------------------------------------ | ---------------------- | ---------------------------------------------------------------- | ------- |
 | A new version of the terms or the privacy notice, other than a correction      | `document-change`      | The day it is published, at least 14 days before it takes effect | 22.1    |
-| The name changes                                                               | `name-change`          | Before `PRODUCT_NAME` is changed                                 | 22.2    |
+| The name changes                                                               | `name-change`          | With the new versions published, at least 14 days ahead          | 22.2    |
 | Another company will deliver the emails                                        | `email-service-change` | With the new notice published, at least 14 days ahead            | 22.3    |
 | A period something is kept for changes                                         | `retention-change`     | With the new notice published, at least 14 days ahead            | 22.4    |
 | A company takes over                                                           | `company-takeover`     | At least 30 days ahead, after speaking to the lawyer             | 22.5    |
@@ -2893,32 +2918,43 @@ deleted after 180 days.
 
 ### 23.15 Count the members before each invitation
 
-The pilot is for **at most ten members besides you** (decision 1 of the change). There
-is no command that counts accounts or lists invitations, so count before
-every invitation. 5 minutes.
+The pilot is for **at most ten members besides you** (decision 1 of the change). Count
+before every invitation. 1 minute.
 
-1. **The accounts.** A dry run of a notice that was never sent counts every
-   account, suspended ones and your own included, and sends nothing:
+```bash
+sudo pilot-operator members:count
+```
 
-   ```bash
-   sudo pilot-operator members:notify --kind document-change --document terms --date 2099-12-31 --dry-run
-   ```
+It prints four lines, of numbers only, and changes nothing:
 
-   Read only the line `A new notice. It goes to every member: <N>, suspended ones included.`
-   **Ignore the email shown under it**: nothing is sent, and no question is
-   asked. It needs the document settings; before they are set, nobody but
-   you can have an account.
+```
+Accounts: 4, of which suspended: 1. Suspended accounts and the founder’s own count.
+Open invitations: 2. These were created in the last 14 days and are not used, revoked or expired.
+Accounts, plus open invitations, plus the one about to be created: 7. The limit is 11: ten members besides the founder, and the founder’s own account.
+One more invitation fits the limit.
+```
 
-2. **The invitations not yet used.** From your table (section 8.2): every
-   invitation created in the last 14 days that you did not revoke. One
-   that was used is counted twice (once as an account); that errs on the
-   safe side.
-3. **Accounts plus open invitations, plus the one you are about to create,
-   must be 11 or fewer**: ten members besides you, and your own account.
-   If not, do not create it.
+- **Accounts** are every account, suspended ones and your own included.
+- **Open invitations** are those that could still create an account: not
+  used, not revoked and less than 14 days old. One that was used is not
+  counted here, because its account is.
+- **Accounts plus open invitations, plus the one you are about to create,
+  must be 11 or fewer**: ten members besides you, and your own account. The
+  command adds them up and says so on the last line. If it says
+  `One more invitation does NOT fit the limit. Do not create it.`, do not
+  create it. It does not stop you; the limit is yours to keep.
 
 Your own account does not count as one of the ten (decided by the founder
-on 2026-12-01), which is why the limit in step 3 is 11.
+on 2026-12-01), which is why the limit is 11.
+
+Bad:
+
+| It says                                                                                        | What to do                                                                                                                          |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Nothing is deployed yet, so there is no service to run a command on.`                         | Deploy first (section 3).                                                                                                           |
+| `Nothing is typed after "members:count". You will be asked for what it acts on.`               | Type it by itself, with nothing after it.                                                                                           |
+| A line starting `REFUSED: the stored database address is not as "pilot-set-secret" writes it.` | Nothing was run. Section 12, the rule about `/etc/pilot/database.env`.                                                              |
+| `The command failed (<a short word or code>).` and a line about the database                   | The database could not be reached or is not set up. `sudo pilot-diagnose`, and share that. The failure line itself holds no secret. |
 
 ### 23.16 End the pilot
 

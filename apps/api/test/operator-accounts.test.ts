@@ -842,7 +842,7 @@ describe('asking for a line', () => {
 });
 
 describe('the operator command line', () => {
-  it('knows the six commands of the sign-in design, account:delete and members:notify, and no other', () => {
+  it('knows the six commands of the sign-in design, account:delete, members:notify and members:count, and no other', () => {
     expect([...operatorCommands].sort()).toEqual([
       'account:delete',
       'account:end-sessions',

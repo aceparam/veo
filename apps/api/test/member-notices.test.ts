@@ -613,10 +613,7 @@ describe('members:notify', () => {
         ],
         /today or later/,
       ],
-      [
-        ['--kind', 'breach', '--date', '2026-12-01', '--sooner', 'law'],
-        /does not take --sooner/,
-      ],
+      [['--kind', 'breach', '--date', '2026-12-01', '--sooner', 'law'], /does not take --sooner/],
       [['--kind', 'nothing'], /--kind must be one of/],
       [
         ['--kind', 'document-change', '--document', 'terms', '--date', '2026-02-30'],

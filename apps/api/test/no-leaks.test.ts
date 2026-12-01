@@ -295,9 +295,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     ];
     expect(
       commands.slice(noticeRuns.length + counted.length).map((command) => command.exitCode),
-    ).toEqual([
-      0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0,
-    ]);
+    ).toEqual([0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0]);
 
     // Deleting an account: a wrong code, a sign-in code, then the right one.
     await record.call('requestAccountDeletionCode', { client: asBrowser });

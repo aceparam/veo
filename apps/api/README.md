@@ -794,21 +794,23 @@ one container that holds the sending credential (`notifier` in
 `deploy/compose.yaml`), whose output the system journal keeps as the
 record of the run.
 
-There is no command that lists accounts, that ends every member's sessions at
+There is no command that lists accounts (`members:count` counts them and the
+open invitations, and prints nothing else), that ends every member's sessions at
 once, that produces a copy of what is held about one person, or that revokes
 an invitation by anything but its code.
 
-| Command                                                          | What it does                                                                                                                           |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days.                                      |
-| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name.                          |
-| `pnpm --filter @app/api invite:revoke`                           | Asks for an invitation's code, or its whole link, and revokes it if it is unused. It is refused from then on.                          |
-| `pnpm --filter @app/api account:suspend`                         | Asks for an email address. Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.      |
-| `pnpm --filter @app/api account:restore`                         | Asks for an email address. Lifts the suspension.                                                                                       |
-| `pnpm --filter @app/api account:end-sessions`                    | Asks for an email address. Signs the person out everywhere. They can sign in again.                                                    |
-| `pnpm --filter @app/api account:delete`                          | Asks for an email address. Deletes the account, exactly as its owner can from the app. It cannot be undone, and it does not ask twice. |
-| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much. The service also does this by itself every six hours.                     |
-| `pnpm --filter @app/api members:notify --kind K …`               | Sends every member one email of their own, worded from the catalogue: see [Telling every member](#telling-every-member).               |
+| Command                                                          | What it does                                                                                                                                                          |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days.                                                                     |
+| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name.                                                         |
+| `pnpm --filter @app/api invite:revoke`                           | Asks for an invitation's code, or its whole link, and revokes it if it is unused. It is refused from then on.                                                         |
+| `pnpm --filter @app/api account:suspend`                         | Asks for an email address. Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.                                     |
+| `pnpm --filter @app/api account:restore`                         | Asks for an email address. Lifts the suspension.                                                                                                                      |
+| `pnpm --filter @app/api account:end-sessions`                    | Asks for an email address. Signs the person out everywhere. They can sign in again.                                                                                   |
+| `pnpm --filter @app/api account:delete`                          | Asks for an email address. Deletes the account, exactly as its owner can from the app. It cannot be undone, and it does not ask twice.                                |
+| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much. The service also does this by itself every six hours.                                                    |
+| `pnpm --filter @app/api members:count`                           | Counts the accounts and the open invitations against the pilot's limit, and says whether one more invitation fits: see [Counting the members](#counting-the-members). |
+| `pnpm --filter @app/api members:notify --kind K …`               | Sends every member one email of their own, worded from the catalogue: see [Telling every member](#telling-every-member).                                              |
 
 **An email address or an invitation code is read from standard input, never
 from the command line.** What is typed after a command stays in the shell's
@@ -839,7 +841,7 @@ the database address, as every other command does.
 | Command                                                                                         | Needs                                                                                                              |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `migrate`                                                                                       | `DATABASE_URL`                                                                                                     |
-| `data:purge`                                                                                    | `DATABASE_URL`                                                                                                     |
+| `data:purge`, `members:count`                                                                   | `DATABASE_URL`                                                                                                     |
 | `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `account:delete` | `DATABASE_URL`, and standard input                                                                                 |
 | `invite:create`                                                                                 | `DATABASE_URL`, `MEMBER_APP_URL`, and the three `DOCUMENT_*_VERSION` if set                                        |
 | `members:notify --dry-run`                                                                      | `DATABASE_URL`, `CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`, and `PRODUCT_NAME` and the five `DOCUMENT_` settings if set |
@@ -877,6 +879,36 @@ Two things to know before running them anywhere but on your own machine:
   one, such as initials or a place of work. An invitation record is meant to
   hold nothing about the invited person, and the command cannot tell a name
   from a note: `asha-rao` passes its check. Use `pilot-1`, `batch-2`.
+
+### Counting the members
+
+The pilot is for at most ten members besides the founder (decision 1 of
+`add-terms-and-privacy-notice`), so at most eleven accounts in all.
+`members:count` (decided by the founder on 2026-12-01) is run before each
+invitation and prints four lines of numbers:
+
+```
+Accounts: 4, of which suspended: 1. Suspended accounts and the founder’s own count.
+Open invitations: 2. These were created in the last 14 days and are not used, revoked or expired.
+Accounts, plus open invitations, plus the one about to be created: 7. The limit is 11: ten members besides the founder, and the founder’s own account.
+One more invitation fits the limit.
+```
+
+or, on the last line, `One more invitation does NOT fit the limit. Do not
+create it.` An open invitation is one that could still create an account:
+not used, not revoked, not expired (`INVITATION_LIFETIME_DAYS` in
+`@app/contract`, 14). A used invitation is not counted, since its account
+is. The limit is `PILOT_ACCOUNT_LIMIT` in `src/modules/operator/count.ts`.
+
+- **Numbers only.** No address, code, label or identifier is printed or
+  logged.
+- **Read-only.** Both counts are read in one read-only transaction, so they
+  are of the same moment; nothing is changed or recorded.
+- It takes nothing after its name and asks for nothing. It exits 0 whether
+  or not one more invitation fits; the last line is the answer. It does not
+  stop `invite:create`: the founder decides.
+- It reads `DATABASE_URL` and nothing else, so on the server it runs in the
+  `operator` container like `data:purge`.
 
 ### Nobody is invited on a draft
 
@@ -932,8 +964,11 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   to tight rules (`noticeTextProblem`: 20 to 400 characters, letters,
   digits and `. , ; : ' ( ) -`, ending with a full stop, no `@`, no web
   address); a refusal never repeats them. A date shorter than the notice
-  the documents promise (14 days for a change, 30 for a company or the end
-  of the pilot) is refused unless `--sooner` says why.
+  the documents promise (14 days for a change, a new name included, 30 for
+  a company or the end of the pilot) is refused unless `--sooner` says why.
+  A new name is an ordinary change (decided by the founder on 2026-12-01):
+  `name-change` takes `--sooner` like `document-change`, and the email then
+  says why it comes sooner.
 - **Recipients**: every account, suspended ones included; one email each,
   never a shared list. No address is printed, logged or put in an error.
 - **Confirmation**: `--dry-run` shows the email and the number of members

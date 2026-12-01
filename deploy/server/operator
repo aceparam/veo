@@ -5,6 +5,7 @@
 #   pilot-operator invite:revoke
 #   pilot-operator account:suspend | account:restore | account:end-sessions | account:delete
 #   pilot-operator data:purge
+#   pilot-operator members:count
 #   pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
 #
 # What each command does is in apps/api/README.md, under "Operator commands".
@@ -30,6 +31,10 @@
 # else that describes a person.
 #
 # `account:delete` cannot be undone, so this script asks before it runs it.
+#
+# `members:count` prints numbers only (accounts, suspended ones, open
+# invitations, and whether one more invitation fits the pilot's limit) and
+# changes nothing. It takes nothing after it and asks for nothing.
 #
 # WHILE THE DOCUMENTS ARE DRAFTS OR NOT YET PUBLISHED, `invite:create` makes
 # one invitation, for the founder alone (task 5.2 of
@@ -69,9 +74,10 @@ Usage:
   pilot-operator account:end-sessions
   pilot-operator account:delete
   pilot-operator data:purge
+  pilot-operator members:count
   pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
       --kind document-change --document terms|privacy-notice --date D [--sooner R]
-      --kind name-change --new-name N --date D
+      --kind name-change --new-name N --date D [--sooner R]
       --kind email-service-change --date D [--sooner R]
       --kind retention-change --date D [--sooner R]
       --kind company-takeover --company N --date D
@@ -213,7 +219,7 @@ case "$command" in
     done
     [[ -n "$kind" ]] || usage
     ;;
-  data:purge) ;;
+  data:purge | members:count) ;;
   invite:revoke) needs=code ;;
   account:suspend | account:restore | account:end-sessions | account:delete) needs=address ;;
   *) usage ;;

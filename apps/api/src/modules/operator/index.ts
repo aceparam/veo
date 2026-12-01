@@ -23,11 +23,14 @@ import {
 import { purgeStaleData } from '../retention/index.ts';
 import { endAllSessions } from '../sessions/index.ts';
 import { discardCodesFor } from '../sign-in/index.ts';
+import { countMembersAndInvitations, membersCountLines } from './count.ts';
 import { FOUNDER_ONLY_EXPLANATION, FOUNDER_ONLY_OPTION, FOUNDER_WORD } from './documents-gate.ts';
 import type { Ask } from './input.ts';
 import type { NoticeSettings } from './notify.ts';
 import { NOTIFY_USAGE, notifyMembers, NotifyUsageError } from './notify.ts';
 
+export type { MembersCount } from './count.ts';
+export { PILOT_ACCOUNT_LIMIT, PILOT_MEMBERS_BESIDES_THE_FOUNDER } from './count.ts';
 export type { ConfiguredVersions, GateSources } from './documents-gate.ts';
 export {
   FOUNDER_ONLY_EXPLANATION,
@@ -59,6 +62,7 @@ export const operatorCommands = [
   'account:end-sessions',
   'account:delete',
   'data:purge',
+  'members:count',
   'members:notify',
 ] as const;
 export type OperatorCommand = (typeof operatorCommands)[number];
@@ -88,6 +92,9 @@ export const USAGE = [
   '  account:end-sessions                  End every session of an account.',
   '  account:delete                        Delete an account, as its owner can from the app. This cannot be undone.',
   '  data:purge                            Delete everything that has been kept as long as it may be.',
+  "  members:count                         Count the accounts and the open invitations against the pilot's",
+  '                                        limit of eleven accounts, and say whether one more invitation fits.',
+  '                                        Numbers only. It changes nothing.',
   NOTIFY_USAGE,
   '',
   'invite:revoke asks for the invitation code or link, and the four account commands ask for',
@@ -387,6 +394,14 @@ async function purgeCommand(
   print(`  closed-account records: ${removed.closedAccounts}`);
 }
 
+async function countCommand(
+  rest: readonly string[],
+  { db, clock, print }: OperatorDependencies,
+): Promise<void> {
+  if (rest.length > 0) throw new UsageError('members:count takes nothing after its name.');
+  for (const line of membersCountLines(await countMembersAndInvitations(db, clock))) print(line);
+}
+
 const run: Record<
   OperatorCommand,
   (rest: readonly string[], dependencies: OperatorDependencies) => Promise<void | number>
@@ -398,6 +413,7 @@ const run: Record<
   'account:end-sessions': endSessionsCommand,
   'account:delete': deleteCommand,
   'data:purge': purgeCommand,
+  'members:count': countCommand,
   'members:notify': notifyMembers,
 };
 

@@ -97,7 +97,7 @@ export const NOTIFY_USAGE = [
   `                                        in other words, you type ${AGAIN_WORD} after ${SEND_WORD}, or, where nobody`,
   '                                        can be asked, add --new-wording: it goes to every member again.',
   '      --kind document-change --document terms|privacy-notice --date D [--sooner R]',
-  '      --kind name-change --new-name N --date D',
+  '      --kind name-change --new-name N --date D [--sooner R]',
   '      --kind email-service-change --date D [--sooner R]',
   '      --kind retention-change --date D [--sooner R]',
   '      --kind company-takeover --company N --date D      (asks for its postal address)',
@@ -124,7 +124,7 @@ function daysAfter(date: string, days: number): NoticeDate {
 /** The options each kind takes, besides the ones every kind takes. */
 const optionsOfKind: Record<NoticeKind, readonly string[]> = {
   'document-change': ['document', 'date', 'sooner'],
-  'name-change': ['new-name', 'date'],
+  'name-change': ['new-name', 'date', 'sooner'],
   'email-service-change': ['date', 'sooner'],
   'retention-change': ['date', 'sooner'],
   'company-takeover': ['company', 'date'],
@@ -286,12 +286,14 @@ async function requestFrom(
       request = { kind: noticeKind, date, sooner };
       break;
     case 'name-change':
-      if (date < today)
-        throw new NotifyUsageError('--date must be today or later. Nothing was sent.');
+      // A rename is an ordinary change (decided by the founder on
+      // 2026-12-01): as long a notice as any other change.
+      noticeGiven(statedNumbers.changeNoticeDays, 'members are told of a change of name');
       request = {
         kind: noticeKind,
         date,
         newName: nameOf(String(values['new-name']), '--new-name'),
+        sooner,
       };
       break;
     case 'company-takeover': {
