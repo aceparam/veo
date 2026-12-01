@@ -808,6 +808,17 @@ Still undecided and not asked yet: which kind of version a rename is and
 with how much notice; a command to delete every account at the pilot's end
 and one to export a person's data.
 
+Security re-review of the fixes (commit e3a8f53, 2026-12-01): nothing
+blocks a deploy. The dry run's exit status cannot be read as success when it
+failed, the operator cannot reach `--confirmed`, `--new-wording` reaches the
+sender only after AGAIN or when typed, nothing printed names a member or
+repeats typed text, and sign-in sees the same error kinds. The notifier
+re-checks a rewording itself, so the wrapper's reading is only advisory.
+Two lows: a failed dry run exited without a word (a message added), and
+going back to finish an older wording after a newer one was sent does not
+warn (the runbook says never to). The containers were not run by the
+reviewer; the developer ran the arrangement test, 85 of 85.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2

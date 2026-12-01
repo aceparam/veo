@@ -296,7 +296,10 @@ if [[ "$command" == members:notify ]]; then
   case "$shown" in
     0) reworded=0 ;;
     3) reworded=1 ;;
-    *) exit 1 ;;
+    *)
+      echo "The dry run failed. Nothing was sent." >&2
+      exit 1
+      ;;
   esac
   if [[ "$notice_dry_run" -eq 1 ]]; then
     exit 0

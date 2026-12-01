@@ -2302,6 +2302,9 @@ already run in other words. It reached N members; …`. This happens when a
   run it exactly as before, with the same `--sooner` and, for a breach, the
   same words. If you do mean everyone to get the new words, after `SEND` it
   asks you to type `AGAIN`. Anything else sends nothing.
+  Once you have sent new words with `AGAIN`, never go back to finish the
+  earlier wording: it would reach people the new one already reached, and
+  it does not warn you.
 - The words are fixed. You give the kind and a few values: dates as
   `2026-12-20`, which document, why a change comes sooner. A breach notice
   and a company taking over also ask for a line or two, which may hold only
