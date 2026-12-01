@@ -21,7 +21,9 @@ notice is written from are built, and the two texts are drafted and under
 review; nothing is published, and the texts are drafts until the founder
 approves them; a deployment shows them marked as drafts until then. The
 pages, the links to them, the invitation safeguard and the command that
-emails every member are built. There are no other member features. Nothing is deployed except
+emails every member are built. The deployed API takes the document versions
+from the catalogue in the same build as the pages, so the founder types
+none, and the build stops if a page's version differs from the API's. There are no other member features. Nothing is deployed except
 a non-indexable preview of the public site on GitHub Pages: no server, no
 database and no domain exist yet, and neither the deploy workflow nor the
 monitoring workflow has ever run.
@@ -47,8 +49,9 @@ decisions and, under `## Review`, what was left open.
   emailed to each member (kept with the account). The specs
   (`member-sign-in`, `member-account`) say what each is for and when it is
   removed; a change that stores anything new says the same in its spec,
-  adds it to the inventory in `packages/i18n/src/facts`, and maps each new
-  database column in `apps/api/test/support/stored-data.ts`; a test fails
+  adds it to the inventory in `packages/i18n/src/facts`, changes the
+  privacy notice (a new version, whose members are told as the terms
+  promise), and maps each new database column in `apps/api/test/support/stored-data.ts`; a test fails
   on a column that is neither mapped nor marked as not personal data.
 - Sign-in is our own code, not a bought service. Read `apps/api/README.md`
   and the change's `design.md` before touching it: answers must not reveal
@@ -115,6 +118,58 @@ the user's decision so that they are not lost:
   `scripts/licence-policy.mjs`, of the product name, and of the open
   questions listed in each change's `design.md`.
 - A human security specialist's review of the sign-in code.
+
+The pilot's boundary (decision 1 of `add-terms-and-privacy-notice`): at most
+ten members besides the founder, each an adult living in India whom the
+founder knows personally; run by the founder as an individual; free; no
+profiles, posts or messages; no documents uploaded. A qualified lawyer reads
+the terms and the privacy notice before any of these stops being true, and
+in any case the founder books an hour with a lawyer before 30 April 2027.
+The documents are the terms (`/terms`) and the privacy notice (`/privacy`)
+on the public site, written in `packages/i18n/src/documents` from the facts
+and the inventory; their versions, word limits and the list of claims they
+must not make are tested.
+
+Due before 13 May 2027, if the service is still running then (when more of
+India's data protection rules are expected to apply; the founder confirms
+the dates in the Gazette first):
+
+- Send the privacy notice again to every existing member.
+- Offer the documents in an Indian language.
+- Settle the log and retention rules, including the one-year log rule.
+- Check the contracts with every vendor that holds members' data.
+- Put the complaint route to the Board in the notice once it applies.
+
+Before going beyond the pilot, from the compliance review (each is owed or
+missing today):
+
+- A lawyer reads the terms and notice; a registered entity exists, or the
+  lawyer confirms the founder may continue as an individual.
+- Data protection readiness before 13 May 2027 (above).
+- The log period looked at again; unused accounts erased before any reaches
+  12 months.
+- Members asked again in the app when a version needs fresh agreement, and
+  an archive of past versions.
+- Sign-in hardened (longer codes, growing delays, the timing fix); the
+  single hand-built server replaced or accepted again.
+- An age check beyond self-declaration decided.
+- When posting ships: community rules, a grievance officer (a reply within
+  7 days), takedown, labels for AI content, and the rules restated every
+  three months.
+- A formal impact assessment before any employment document is collected.
+- A manual screen-reader pass on the web, and the accessibility standard
+  named for the member app.
+- The private request and incident lists in use.
+
+Before any app-store release, as well as the device checks above:
+
+- The final domain chosen, since the API address is compiled into the app.
+- Apple's and Google's data declarations matching the notice, with the
+  notice at a public address; age rating and audience declared as 18 and
+  over; account deletion declared.
+- A way for store reviewers to sign in to an invite-only app.
+- Android's backup excluding the stored session.
+- The document links checked on a device.
 
 ## How work happens: OpenSpec
 
