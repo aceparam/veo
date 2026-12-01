@@ -73,6 +73,8 @@ const contactText = [
   t('member.contact.address', { contactAddress: 'help@example.com' }),
   t('member.contact.replyTime.many', { days: 2 }),
 ];
+/** The links to the two documents, on the sign-in and account screens. */
+const documentLinksText = [t('member.documents.terms'), t('member.documents.privacyNotice')];
 const signInText = (extra: { again?: boolean; emailError?: string; problem?: string } = {}) => [
   t('member.signIn.title'),
   ...(extra.again ? [t('member.signIn.again')] : []),
@@ -84,6 +86,7 @@ const signInText = (extra: { again?: boolean; emailError?: string; problem?: str
   t('member.signIn.invitationNote'),
   t('member.signIn.invitation'),
   ...contactText,
+  ...documentLinksText,
 ];
 const codeText = (extra: { error?: string; notice?: string } = {}) => [
   t('member.code.title'),
@@ -126,6 +129,7 @@ const signUpText = (withErrors: boolean) => [
   t('member.signUp.terms.label'),
   ...(withErrors ? [t('member.signUp.terms.missing')] : []),
   t('member.documents.terms'),
+  t('member.documents.cannotOpen', { contactAddress: 'help@example.com' }),
   t('member.signUp.submit'),
   t('member.signUp.signIn'),
 ];
@@ -263,6 +267,7 @@ export const signInScreens: readonly ScreenState[] = [
       t('member.account.agreements.when', { date: joined, version: '2026-11-privacy' }),
       t('member.account.agreements.terms'),
       t('member.account.agreements.when', { date: joined, version: '2026-11-terms' }),
+      ...documentLinksText,
       t('member.account.contact', { contactAddress: 'help@example.com' }),
       t('member.account.home'),
       t('member.account.signOut'),

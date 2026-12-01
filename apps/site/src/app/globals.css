@@ -8,6 +8,10 @@
   --color-text: #1f2328;
   --color-link: #0b4a8f;
   --color-focus: #0b4a8f;
+  --color-border: #8c959f;
+  --color-quotation: #f6f8fa;
+  --color-draft-border: #9a6700;
+  --color-draft-background: #fff8c5;
 
   color-scheme: light;
 }
@@ -75,4 +79,146 @@ a:hover {
 :focus-visible {
   outline: 0.1875rem solid var(--color-focus);
   outline-offset: 0.125rem;
+}
+
+/* --- The landing page's links to the two documents ------------------------ */
+
+footer {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0 1rem 2rem;
+}
+
+.document-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* --- The terms and the privacy notice --------------------------------------
+ * One column for long reading. Sizes are in rem and em, as everywhere.
+ */
+
+.document h2 {
+  margin: 2.5rem 0 0.75rem;
+  font-size: 1.5rem;
+  line-height: 1.3;
+}
+
+.document h3 {
+  margin: 2rem 0 0.5rem;
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+.document h4 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+.document ul,
+.document ol {
+  margin: 0 0 1rem;
+  padding-left: 1.5rem;
+}
+
+.document li {
+  margin: 0 0 0.5rem;
+}
+
+/* A long word in a narrow column, at a large text size, is broken rather
+ * than pushed off the side of the screen. Only a word that does not fit is. */
+.document {
+  overflow-wrap: anywhere;
+}
+
+/* Section links are words to read, not buttons: the 0.5rem above and below
+ * each keeps them comfortable to tap. Nested lists are indented less, so the
+ * column stays wide on a phone. */
+.contents ol {
+  padding-left: 1.25rem;
+}
+
+.contents ol ol {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+}
+
+.contents li {
+  margin: 0;
+}
+
+.version {
+  font-weight: 600;
+}
+
+.version p {
+  margin: 0 0 0.5rem;
+}
+
+/* "In short": a box of its own, so that it reads as the summary it is. */
+.summary {
+  margin: 2rem 0 0;
+  padding: 0 1rem 0.25rem;
+  border: 0.125rem solid var(--color-border);
+  border-radius: 0.5rem;
+}
+
+.summary h2 {
+  margin-top: 1rem;
+}
+
+/* "The full list" begins after a rule. */
+.part-with-heading {
+  margin-top: 3rem;
+  border-top: 0.125rem solid var(--color-border);
+}
+
+blockquote {
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem;
+  border-left: 0.25rem solid var(--color-border);
+  background-color: var(--color-quotation);
+}
+
+blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+/* A draft: the statement at the top, and every placeholder or "[to be
+ * confirmed]" in the text. These stay ordinary words; the style only makes
+ * them easier to see. */
+.draft-statement {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem 0.25rem;
+  border: 0.1875rem solid var(--color-draft-border);
+  border-radius: 0.5rem;
+  background-color: var(--color-draft-background);
+}
+
+.draft-statement p {
+  margin: 0 0 0.75rem;
+}
+
+.pending {
+  padding: 0 0.125em;
+  border-bottom: 0.125em dashed var(--color-draft-border);
+  background-color: var(--color-draft-background);
+}
+
+.to-confirm {
+  padding-left: 0.75rem;
+  border-left: 0.25rem solid var(--color-draft-border);
+}
+
+.change-log li {
+  margin-bottom: 0.75rem;
+}
+
+.home {
+  margin-top: 2.5rem;
 }

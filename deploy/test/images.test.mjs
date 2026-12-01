@@ -6,6 +6,7 @@
 //
 //   docker build --file deploy/api.Dockerfile --tag app-api:ci .
 //   docker build --file deploy/web.Dockerfile --tag app-web:ci \
+//     --build-arg WEB_IMAGE_PURPOSE=checks \
 //     --build-arg DOMAIN=localhost --build-arg "PRODUCT_NAME=Pilot Name" \
 //     --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person" \
 //     --build-arg "RESPONSIBLE_PERSON_CITY=Example City" \
@@ -820,10 +821,15 @@ describe('the web image', () => {
     });
 
     it('is built with the name of the person who runs the service, which the member app holds and the API is not handed', () => {
-      const count = (command) => Number(docker('exec', web, 'sh', '-c', `${command} | wc -l`));
-      // Compiled into the member app's scripts, where the sign-up screen reads it.
+      // Compiled into the member app's scripts, where the sign-up screen reads
+      // it. The name is handed to the shell as an argument, never written
+      // into the command, so that an apostrophe in it cannot end a quotation.
+      const filesHolding = (text, directory) =>
+        Number(
+          docker('exec', web, 'sh', '-c', 'grep -rlF -- "$1" "$2" | wc -l', 'sh', text, directory),
+        );
       assert.ok(
-        count(`grep -rlF '${RESPONSIBLE_PERSON_NAME}' /srv/member/_expo`) >= 1,
+        filesHolding(RESPONSIBLE_PERSON_NAME, '/srv/member/_expo') >= 1,
         'this test needs an image built with --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person"',
       );
       // Not among what the image hands the API: neither the name nor the city.
@@ -1111,6 +1117,37 @@ describe('the web image', () => {
       }
     });
 
+    // Task 4.2 of add-terms-and-privacy-notice: the two documents are pages
+    // of the site, served with the site's headers, closed to search engines,
+    // and in this image, which is built for checks, shown as drafts with the
+    // made-up details it was built with.
+    it('serves the terms and the privacy notice with the same headers, as drafts that say who is responsible', () => {
+      for (const address of ['/terms', '/privacy']) {
+        const page = get(`https://${SITE}${address}`);
+        assert.equal(page.status, 200, address);
+        assert.equal(page.header('content-type'), 'text/html; charset=utf-8', address);
+        assert.equal(page.header('cache-control'), 'no-cache', address);
+        assert.equal(page.header('content-security-policy'), SITE_POLICY, address);
+        assert.equal(page.header('set-cookie'), undefined, address);
+        everywhere(page, address);
+        assert.match(page.text, /<meta name="robots" content="noindex, nofollow"\/>/, address);
+
+        const text = readableTextOf(page.text);
+        assert.ok(text.includes(en['site.document.draft.title']), `${address} is not a draft`);
+        assert.ok(text.includes(RESPONSIBLE_PERSON_NAME), `${address} does not name the person`);
+        assert.ok(text.includes(RESPONSIBLE_PERSON_CITY), `${address} does not name the city`);
+        assert.ok(text.includes(PRODUCT_NAME), `${address} does not say the name`);
+        // Nothing on the page loads from anywhere but the site.
+        for (const [, source] of page.text.matchAll(/\s(?:src|href)="([^"#]+)"/g)) {
+          assert.ok(/^(\/|data:)/.test(source), `${address} loads ${source}`);
+        }
+      }
+      // The landing page links to both.
+      const landing = get(`https://${SITE}/`).text;
+      assert.match(landing, /href="\/terms"/);
+      assert.match(landing, /href="\/privacy"/);
+    });
+
     it("does not reach the API through the public site's name", () => {
       const answer = get(`https://${SITE}/v1/health`);
       assert.equal(answer.status, 404);
@@ -1144,6 +1181,9 @@ describe('the web image', () => {
         `https://${MEMBER}/`,
         `https://${SITE}/`,
         `https://${SITE}/index.txt`,
+        `https://${SITE}/terms`,
+        `https://${SITE}/privacy`,
+        `https://${SITE}/privacy.txt`,
         `https://${WWW}/`,
         `https://${MEMBER}/v1/health`,
       ]) {

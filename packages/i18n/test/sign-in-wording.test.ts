@@ -27,6 +27,7 @@ const screens = {
     'member.contact.replyTime.many',
     'member.documents.terms',
     'member.documents.privacyNotice',
+    'member.documents.cannotOpen',
     'member.form.sending',
     'member.error.tooManyRequests.one',
     'member.error.tooManyRequests.many',

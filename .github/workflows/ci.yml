@@ -123,6 +123,14 @@ jobs:
       - name: Test the static preview of the site
         run: pnpm --filter @app/site test:preview
 
+      # Real exports of the member app and the site, as the web image's build
+      # makes them, under made-up names with an apostrophe and with a letter
+      # outside ASCII; and a deployment's site export, which must stop while
+      # the documents cannot be published. Also rebuilds the site, so it runs
+      # after the preview.
+      - name: Test the exports with names as real ones are written
+        run: pnpm test:exports
+
       - name: Check the API contract against the baseline on main
         run: pnpm --filter @app/api contract:check --baseline-ref origin/main
 
@@ -242,8 +250,10 @@ jobs:
         with:
           node-version-file: .node-version
 
+      # No provenance record: none is wanted, and one could carry the build
+      # arguments wherever the image goes.
       - name: Build the API image
-        run: docker build --file deploy/api.Dockerfile --tag app-api:ci .
+        run: docker build --provenance=false --file deploy/api.Dockerfile --tag app-api:ci .
 
       # The settings the member app's browser tests assume
       # (apps/member/.env.example), and made-up versions of the three
@@ -254,9 +264,13 @@ jobs:
       # is never written here; the deploy workflow takes it from a secret.
       # The name and city of the person who runs the service are made up in
       # the same way: the jobs below look for the name on the sign-up screen.
+      # The image is built for checks (deploy/tools/image-purpose.mjs): its
+      # site shows the terms and the privacy notice as drafts, as every build
+      # but a deployment's does. The deploy workflow never passes this.
       - name: Build the web image
         run: >-
-          docker build --file deploy/web.Dockerfile --tag app-web:ci
+          docker build --provenance=false --file deploy/web.Dockerfile --tag app-web:ci
+          --build-arg WEB_IMAGE_PURPOSE=checks
           --build-arg DOMAIN=localhost
           --build-arg "PRODUCT_NAME=Pilot Name"
           --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person"

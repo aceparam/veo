@@ -5,6 +5,24 @@ import { defineConfig } from 'eslint/config';
 
 import workspace from '../../eslint.config.mjs';
 
+/**
+ * Nothing in the site is HTML given to React as such. Listed apart because a
+ * later block that sets `no-restricted-syntax` replaces the rule's whole
+ * list, so each block that sets it repeats these.
+ */
+const textOnly = [
+  {
+    selector: 'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+    message:
+      'Pages show text only. Give React a string; never HTML through dangerouslySetInnerHTML.',
+  },
+  {
+    selector: 'Property[key.name="dangerouslySetInnerHTML"]',
+    message:
+      'Pages show text only. Give React a string; never HTML through dangerouslySetInnerHTML.',
+  },
+];
+
 export default defineConfig(
   ...workspace,
 
@@ -19,6 +37,16 @@ export default defineConfig(
     },
   },
 
+  // Every word on a page is text. The terms and the privacy notice carry the
+  // name and city of the person responsible, which come from settings of the
+  // build; they must never be read as markup (the security review of the
+  // name and city settings, 2026-11-30).
+  {
+    name: 'site/text-only',
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'no-restricted-syntax': ['error', ...textOnly] },
+  },
+
   // A page opens itself to search engines only through `publicContent`
   // (src/indexing.ts). Writing `robots` by hand in a page would sidestep that.
   {
@@ -28,6 +56,7 @@ export default defineConfig(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...textOnly,
         {
           selector: 'Property[key.name="robots"], Property[key.value="robots"]',
           message:

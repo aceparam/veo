@@ -11,6 +11,11 @@ import type { MessageKey } from '../src/index.ts';
  */
 export const messagePlaceholders: Partial<Record<MessageKey, readonly string[]>> = {
   'member.home.signedInAs': ['email'],
+  'member.documents.cannotOpen': ['contactAddress'],
+  'site.document.version.inForce': ['version', 'date'],
+  'site.document.version.takesEffect': ['version', 'publishedDate', 'date'],
+  'site.document.version.untilThen': ['previous', 'publishedDate'],
+  'site.document.changeLog.version': ['version', 'date'],
   'member.contact.address': ['contactAddress'],
   'member.contact.replyTime.many': ['days'],
   'member.error.tooManyRequests.many': ['minutes'],
@@ -133,6 +138,8 @@ export const sampleValues: Readonly<Record<string, string | number>> = {
   date: '1 December 2026',
   version: '2026-12-01',
   code: '012345',
+  publishedDate: '1 December 2026',
+  previous: '2026-11-01',
 
   // What the renderer of the two documents supplies.
   emailCountry: 'the United States',

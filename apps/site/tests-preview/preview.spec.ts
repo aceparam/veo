@@ -79,3 +79,52 @@ test('the landing page is readable with scripts disabled', async ({ browser }) =
   await expect(page.getByText(t('site.landing.description'))).toBeVisible();
   await context.close();
 });
+
+// Spec: legal-documents, "The documents stay out of search engines during the
+// pilot": the public preview shows both documents as drafts.
+for (const [name, path] of [
+  ['terms', '/terms'],
+  ['privacy notice', '/privacy'],
+] as const) {
+  test(`the page of the ${name} loads under the path prefix as a draft that no search engine may index`, async ({
+    page,
+    baseURL,
+  }) => {
+    const failures: string[] = [];
+    const otherHosts: string[] = [];
+    page.on('response', (response) => {
+      if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`);
+    });
+    page.on('request', (request) => {
+      const url = request.url();
+      if (!url.startsWith(`${baseURL}${basePath}/`) && !url.startsWith('data:'))
+        otherHosts.push(url);
+    });
+
+    const response = await page.goto(`${basePath}${path}`);
+    await page.waitForLoadState('networkidle');
+
+    expect(response?.status()).toBe(200);
+    await expect(page.getByTestId('draft-statement')).toBeVisible();
+    await expect(page.getByTestId('draft-statement')).toContainText(t('site.document.draft.title'));
+    await expect(page.getByTestId('document-version')).toHaveCount(0);
+    expect(await robotsInstructions(page)).toEqual(['noindex, nofollow']);
+    expect(failures, 'requests that failed').toEqual([]);
+    expect(otherHosts, 'requests outside the path prefix').toEqual([]);
+
+    // The link home stays under the prefix.
+    await page.getByRole('link', { name: t('site.document.homeLink') }).click();
+    await expect(page).toHaveURL(new RegExp(`${basePath}/?$`));
+  });
+}
+
+test('the landing page links to both documents under the path prefix', async ({ page }) => {
+  await page.goto(landingUrl);
+  await expect(page.getByRole('link', { name: t('site.landing.documents.terms') })).toHaveAttribute(
+    'href',
+    `${basePath}/terms`,
+  );
+  await expect(
+    page.getByRole('link', { name: t('site.landing.documents.privacyNotice') }),
+  ).toHaveAttribute('href', `${basePath}/privacy`);
+});

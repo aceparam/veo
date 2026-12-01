@@ -57,36 +57,93 @@ export function filesContaining(directory, text) {
   );
 }
 
+/** A character as the code units a script's string stores it in. */
+const codeUnitsOf = (character) => {
+  const point = character.codePointAt(0);
+  // Above the basic plane: the two halves it is stored as.
+  return point > 0xffff ? [character.charCodeAt(0), character.charCodeAt(1)] : [point];
+};
+const hex = (number, width) => number.toString(16).padStart(width, '0');
+
+/**
+ * The ways a bundler may write a character outside printable ASCII inside a
+ * string of a script. Seen in real member exports (2026-12-01): Metro writes
+ * "ï" as `\xef`, so a name such as "Anaïs" is `Ana\xefs` in the script.
+ */
+const characterEscapes = [
+  // `\u00ef`, and the two halves of a character above the basic plane.
+  (character) =>
+    codeUnitsOf(character)
+      .map((unit) => `\\u${hex(unit, 4)}`)
+      .join(''),
+  // `\xef` where the character fits in two hexadecimal digits, `\u…` otherwise.
+  (character) => {
+    const point = character.codePointAt(0);
+    return point <= 0xff
+      ? `\\x${hex(point, 2)}`
+      : codeUnitsOf(character)
+          .map((unit) => `\\u${hex(unit, 4)}`)
+          .join('');
+  },
+  // `\u{1f600}` for a character above the basic plane.
+  (character) => {
+    const point = character.codePointAt(0);
+    return point > 0xffff ? `\\u{${hex(point, 1)}}` : `\\u${hex(point, 4)}`;
+  },
+];
+
 /**
  * The ways a piece of text can be written inside a script: as it is, with
  * its apostrophes escaped, and with every character outside ASCII written
- * as an escape, which is how some bundlers write them.
+ * as an escape in each of the forms above, in lower or upper case.
  */
-function writtenForms(text) {
-  const escaped = (value) =>
-    value.replace(/[^\x20-\x7e]/g, (character) =>
-      [...character]
-        .flatMap((point) => {
-          const code = point.codePointAt(0);
-          if (code <= 0xffff) return [code];
-          // Above the basic plane: the two halves it is stored as.
-          return [point.charCodeAt(0), point.charCodeAt(1)];
-        })
-        .map((unit) => `\\u${unit.toString(16).padStart(4, '0')}`)
-        .join(''),
-    );
+export function writtenForms(text) {
   const forms = new Set([text, text.replaceAll("'", "\\'")]);
-  for (const form of [...forms]) forms.add(escaped(form));
+  for (const form of [...forms]) {
+    for (const escape of characterEscapes) {
+      const escaped = [...form]
+        .map((character) => (/[^\x20-\x7e]/.test(character) ? escape(character) : character))
+        .join('');
+      forms.add(escaped);
+      // The hexadecimal digits in capitals: `\xEF`, `\u00EF`.
+      forms.add(
+        escaped.replace(
+          /\\(x[0-9a-f]{2}|u[0-9a-f]{4}|u\{[0-9a-f]+\})/g,
+          (escapeText) => `\\${escapeText.slice(1, 2)}${escapeText.slice(2).toUpperCase()}`,
+        ),
+      );
+    }
+  }
   return [...forms];
 }
+
+const asPattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Fails unless the export holds a value a setting gave it, however a bundler
  * wrote it. `setting` names the setting in the message; the value itself is
  * never repeated: this is printed where anyone can read it.
+ *
+ * With `key`, the value must be found as the value of that key of the
+ * configuration compiled into the app (`"responsibleName":"…"`, written as
+ * JSON inside a script, with its quotation marks escaped or not), and not
+ * merely somewhere in a file: a short name could otherwise be found inside
+ * any word.
  */
-export function requireSettingReached(directory, setting, value, consequence) {
-  if (writtenForms(value).some((form) => filesContaining(directory, form).length > 0)) return;
+export function requireSettingReached(directory, setting, value, consequence, key) {
+  const forms = writtenForms(value);
+  const found =
+    key === undefined
+      ? forms.some((form) => filesContaining(directory, form).length > 0)
+      : (() => {
+          const pattern = new RegExp(
+            `${asPattern(key)}\\\\?"\\s*:\\s*\\\\?"(?:${forms.map(asPattern).join('|')})\\\\?"`,
+          );
+          return textFilesIn(directory).some((file) =>
+            pattern.test(readFileSync(path.join(directory, file), 'utf8')),
+          );
+        })();
+  if (found) return;
   throw new ExportError(
     `The export in ${directory} does not hold the value of ${setting}. The setting did not reach the build that made it. ${consequence} Nothing is shipped from it.`,
   );
@@ -210,7 +267,62 @@ export function readableTextOf(html) {
     spoken.push(value);
   }
   spoken.push(markup.replace(/<[^>]*>/g, ' '));
-  return spoken.join(' ');
+  return decodeEntities(spoken.join(' '));
+}
+
+/**
+ * Text as a browser shows it: the references a page writes for characters
+ * that would otherwise be markup (React writes an apostrophe as `&#x27;`)
+ * turned back into those characters.
+ */
+export function decodeEntities(text) {
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+  return text.replace(
+    /&(?:#x([0-9a-f]+)|#([0-9]+)|([a-z]+));/gi,
+    (whole, hexadecimal, decimal, name) => {
+      if (hexadecimal !== undefined) return String.fromCodePoint(Number.parseInt(hexadecimal, 16));
+      if (decimal !== undefined) return String.fromCodePoint(Number.parseInt(decimal, 10));
+      return named[name.toLowerCase()] ?? whole;
+    },
+  );
+}
+
+/**
+ * Fails unless the site export has both documents' pages, each saying the
+ * details of the person responsible as text a person reads, and each
+ * presented as the image's purpose says: with the draft statement for an
+ * image built for checks, without it for a deployment's. `details` is a
+ * list of [setting, value]; no value is ever repeated in a message.
+ */
+export function requireDocumentPages(directory, { pages, details, draftStatement, draft }) {
+  const problems = [];
+  for (const page of pages) {
+    const file = path.join(directory, page);
+    if (!existsSync(file)) {
+      problems.push(`there is no ${page}`);
+      continue;
+    }
+    const text = readableTextOf(readFileSync(file, 'utf8'));
+    for (const [setting, value] of details) {
+      if (!text.includes(value)) problems.push(`${page} does not show the value of ${setting}`);
+    }
+    if (text.includes(draftStatement) !== draft) {
+      problems.push(
+        draft
+          ? `${page} does not say that it is a draft, and this image is built for checks`
+          : `${page} says that it is a draft, and this image is built for a deployment`,
+      );
+    }
+  }
+  if (problems.length > 0) {
+    throw new ExportError(
+      [
+        `The site export in ${directory} does not present the terms and the privacy notice as it should:`,
+        ...problems.map((problem) => `- ${problem}`),
+        'Nothing is shipped from it.',
+      ].join('\n'),
+    );
+  }
 }
 
 const asAWord = (name) =>

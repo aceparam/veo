@@ -204,7 +204,7 @@ export function signInEmail(code: string, contactAddress: string, replyDays: num
 | `member.updateRequired.*` | Member app on Android and iOS when the installed version is no longer supported: title, explanation, and one store button label per platform.                                                                                                                                                                                                                  |
 | `member.email.*`          | The email address field wherever it appears: `label`, the `advice` to use a personal address and why, and `invalid` for text that is not an address.                                                                                                                                                                                                           |
 | `member.contact.*`        | How to reach us, on the sign-in screen: `address`, and `replyTime.one` or `replyTime.many`.                                                                                                                                                                                                                                                                    |
-| `member.documents.*`      | Link labels for the terms and the full privacy notice. The addresses come from `/v1/config`.                                                                                                                                                                                                                                                                   |
+| `member.documents.*`      | Link labels for the terms and the full privacy notice, on the sign-up, sign-in and account screens, and `cannotOpen`, on sign-up: what to do if a document does not open. The addresses come from `/v1/config`.                                                                                                                                                |
 | `member.form.sending`     | Announced while a form is being sent.                                                                                                                                                                                                                                                                                                                          |
 | `member.error.*`          | Answers that can follow any form: `tooManyRequests.one`, `.many` and `.later` (no wait known), and `unexpected`.                                                                                                                                                                                                                                               |
 | `member.invitation.*`     | The invitation screen: title, explanation, the code field and its error, the continue button, the checking announcement, the one "no longer valid" message (`notValid.title`, `notValid.body`) and the sign-in link.                                                                                                                                           |
@@ -219,7 +219,8 @@ export function signInEmail(code: string, contactAddress: string, replyDays: num
 | `country.*`               | The name of a country in words, by its two-letter code (`country.US` is "the United States"), written so that "a company in {country}" reads properly.                                                                                                                                                                                                         |
 | `site.privacy.*`          | The privacy notice, in sections; see [The terms and the privacy notice](#the-terms-and-the-privacy-notice). Rendered by `@app/i18n/documents`, never looked up by a page.                                                                                                                                                                                      |
 | `site.terms.*`            | The terms, in sections, rendered the same way.                                                                                                                                                                                                                                                                                                                 |
-| `site.landing.*`          | Public site landing page: document title, meta description, heading, what the product is, who it is for, and its current status.                                                                                                                                                                                                                               |
+| `site.landing.*`          | Public site landing page: document title, meta description, heading, what the product is, who it is for, its current status, and the labels of its links to the two documents (`documents.terms`, `documents.privacyNotice`).                                                                                                                                  |
+| `site.document.*`         | The page around the terms and the privacy notice, which no version covers: the draft statement (`draft.title`, `draft.body`), the version line (`version.inForce`, `version.takesEffect`, `version.untilThen`), `contents`, the list of what changed (`changeLog.*`) and the link home.                                                                        |
 | `site.notFound.*`         | Public site not-found page: document title, heading, explanation, and the link back to the landing page.                                                                                                                                                                                                                                                       |
 
 ### Values a message needs
@@ -300,7 +301,10 @@ Both documents are entries of a catalogue of their own, in sections:
 `site.terms.*` and `site.privacy.*`, in `src/documents/en.ts`.
 `src/documents/` arranges them and fills in every number, company and
 place, so a page lays out what it is given and holds no wording and no
-number of its own. The pages themselves are not built yet.
+number of its own. The pages are `/terms` and `/privacy` of the public
+site (`apps/site/README.md`, "The terms and the privacy notice"): the words
+around the text, such as the draft statement and the version line, are the
+product catalogue's `site.document.*`, which no version covers.
 
 **The privacy notice is one page in three parts**, and a rendered section
 says which it belongs to (`section.part`):
@@ -323,6 +327,7 @@ import {
   documentParts,
   documentVersionVariables,
   documentWordCount,
+  publicationProblems,
   renderPrivacyNotice,
   renderTerms,
   versionStanding,
@@ -338,16 +343,15 @@ export function documentsFor(settings: Readonly<Record<string, string | undefine
     privacyNotice,
     terms,
     /**
-     * What a production build must refuse to go on with: a detail of the
-     * person responsible that no setting supplied, a fact the text uses
-     * that nobody has confirmed, or a version that is still a draft.
+     * What a build that publishes the documents refuses to go on with, one
+     * sentence each and never a value: a detail of the person responsible
+     * that no setting supplied, a fact the text uses that nobody has
+     * confirmed, a version that is still a draft, or a reply time that
+     * could be longer than the full answer to a complaint.
      */
-    notPublishable: [privacyNotice, terms].some(
-      (document) =>
-        document.placeholders.length > 0 ||
-        factsToConfirm(document.factIds).length > 0 ||
-        document.version.isDraft,
-    ),
+    notPublishable: publicationProblems(settings),
+    /** The facts that keep the privacy notice a draft. */
+    toConfirm: factsToConfirm(privacyNotice.factIds).map(({ fact }) => fact),
   };
 }
 
@@ -417,6 +421,7 @@ export const versionsForADeployment = documentVersionVariables();
 | `privacyNoticeFactIds`, `termsFactIds`                                                                                                | The deployment facts each text depends on: exactly these. Pass them to `factsToConfirm`.                                                                                                                                                                                     |
 | `documentHistory`, `documentVersions()`, `documentVersionVariables()`, `currentVersion`, `isDraftVersion`, `versionHistoryProblems()` | The versions, held with the text, the settings a deployment is given, and what is wrong with the lists of versions.                                                                                                                                                          |
 | `documentFingerprintInput(document)`, `versionProblem(document, fingerprint)`                                                         | What a fingerprint is taken of, and whether a fingerprint is the current version's.                                                                                                                                                                                          |
+| `publicationProblems(settings)`, `longestDaysToReply(workingDays)`                                                                    | What stops a build of the public site that publishes the documents, one sentence each, naming a setting, a fact or a version and never a value (`src/documents/publication.ts`); and the most days a reply within some working days can take, seven for every five.          |
 | `statedNumbers`                                                                                                                       | The numbers the documents promise that are neither a period of the contract nor a fact: the age, the days of notice, the days within which a request is answered.                                                                                                            |
 | `forbiddenClaims`, `claimsIn(text)`                                                                                                   | The claims neither document may make, and which of them a text contains.                                                                                                                                                                                                     |
 | `documentsEn`, `documentCatalogues`, `DocumentMessageKey`                                                                             | The documents' own entries; the catalogues the documents are rendered from, which are the product's and those together; and the union of every key of both.                                                                                                                  |
@@ -688,6 +693,7 @@ no company here.
 | `test/responsible-person.test.ts`       | What a supplied name or city of the person responsible may be, and that the documents refuse exactly what the build tool refuses.                                                                                                                        |
 | `apps/member/e2e/bundle.spec.ts`        | The member web export holds no sentence of either document.                                                                                                                                                                                              |
 | `test/document-versions.test.ts`        | The versions and their fingerprints: a changed word, period or fact asks for a new version; the product's name does not. A version that changes something takes effect 14 days or more after it is published.                                            |
+| `test/publication.test.ts`              | What a build that publishes the documents refuses: each detail that no setting gave, by its setting; each fact to confirm; a draft version; a reply time longer than the full answer to a complaint. No value is ever repeated.                          |
 | `test/document-claims.test.ts`          | Neither document makes one of the claims in `src/documents/claims.ts`.                                                                                                                                                                                   |
 | `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists.                                                                        |
 | `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                                                                                                    |

@@ -36,17 +36,17 @@ from `@app/api-client`.
 
 ## Screens and addresses
 
-| Address           | Screen               | What it is for                                                                                                                                   |
-| ----------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`               | Home                 | Signed in: the product name, the address the person is signed in with, and the way to their account.                                             |
-| `/`               | Sign-in              | Signed out: the email address, advice to use a personal one, the contact address and reply time, and the way in for someone with an invitation.  |
-| `/`               | Code entry           | After asking for a code: six digits, a new code on request, and the way back to change the address.                                              |
-| `/invitation`     | Invitation           | Where an invitation link leads. On web the code after `#` is checked at once; without one, and on Android and iOS, the person pastes the code.   |
-| `/invitation`     | Invitation not valid | One message for an invitation that is used, expired, revoked or unknown, with the way to sign in.                                                |
-| `/invitation`     | Sign-up              | The email address, the short notice, three unticked boxes, and links to the terms and the privacy notice. Then code entry, as above.             |
-| `/invitation`     | Sign-up unavailable  | Shown instead when the configuration has no `documents`: nobody can agree to documents the app cannot show.                                      |
-| `/account`        | Account              | The email address, the date of joining, the three agreements with dates and versions, the address to write to, sign out, and the way to delete.  |
-| `/delete-account` | Delete account       | What is removed, what is kept, for how long and why, before any code is asked for. Then code entry for the deletion code, then the confirmation. |
+| Address           | Screen               | What it is for                                                                                                                                                                             |
+| ----------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`               | Home                 | Signed in: the product name, the address the person is signed in with, and the way to their account.                                                                                       |
+| `/`               | Sign-in              | Signed out: the email address, advice to use a personal one, the contact address and reply time, the way in for someone with an invitation, and links to the terms and the privacy notice. |
+| `/`               | Code entry           | After asking for a code: six digits, a new code on request, and the way back to change the address.                                                                                        |
+| `/invitation`     | Invitation           | Where an invitation link leads. On web the code after `#` is checked at once; without one, and on Android and iOS, the person pastes the code.                                             |
+| `/invitation`     | Invitation not valid | One message for an invitation that is used, expired, revoked or unknown, with the way to sign in.                                                                                          |
+| `/invitation`     | Sign-up              | The email address, the short notice, three unticked boxes, links to the terms and the privacy notice, and what to do if one does not open. Then code entry, as above.                      |
+| `/invitation`     | Sign-up unavailable  | Shown instead when the configuration has no `documents`: nobody can agree to documents the app cannot show.                                                                                |
+| `/account`        | Account              | The email address, the date of joining, the three agreements with dates and versions, links to the terms and the privacy notice, the address to write to, sign out, and the way to delete. |
+| `/delete-account` | Delete account       | What is removed, what is kept, for how long and why, before any code is asked for. Then code entry for the deletion code, then the confirmation.                                           |
 
 `/account` and `/delete-account` take a person who is not signed in to `/`.
 `/invitation` takes a signed-in person to `/`. Any other address leads to `/`.
@@ -79,6 +79,17 @@ page in the middle of such a step starts it again.
   its own version, consent to email use at the privacy notice's version, and
   the terms at theirs. If the API answers that they are out of date, the app
   reads the configuration again, clears the boxes and says so.
+- **The terms and the privacy notice can be opened from the sign-up, sign-in
+  and account screens** (spec `legal-documents`, "The documents can be
+  reached at any time"), at the addresses the configuration gives
+  (`documents.terms.url` and `documents.privacyNotice.url`), which are pages
+  of the public site. On web each opens in a new tab, so a half-filled form
+  stays as it is and nothing is written to the browser's storage; on Android
+  and iOS, in the device's browser (`src/components/AppLink.tsx`). When the
+  configuration has no documents, or an address that is not a web address,
+  no link is shown, and sign-up is unavailable. The sign-up screen also says
+  what to do if a document does not open: wait until it can be read, and
+  write to the contact address for a copy (`member.documents.cannotOpen`).
 
 ### Bringing a control into view
 
@@ -329,7 +340,10 @@ and move time themselves to test the ten minutes of a code.
 
 `src/test-support/screenCases.tsx` lists every screen, and each state of one
 that shows a message, with the steps that bring it up.
-`sign-in-accessibility.test.tsx` runs over that list: every control has a role
+`document-links.test.tsx` shows that each link to the terms and the privacy
+notice, on the sign-up, sign-in and account screens, opens the address the
+API served in the device's browser, and that none is shown when there are no
+documents. `sign-in-accessibility.test.tsx` runs over that list: every control has a role
 and a spoken name, messages about what is wrong are announced, touch targets
 are at least 48 by 48, and all text is shown in full at the largest font scale.
 
@@ -369,6 +383,10 @@ The others follow what a person does: `journeys.spec.ts` (signing up from the
 invitation link, signing in and out, deleting the account, each with axe on
 every screen, and again using only the keyboard), `forms.spec.ts` (messages
 beside fields, nothing typed lost, document links, the invitation address),
+`documents.spec.ts` (each document opening in a new tab from the sign-up,
+sign-in and account screens, the form as it was left on return, nothing in
+the browser's storage, what the sign-up screen says when a document does not
+open, and no link when the service serves no documents),
 `code-field.spec.ts` (the numeric keypad; the field and the main button
 staying in view when the keyboard opens; expiry by the screen's own clock),
 and the shell's own `start-up`, `cannot-connect`, `update-required` and

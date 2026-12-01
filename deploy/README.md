@@ -250,13 +250,38 @@ is not the repository's owner.
 From the repository root. Both builds use the root as their context.
 
 ```sh
-docker build --file deploy/api.Dockerfile --tag app-api .
+docker build --provenance=false --file deploy/api.Dockerfile --tag app-api .
 
 # One build argument to a line, read a line at a time (bash): a name of two
 # words holds a space.
 mapfile -t settings < <(node deploy/tools/settings.mjs build-args deploy/settings.env)
-docker build --file deploy/web.Dockerfile --tag app-web "${settings[@]}" .
+docker build --provenance=false --file deploy/web.Dockerfile --tag app-web "${settings[@]}" .
+
+# An image to test on this machine, with made-up settings and a .localhost
+# domain: its site shows the terms and the privacy notice as drafts.
+docker build --provenance=false --file deploy/web.Dockerfile --tag app-web:local \
+  --build-arg WEB_IMAGE_PURPOSE=checks "${settings[@]}" .
 ```
+
+- **What the web image is for: a deployment, or checks.** The build argument
+  `WEB_IMAGE_PURPOSE` (`tools/image-purpose.mjs`) is not a setting: the
+  settings file cannot hold it and the deploy workflow never passes it, so
+  an image built there is a **deployment's**, the default. Its site
+  publishes the terms and the privacy notice, and the build **stops**,
+  naming why and never a value, while a detail of the person responsible is
+  missing, a fact the notice uses is still to confirm, a document's version
+  is a draft, or `CONTACT_REPLY_DAYS` could be longer than the 30 days for a
+  full answer to a complaint (more than 21 working days). Today the facts
+  are not confirmed and the versions are drafts, so **no deployment's
+  image can be built yet**. CI and a developer build theirs with
+  `WEB_IMAGE_PURPOSE=checks`, which shows both documents as drafts, with a
+  statement saying so and no version, and which is refused for any domain
+  but `localhost` or a name under `.localhost`. `pnpm test:exports` builds
+  real exports both ways, under names with an apostrophe and with a letter
+  outside ASCII.
+- **No provenance record.** Every image build here and in the workflows
+  passes `--provenance=false`, so no attestation, which would record the
+  build's arguments, goes with an image to the registry.
 
 - **The API image is the same for every deployment.** It holds no setting but
   `HOST=0.0.0.0`, which is also why the development email sender can never
@@ -265,8 +290,9 @@ docker build --file deploy/web.Dockerfile --tag app-web "${settings[@]}" .
   the contact details and the name the product runs under are compiled into
   the member app and the site, and `DOMAIN` and `HSTS_MAX_AGE` are fixed in
   the image, so it needs no setting where it runs. The image CI tests is
-  built for `localhost` under the made-up name `Pilot Name`; the one that is
-  deployed is built from the same file with the real settings.
+  built for `localhost` under the made-up name `Pilot Name`, for checks; the
+  one that is deployed is built from the same file with the real settings,
+  as a deployment's.
 - The base images are pinned by digest and the Node version is the one in
   `.node-version`; `scripts/image-pinning.test.mjs` fails otherwise.
 

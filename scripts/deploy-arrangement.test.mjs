@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { apiVariables, readSettings } from '../deploy/tools/settings.mjs';
+import { apiVariables, readSettings, SETTING_NAMES } from '../deploy/tools/settings.mjs';
 import { documentVersionVariables } from '../packages/i18n/src/documents/versions.ts';
 import { en } from '../packages/i18n/src/en.ts';
 import { productNameProblem } from '../packages/i18n/src/product-name.ts';
@@ -1361,7 +1361,7 @@ describe('the workflows', () => {
   it('build the web image without a setting on a command line, and hold no secret of the running service', () => {
     const build = jobOf(deploy, 'build');
     assert.doesNotMatch(build, /--build-arg \w+=/);
-    assert.match(build, /docker build --quiet --file deploy\/web\.Dockerfile/);
+    assert.match(build, /docker build --quiet --provenance=false --file deploy\/web\.Dockerfile/);
     for (const workflow of [deploy, monitor, ci]) {
       assert.doesNotMatch(workflow, /secrets\.(DATABASE_URL|SIGN_IN_CODE_KEY|RESEND_API_KEY)/);
     }
@@ -1548,6 +1548,82 @@ describe('the workflows', () => {
     );
   });
 
+  // The security review of the name and city settings, 2026-11-30: an image
+  // build can attach a provenance attestation, which records the build's
+  // arguments and goes to the registry with the image. Every image build in
+  // a workflow switches it off.
+  it('attach no provenance record to any image they build', () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    let builds = 0;
+    for (const { file, text } of workflows) {
+      for (const [command] of text.matchAll(/docker build\b[^\n]*/g)) {
+        builds += 1;
+        assert.match(
+          command,
+          /^docker build (--quiet )?--provenance=false /,
+          `${file}: ${command}`,
+        );
+      }
+      assert.doesNotMatch(text, /docker buildx|--attest|--sbom|provenance=(true|mode)/, file);
+    }
+    // The two images in each of the deploy workflow and CI.
+    assert.equal(builds, 4);
+    assert.equal(
+      jobOf(deploy, 'build').match(/docker build --quiet --provenance=false /g)?.length,
+      2,
+    );
+  });
+
+  // Task 4.1 of add-terms-and-privacy-notice. CI builds its web image for
+  // checks, with made-up settings, so that its site shows the terms and the
+  // privacy notice as drafts; the deploy workflow never says what its image
+  // is for, so it is always a deployment's, which publishes them or stops.
+  it("build a deployment's web image in the deploy workflow, and an image for checks only in CI", () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    for (const { file, text } of workflows) {
+      const mentions = text
+        .split('\n')
+        .filter((line) => /WEB_IMAGE_PURPOSE/.test(line) && !line.trim().startsWith('#'))
+        .map((line) => line.trim());
+      assert.deepEqual(
+        mentions,
+        file === 'ci.yml' ? ['--build-arg WEB_IMAGE_PURPOSE=checks'] : [],
+        file,
+      );
+    }
+    assert.match(jobOf(ci, 'images'), /^ {10}--build-arg WEB_IMAGE_PURPOSE=checks$/m);
+    // Nothing in the deploy workflow can choose another purpose: not a
+    // build argument, not a variable or secret of that name, not an input.
+    const commands = deploy
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    assert.doesNotMatch(commands, /PURPOSE|=checks\b/);
+    assert.doesNotMatch(deploy, /--build-arg-file|--build-arg \$|BUILD_ARGS/);
+    // The image's own default is a deployment's, and the settings a deploy
+    // is given cannot hold a purpose.
+    assert.match(read('deploy/web.Dockerfile'), /^ARG WEB_IMAGE_PURPOSE=deployment$/m);
+    assert.equal(read('deploy/web.Dockerfile').match(/WEB_IMAGE_PURPOSE/g)?.length, 2);
+    assert.ok(!SETTING_NAMES.includes('WEB_IMAGE_PURPOSE'));
+    assert.doesNotMatch(read('deploy/settings.example.env'), /PURPOSE/);
+    // CI's image is built for a name no browser elsewhere can reach, which
+    // is the only kind an image for checks may have.
+    assert.match(jobOf(ci, 'images'), /^ {10}--build-arg DOMAIN=localhost$/m);
+    // And real exports under names with an apostrophe and a letter outside
+    // ASCII, with a deployment's site export that must stop, run in CI.
+    assert.match(jobOf(ci, 'tests'), /^ {8}run: pnpm test:exports$/m);
+    assert.match(
+      read('package.json'),
+      /"test:exports": "node --test [^"]*deploy\/test\/exports\.test\.mjs"/,
+    );
+  });
+
   it('publish the images where the server arrangement looks for them', () => {
     const build = jobOf(deploy, 'build');
     assert.match(build, /registry="ghcr\.io\/\$\{GITHUB_REPOSITORY_OWNER,,\}"/);
@@ -1581,7 +1657,10 @@ describe('the workflows', () => {
   });
 
   it('run the arrangement and the journey on the images the images job built, once', () => {
-    assert.equal(ci.match(/docker build --file deploy\/(api|web)\.Dockerfile/g)?.length, 2);
+    assert.equal(
+      ci.match(/docker build --provenance=false --file deploy\/(api|web)\.Dockerfile/g)?.length,
+      2,
+    );
     for (const job of ['arrangement', 'arrangement-webkit']) {
       assert.match(jobOf(ci, job), /^ {4}needs: images$/m);
       assert.match(jobOf(ci, job), /gh run download "\$GITHUB_RUN_ID" --name container-images/);

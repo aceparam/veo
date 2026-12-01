@@ -141,9 +141,12 @@ jobs:
 
       # `--quiet`: on success nothing of the build is printed. The label ties
       # the package to this repository, so that it shows up beside it.
+      # `--provenance=false`: no attestation is attached to the image, so
+      # nothing of the build, its arguments included, goes to the registry
+      # beside it.
       - name: Build the API image
         run: >-
-          docker build --quiet --file deploy/api.Dockerfile
+          docker build --quiet --provenance=false --file deploy/api.Dockerfile
           --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           --label "org.opencontainers.image.revision=$GITHUB_SHA"
           --tag "$REGISTRY/pilot-api:$GITHUB_SHA" .
@@ -153,7 +156,10 @@ jobs:
       # that is missing or unusable stops the build, named, without its value:
       # so does a product name that is the codename, pages that do not show
       # the name they were given, or a member app that does not hold the
-      # name of the person who runs the service.
+      # name of the person who runs the service. The image is always a
+      # deployment's (deploy/tools/image-purpose.mjs): nothing here says
+      # otherwise, so its site publishes the terms and the privacy notice,
+      # and the build stops while they cannot be published.
       - name: Build the web image
         env:
           DOMAIN: ${{ secrets.DOMAIN }}
@@ -169,7 +175,7 @@ jobs:
           DOCUMENT_PRIVACY_NOTICE_VERSION: ${{ vars.DOCUMENT_PRIVACY_NOTICE_VERSION }}
           DOCUMENT_AGE_DECLARATION_VERSION: ${{ vars.DOCUMENT_AGE_DECLARATION_VERSION }}
         run: >-
-          docker build --quiet --file deploy/web.Dockerfile
+          docker build --quiet --provenance=false --file deploy/web.Dockerfile
           --build-arg DOMAIN
           --build-arg PRODUCT_NAME
           --build-arg RESPONSIBLE_PERSON_NAME

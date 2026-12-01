@@ -520,7 +520,14 @@ the server is touched.
    such as `- PRODUCT_NAME is not set` or `- DOMAIN must be …` names the
    value in `pilot-settings` (step G.10, or the variables entered after it)
    that is missing or not allowed, without repeating it. Correct it there
-   and start again.
+   and start again. If it says the terms and the privacy notice **cannot be
+   published**, the lines under that say what is not ready: facts to
+   confirm, a draft version, or a detail of yours that is missing. Until you
+   have confirmed the facts and approved the text, that is expected, and
+   nothing can be deployed. **Read a failed build's log yourself before you
+   share any of it with anyone, the agent included**: it may show your name
+   or the domain in an escaped spelling, such as `D\x27Souza` or
+   `Ana\xefs`, which GitHub does not hide.
 3. It then stops and asks for a review. **Before you approve, check the
    images are private.** Your picture → **Your profile** → **Packages**. Two
    are listed, `pilot-api` and `pilot-web`, each marked **Private**. If one

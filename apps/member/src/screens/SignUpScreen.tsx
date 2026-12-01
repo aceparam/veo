@@ -251,6 +251,11 @@ export function SignUpScreen({
         </View>
       ))}
 
+      {/* Nobody should agree to a document they could not read. */}
+      <AppText testID="documents-cannot-open">
+        {t('member.documents.cannotOpen', { contactAddress: contact.email })}
+      </AppText>
+
       <FormMessage problem={problem} sending={sending ? sendingMessage : null} testID="sign-up" />
       <AppButton
         label={t('member.signUp.submit')}

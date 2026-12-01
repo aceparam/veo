@@ -6,6 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppButton } from '../components/AppButton';
 import { AppLink } from '../components/AppLink';
 import { AppText } from '../components/AppText';
+import { DocumentLinks } from '../components/DocumentLinks';
 import { FormMessage } from '../components/FormMessage';
 import { Screen } from '../components/Screen';
 import { useAnnounce } from '../components/ScreenAnnouncer';
@@ -28,11 +29,12 @@ export interface AccountScreenProps {
 /**
  * Everything the service holds for the person to see: the email address they
  * signed up with, the date they joined, and what they agreed to and when,
- * with the address to write to for a copy of it or with a question. From
- * here they can sign out or go on to delete the account.
+ * with links to read the terms and the privacy notice again and the address
+ * to write to for a copy of it or with a question. From here they can sign
+ * out or go on to delete the account.
  */
 export function AccountScreen({ account }: AccountScreenProps) {
-  const { contact, signOut } = useShell();
+  const { contact, documents, signOut } = useShell();
   const announce = useAnnounce();
   const { sending, sendingMessage, run } = useSubmission();
   const [problem, setProblem] = useState<string | null>(null);
@@ -72,6 +74,10 @@ export function AccountScreen({ account }: AccountScreenProps) {
           </AppText>
         </View>
       ))}
+
+      {/* What was agreed to can be read again at any time. Not shown when
+          the service has no documents to serve. */}
+      {documents ? <DocumentLinks documents={documents} /> : null}
 
       <AppText testID="account-contact">
         {t('member.account.contact', { contactAddress: contact.email })}

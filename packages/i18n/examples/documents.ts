@@ -7,6 +7,7 @@ import {
   documentParts,
   documentVersionVariables,
   documentWordCount,
+  publicationProblems,
   renderPrivacyNotice,
   renderTerms,
   versionStanding,
@@ -22,16 +23,15 @@ export function documentsFor(settings: Readonly<Record<string, string | undefine
     privacyNotice,
     terms,
     /**
-     * What a production build must refuse to go on with: a detail of the
-     * person responsible that no setting supplied, a fact the text uses
-     * that nobody has confirmed, or a version that is still a draft.
+     * What a build that publishes the documents refuses to go on with, one
+     * sentence each and never a value: a detail of the person responsible
+     * that no setting supplied, a fact the text uses that nobody has
+     * confirmed, a version that is still a draft, or a reply time that
+     * could be longer than the full answer to a complaint.
      */
-    notPublishable: [privacyNotice, terms].some(
-      (document) =>
-        document.placeholders.length > 0 ||
-        factsToConfirm(document.factIds).length > 0 ||
-        document.version.isDraft,
-    ),
+    notPublishable: publicationProblems(settings),
+    /** The facts that keep the privacy notice a draft. */
+    toConfirm: factsToConfirm(privacyNotice.factIds).map(({ fact }) => fact),
   };
 }
 

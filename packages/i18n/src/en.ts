@@ -60,6 +60,10 @@ export const en = {
   // Links to the documents, whose addresses come from the API.
   'member.documents.terms': 'Read the terms',
   'member.documents.privacyNotice': 'Read the full privacy notice',
+  // On the sign-up screen, under the links: what to do when a document does
+  // not open, so that nobody agrees to something they could not read.
+  'member.documents.cannotOpen':
+    'If a document does not open, wait until you can read it before you create your account. To ask for a copy, write to {contactAddress}.',
 
   // While a form is being sent, announced to screen readers.
   'member.form.sending': 'Sending. Please wait.',
@@ -275,6 +279,34 @@ export const en = {
   'site.landing.audience':
     'It is for people who are considering a voluntary exit, going through one, or have completed one.',
   'site.landing.status': 'We are getting {productName} ready. Please check back soon.',
+
+  // Public site: the landing page's links to the two documents.
+  'site.landing.documents.terms': 'Terms',
+  'site.landing.documents.privacyNotice': 'Privacy notice',
+
+  // Public site: the page around the terms and the privacy notice. The text of
+  // each document is rendered by `@app/i18n/documents` and is not here: these
+  // are the words of the page itself, which no version covers.
+  //
+  // Every build but the one that publishes the documents shows them as
+  // drafts: with this statement, and with no version presented as in force.
+  'site.document.draft.title': 'Draft, not the published document',
+  'site.document.draft.body':
+    'This text is a draft for checking. It is not in force and nobody has agreed to it. Words in square brackets are still to be filled in or confirmed.',
+  // Under the title of a published document. Dates are written out in full.
+  'site.document.version.inForce': 'Version {version}, in force since {date}.',
+  'site.document.version.takesEffect':
+    'Version {version}, published on {publishedDate}. It takes effect on {date}.',
+  'site.document.version.untilThen':
+    'Until then, version {previous} applies to members who joined before {publishedDate}. Anyone who joins from {publishedDate} agrees to this version.',
+  'site.document.contents': 'Contents',
+  'site.document.changeLog.heading': 'What changed',
+  'site.document.changeLog.version': 'Version {version}, from {date}',
+  'site.document.changeLog.draft': 'A draft',
+  'site.document.changeLog.agreedWording':
+    'The words a person agrees to when they join changed with it.',
+  'site.document.changeLog.freshAgreement': 'Members were asked to agree again before it applied.',
+  'site.document.homeLink': 'Go to the {productName} home page',
 
   // Public site: a path the site does not serve.
   'site.notFound.title': 'Page not found',

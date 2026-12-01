@@ -88,11 +88,14 @@ function main() {
     );
   }
   requireProductName(directory, settings.productName, en['product.name']);
+  // As the value of `responsibleName` in the configuration compiled into
+  // the app, and not merely somewhere: a short name is found inside any word.
   requireSettingReached(
     directory,
     RESPONSIBLE_PERSON_NAME_SETTING,
     settings.responsibleName,
     'Its sign-up screen would show a placeholder where it says who runs the service.',
+    'responsibleName',
   );
   requireNoDocumentWording(directory, documentsEn, en);
   requireNoDevelopmentAddress(directory);

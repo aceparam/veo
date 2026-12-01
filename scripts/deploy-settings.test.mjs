@@ -9,9 +9,11 @@ import { afterEach, describe, it } from 'node:test';
 import { parseEnv } from 'node:util';
 
 import {
+  decodeEntities,
   developmentAddressesIn,
   ExportError,
   readableTextOf,
+  requireDocumentPages,
   requireEveryPageNotIndexable,
   requireNoDevelopmentAddress,
   requireNoDocumentWording,
@@ -20,7 +22,14 @@ import {
   requireSettingReached,
   SEARCHABLE_LENGTH,
   searchableStretch,
+  writtenForms,
 } from '../deploy/tools/check-export.mjs';
+import {
+  DOCUMENTS_FOR_PURPOSE,
+  imagePurpose,
+  PURPOSE_ARGUMENT,
+  PurposeError,
+} from '../deploy/tools/image-purpose.mjs';
 import {
   apiVariables,
   DEFAULT_MINIMUM_VERSION,
@@ -324,7 +333,7 @@ describe('the deployment settings', () => {
       const text = readFileSync(path.join(root, 'deploy', 'tools', 'export-member.mjs'), 'utf8');
       assert.match(
         text,
-        /requireSettingReached\(\n\s+directory,\n\s+RESPONSIBLE_PERSON_NAME_SETTING,\n\s+settings\.responsibleName,/,
+        /requireSettingReached\(\n\s+directory,\n\s+RESPONSIBLE_PERSON_NAME_SETTING,\n\s+settings\.responsibleName,\n\s+'[^']+',\n\s+'responsibleName',\n\s+\);/,
       );
       assert.match(text, /requireNoDocumentWording\(directory, documentsEn, en\);/);
     });
@@ -817,6 +826,63 @@ describe('the checks on a finished export', () => {
     assert.throws(() => check({ 'a.png': 'Asha Example Person' }), ExportError);
   });
 
+  // The security review of the name and city settings, 2026-11-30: a real
+  // name holds an apostrophe or a letter outside ASCII, and the check must
+  // find it however the bundler writes it, or a deployment's first build
+  // stops. Metro writes "ï" as `\xef` (seen in a real export, 2026-12-01);
+  // deploy/test/exports.test.mjs builds real exports with such names.
+  it('find a name however a bundler writes a letter outside ASCII or an apostrophe', () => {
+    const forms = writtenForms("Anaïs D'Souza");
+    for (const form of [
+      "Anaïs D'Souza",
+      "Anaïs D\\'Souza",
+      "Ana\\xefs D'Souza",
+      "Ana\\xEFs D'Souza",
+      "Ana\\u00efs D'Souza",
+      "Ana\\u00EFs D\\'Souza",
+    ]) {
+      assert.ok(forms.includes(form), form);
+    }
+    // Above the basic plane: the two halves, or one escape with braces.
+    assert.ok(writtenForms('A\u{1d49c}').includes('A\\ud835\\udc9c'));
+    assert.ok(writtenForms('A\u{1d49c}').includes('A\\u{1d49c}'));
+    // A letter that does not fit in two digits is never written with them.
+    assert.ok(!writtenForms('Aśa').some((form) => form.includes('\\x')));
+  });
+
+  // The stronger form the arrangement test uses: the name as the value of
+  // `responsibleName` in the configuration compiled into the app, not
+  // anywhere at all, which a short name would always be.
+  it('look for the name as the value of its key in the compiled configuration, when told the key', () => {
+    const consequence = 'Its sign-up screen would show a placeholder.';
+    const check = (text, name) =>
+      requireSettingReached(
+        exportWith({ 'a.js': text }),
+        'RESPONSIBLE_PERSON_NAME',
+        name,
+        consequence,
+        'responsibleName',
+      );
+    // As Metro writes it: JSON inside a string, its quotation marks escaped.
+    assert.doesNotThrow(() =>
+      check(
+        'x="{\\"productName\\":\\"Example Name\\",\\"responsibleName\\":\\"Rhea D\'Souza\\"}"',
+        "Rhea D'Souza",
+      ),
+    );
+    assert.doesNotThrow(() =>
+      check('x="{\\"responsibleName\\":\\"Ana\\xefs Example\\"}"', 'Anaïs Example'),
+    );
+    // Found elsewhere, or as the start of a longer value, is not enough.
+    for (const [text, name] of [
+      ['var a="Rhea"; x={"responsibleName":"Asha Example"}', 'Rhea'],
+      ['x={"responsibleName":"Rhea D\'Souza"}', 'Rhea'],
+      ['x={"productName":"Rhea"}', 'Rhea'],
+    ]) {
+      assert.throws(() => check(text, name), ExportError, text);
+    }
+  });
+
   // The member app links to the terms and the privacy notice and never
   // shows them. Their wording is a catalogue of its own, which the app does
   // not import (task D of the fixes to the drafted text): this is what
@@ -887,5 +953,170 @@ describe('the checks on a finished export', () => {
         /could not be made/,
       );
     });
+  });
+});
+
+// Task 4.1 of add-terms-and-privacy-notice: a deployment's web image
+// publishes the terms and the privacy notice, or its build stops; an image
+// built for checks, by CI or a developer, shows them as drafts.
+describe('what a web image is built for', () => {
+  it("is a deployment's unless the build says otherwise", () => {
+    for (const environment of [{}, { [PURPOSE_ARGUMENT]: '' }, { [PURPOSE_ARGUMENT]: ' ' }]) {
+      assert.equal(imagePurpose(environment, 'example.com'), 'deployment');
+    }
+    assert.equal(imagePurpose({ [PURPOSE_ARGUMENT]: 'deployment' }, 'example.com'), 'deployment');
+    assert.equal(DOCUMENTS_FOR_PURPOSE.deployment, 'published');
+    assert.equal(DOCUMENTS_FOR_PURPOSE.checks, 'draft');
+  });
+
+  it('may be checks only for a domain that nothing but this machine answers to', () => {
+    for (const domain of ['localhost', 'pilot.localhost', 'a.b.localhost']) {
+      assert.equal(imagePurpose({ [PURPOSE_ARGUMENT]: 'checks' }, domain), 'checks', domain);
+    }
+    for (const domain of [
+      'example.com',
+      'localhost.example.com',
+      'notlocalhost',
+      'x.localhost.com',
+    ]) {
+      assert.throws(
+        () => imagePurpose({ [PURPOSE_ARGUMENT]: 'checks' }, domain),
+        (error) => {
+          assert.ok(error instanceof PurposeError);
+          assert.match(error.message, /refused for a domain other than localhost/);
+          assert.ok(!error.message.includes(domain), 'the message repeats the domain');
+          return true;
+        },
+        domain,
+      );
+    }
+  });
+
+  it('is nothing else', () => {
+    for (const value of ['check', 'Checks', 'draft', 'production', 'published']) {
+      assert.throws(
+        () => imagePurpose({ [PURPOSE_ARGUMENT]: value }, 'localhost'),
+        /WEB_IMAGE_PURPOSE must be "deployment" or "checks"/,
+        value,
+      );
+    }
+  });
+
+  it('decides how the site export presents the documents, and is never a setting of a deployment', () => {
+    const text = readFileSync(path.join(root, 'deploy', 'tools', 'export-site.mjs'), 'utf8');
+    assert.match(text, /const purpose = imagePurpose\(process\.env, settings\.domain\);/);
+    assert.match(text, /SITE_DOCUMENTS: DOCUMENTS_FOR_PURPOSE\[purpose\],/);
+    assert.match(text, /draft: purpose === 'checks',/);
+    // After the environment, so that nothing there can choose otherwise.
+    assert.ok(
+      text.indexOf('...process.env,') < text.indexOf('SITE_DOCUMENTS: DOCUMENTS_FOR_PURPOSE'),
+    );
+    assert.ok(!SETTING_NAMES.includes(PURPOSE_ARGUMENT));
+    assert.ok(!(PURPOSE_ARGUMENT in imageBuildArguments(readSettings(valid))));
+    // And the site reads the setting by that name.
+    assert.match(
+      readFileSync(path.join(root, 'apps', 'site', 'src', 'documents.ts'), 'utf8'),
+      /export const DOCUMENTS_MODE_SETTING = 'SITE_DOCUMENTS';/,
+    );
+  });
+});
+
+describe('the check of the document pages in the site export', () => {
+  const directories = [];
+  afterEach(() => {
+    for (const directory of directories.splice(0))
+      rmSync(directory, { recursive: true, force: true });
+  });
+  function exportWith(files) {
+    const directory = mkdtempSync(path.join(tmpdir(), 'document-pages-test-'));
+    directories.push(directory);
+    for (const [name, text] of Object.entries(files))
+      writeFileSync(path.join(directory, name), text);
+    return directory;
+  }
+  const statement = en['site.document.draft.title'];
+  // React writes an apostrophe in text as a character reference.
+  const page = (draft) =>
+    `<html><body><main>${draft ? `<p><strong>${statement}</strong></p>` : ''}<h1>Terms</h1><p>Run by Rhea D&#x27;Souza, in Anaïs Town, India. Write to help@example.com.</p></main><script>self.x="Rhea D'Souza"</script></body></html>`;
+  const details = [
+    ['RESPONSIBLE_PERSON_NAME', "Rhea D'Souza"],
+    ['RESPONSIBLE_PERSON_CITY', 'Anaïs Town'],
+    ['CONTACT_EMAIL', 'help@example.com'],
+  ];
+  const options = (draft) => ({
+    pages: ['terms.html', 'privacy.html'],
+    details,
+    draftStatement: statement,
+    draft,
+  });
+
+  it('reads a page as a browser shows it', () => {
+    assert.equal(
+      decodeEntities('D&#x27;Souza &amp; D&#39;Souza &lt;b&gt; &quot;x&quot; &copy;'),
+      'D\'Souza & D\'Souza <b> "x" &copy;',
+    );
+    assert.match(readableTextOf(page(false)), /Rhea D'Souza, in Anaïs Town/);
+  });
+
+  it('accepts both pages saying the details as text, presented as the purpose says', () => {
+    for (const draft of [true, false]) {
+      const directory = exportWith({ 'terms.html': page(draft), 'privacy.html': page(draft) });
+      assert.doesNotThrow(() => requireDocumentPages(directory, options(draft)));
+    }
+  });
+
+  it('refuses a missing page, a detail that is not shown, and a draft presented as published or the reverse, naming no value', () => {
+    const cases = [
+      [{ 'terms.html': page(true) }, true, /there is no privacy\.html/],
+      [
+        { 'terms.html': page(true).replace('Anaïs Town', '[city]'), 'privacy.html': page(true) },
+        true,
+        /terms\.html does not show the value of RESPONSIBLE_PERSON_CITY/,
+      ],
+      // Only in a script, where no person reads it.
+      [
+        {
+          'terms.html': page(true).replace('Rhea D&#x27;Souza', '[full name]'),
+          'privacy.html': page(true),
+        },
+        true,
+        /terms\.html does not show the value of RESPONSIBLE_PERSON_NAME/,
+      ],
+      [
+        { 'terms.html': page(false), 'privacy.html': page(true) },
+        true,
+        /terms\.html does not say that it is a draft/,
+      ],
+      [
+        { 'terms.html': page(false), 'privacy.html': page(true) },
+        false,
+        /privacy\.html says that it is a draft/,
+      ],
+    ];
+    for (const [files, draft, expected] of cases) {
+      assert.throws(
+        () => requireDocumentPages(exportWith(files), options(draft)),
+        (error) => {
+          assert.ok(error instanceof ExportError);
+          assert.match(error.message, expected);
+          assert.match(error.message, /Nothing is shipped from it\.$/);
+          for (const [, value] of details) assert.ok(!error.message.includes(value), value);
+          return true;
+        },
+      );
+    }
+  });
+
+  it('is made by the site export on both pages, with the name, the city and the contact address', () => {
+    const text = readFileSync(path.join(root, 'deploy', 'tools', 'export-site.mjs'), 'utf8');
+    assert.match(text, /requireDocumentPages\(directory, \{/);
+    for (const detail of [
+      /\[RESPONSIBLE_PERSON_NAME_SETTING, settings\.responsibleName\]/,
+      /\[RESPONSIBLE_PERSON_CITY_SETTING, settings\.responsibleCity\]/,
+      /\['CONTACT_EMAIL', settings\.contactEmail\]/,
+    ]) {
+      assert.match(text, detail);
+    }
+    assert.match(text, /pages: Object\.values\(DOCUMENT_PATHS\)/);
   });
 });

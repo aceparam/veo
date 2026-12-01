@@ -27,6 +27,7 @@ export {
   privacyNoticeStatedNumbers,
   renderPrivacyNotice,
 } from './privacy-notice.ts';
+export { longestDaysToReply, publicationProblems } from './publication.ts';
 export type {
   Block,
   DocumentPart,
