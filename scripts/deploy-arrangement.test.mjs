@@ -89,12 +89,15 @@ describe('the container arrangement the server runs', () => {
     const operator = read('deploy/server/operator');
     const shown = operator.indexOf('given | run members:notify "${options[@]}" --dry-run');
     const asked = operator.indexOf("ask 'Type SEND in capital letters");
-    const sent = operator.indexOf('given | notify "${options[@]}" --confirmed');
+    const sent = operator.indexOf('given | notify "${options[@]}" "${confirmations[@]}"');
+    assert.match(operator, /confirmations=\(--confirmed\)\n/);
+    // A new wording is sent only after AGAIN, or --new-wording where nobody is asked.
+    assert.match(operator, /\[\[ "\$REPLY_LINE" != AGAIN \]\]/);
     assert.ok(shown !== -1 && shown < asked && asked < sent, 'shown, then asked, then sent');
     assert.match(operator, /\[\[ "\$REPLY_LINE" != SEND \]\]/);
     // And nothing typed after the command reaches it but a fixed word, a
     // date or a name of plain letters and digits.
-    assert.doesNotMatch(operator, /--confirmed\)/);
+    assert.doesNotMatch(operator, /^\s*--confirmed\)/m, 'the operator cannot type --confirmed');
   });
 
   it('lets no container leave a copy of its memory behind when it crashes', () => {

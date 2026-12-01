@@ -2292,6 +2292,16 @@ What it does, whatever the kind:
 - It **shows the email first**, and the number of members it goes to, then
   asks `Type SEND in capital letters to send it, or anything else to stop:`.
   Anything else sends nothing. `--dry-run` shows the email and stops.
+- **If the same notice went out before in other words**, it says so before
+  you type anything: `WARNING: a notice of this kind for the same date was
+already run in other words. It reached N members; …`. This happens when a
+  message, a setting (the name, the contact address, a document's address)
+  or a breach sentence changed between two runs. The new one is a separate
+  notice and goes to **every member again**, those who already have the
+  earlier one included. Usually you want to finish the earlier one instead:
+  run it exactly as before, with the same `--sooner` and, for a breach, the
+  same words. If you do mean everyone to get the new words, after `SEND` it
+  asks you to type `AGAIN`. Anything else sends nothing.
 - The words are fixed. You give the kind and a few values: dates as
   `2026-12-20`, which document, why a change comes sooner. A breach notice
   and a company taking over also ask for a line or two, which may hold only
@@ -2312,7 +2322,8 @@ What it does, whatever the kind:
   with the same values and, for a breach, the same words. It sends only to
   those it did not reach, and never twice to anyone. A member who joined
   after the first run is not sent it. Where the email service gave no
-  answer, the email may have arrived; it is sent again only if you add
+  answer, or answered that it was busy with the same email or failed on its
+  side, the email may have arrived; it is sent again only if you add
   `--include-uncertain`, and the email service then drops a repeat made
   within a day of the first attempt.
 - Which notices each member was sent is kept with their account, and goes
@@ -2403,7 +2414,9 @@ Each is 20 to 400 characters and ends with a full stop. Never a member's
 name or address, and nothing you do not know. The email adds, in fixed
 words, what it may mean for the member and what they can do. Read the email
 it shows you in full before typing `SEND`. To send it again to those it did
-not reach, type the two answers exactly as before.
+not reach, type the two answers exactly as before. If you type them
+differently, it warns you that this is a new notice for everyone and asks
+for `AGAIN`: type anything else and start again with the earlier words.
 
 ### 22.8 The pilot ends
 
@@ -2416,15 +2429,17 @@ deleted that day and where the privacy notice says what is kept afterwards.
 
 Bad:
 
-| It says                                                                         | What to do                                                                                                                                       |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Stopped. Nothing was sent.`                                                    | You typed something other than `SEND`.                                                                                                           |
-| `--date must be <a date> or later: …`                                           | The notice the documents promise is longer. Choose a later day, or, if it truly cannot wait, say why with `--sooner`.                            |
-| `It may hold only letters …`, `It must end with a full stop.`                   | A typed line was refused, and not repeated. Type it again within the rules.                                                                      |
-| `Refused: this run would send N emails, …`                                      | Nothing was sent. Run the same command tomorrow.                                                                                                 |
-| `Nothing to send: every member this notice is for has been sent it.`            | It had already reached everybody. Nothing more to do.                                                                                            |
-| `Sent: … Not sent: 1 …` or `No answer, so not known: 1`                         | Run the same command again later (above). If it keeps failing, look at the email service's dashboard: an address may be on its do-not-send list. |
-| `This notice points to a document, and the service has no document addresses …` | The document settings are not set (section 3.5): nobody can sign up either. Set them first.                                                      |
+| It says                                                                             | What to do                                                                                                                                            |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Stopped. Nothing was sent.`                                                        | You typed something other than `SEND` (or `AGAIN`).                                                                                                   |
+| `WARNING: a notice of this kind for the same date was already run in other words …` | The words differ from an earlier run. Run the earlier one again exactly as before, or type `AGAIN` after `SEND` if everyone should get the new words. |
+| `Refused: the same notice went out before in other words …`                         | You ran it without a terminal. Nothing was sent. Add `--new-wording` only if everyone should get the new words.                                       |
+| `--date must be <a date> or later: …`                                               | The notice the documents promise is longer. Choose a later day, or, if it truly cannot wait, say why with `--sooner`.                                 |
+| `It may hold only letters …`, `It must end with a full stop.`                       | A typed line was refused, and not repeated. Type it again within the rules.                                                                           |
+| `Refused: this run would send N emails, …`                                          | Nothing was sent. Run the same command tomorrow.                                                                                                      |
+| `Nothing to send: every member this notice is for has been sent it.`                | It had already reached everybody. Nothing more to do.                                                                                                 |
+| `Sent: … Not sent: 1 …` or `No answer, so not known: 1`                             | Run the same command again later (above). If it keeps failing, look at the email service's dashboard: an address may be on its do-not-send list.      |
+| `This notice points to a document, and the service has no document addresses …`     | The document settings are not set (section 3.5): nobody can sign up either. Set them first.                                                           |
 
 ## 23. What the documents promise, and how you keep each promise
 
