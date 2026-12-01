@@ -576,17 +576,45 @@ describe('members:notify', () => {
         /no later than that/,
       ],
       [['--kind', 'document-change', '--date', '2026-12-20'], /needs --document/],
+      // A rename is an ordinary change (decided by the founder on
+      // 2026-12-01): 14 days, unless sooner says why.
+      [
+        ['--kind', 'name-change', '--new-name', 'Better Name', '--date', '2026-12-01'],
+        /2026-12-15 or later/,
+      ],
+      [
+        ['--kind', 'name-change', '--new-name', 'Better Name', '--date', '2026-12-14'],
+        /--date must be 2026-12-15 or later: members are told of a change of name at least 14 days before/,
+      ],
+      [['--kind', 'name-change', '--new-name', 'Better Name', '--date', '2026-12-15'], null],
       [
         [
           '--kind',
           'name-change',
-          '--date',
-          '2026-12-20',
           '--new-name',
-          'Pilot Name',
+          'Better Name',
+          '--date',
+          '2026-12-01',
           '--sooner',
           'law',
         ],
+        null,
+      ],
+      [
+        [
+          '--kind',
+          'name-change',
+          '--new-name',
+          'Better Name',
+          '--date',
+          '2026-11-30',
+          '--sooner',
+          'safety',
+        ],
+        /today or later/,
+      ],
+      [
+        ['--kind', 'breach', '--date', '2026-12-01', '--sooner', 'law'],
         /does not take --sooner/,
       ],
       [['--kind', 'nothing'], /--kind must be one of/],
@@ -627,7 +655,7 @@ describe('members:notify', () => {
 describe('the wording of each notice', () => {
   const requests: NoticeRequest[] = [
     { kind: 'document-change', document: 'privacy-notice', date: '2026-12-20', sooner: 'safety' },
-    { kind: 'name-change', date: '2026-12-20', newName: 'Better Name' },
+    { kind: 'name-change', date: '2026-12-20', newName: 'Better Name', sooner: null },
     { kind: 'email-service-change', date: '2026-12-20', sooner: null },
     { kind: 'retention-change', date: '2026-12-20', sooner: 'law' },
     {
@@ -671,6 +699,23 @@ describe('the wording of each notice', () => {
       expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     },
   );
+
+  it('says why a new name comes sooner than 14 days, only when it does, in the words of any change', () => {
+    const ordinary = renderNotice(
+      { kind: 'name-change', date: '2026-12-20', newName: 'Better Name', sooner: null },
+      context,
+    );
+    const sooner = renderNotice(
+      { kind: 'name-change', date: '2026-12-05', newName: 'Better Name', sooner: 'law' },
+      context,
+    );
+    expect(ordinary.text).not.toContain('sooner than usual');
+    const paragraphs = sooner.text.split('\n\n');
+    expect(paragraphs[1]).toBe(
+      'Pilot Name is a temporary name. From 5 December 2026 the service will be called Better Name.',
+    );
+    expect(paragraphs[2]).toBe(noticesEn['notice.sooner.law']);
+  });
 
   it('says what the privacy notice promises after a breach: what happened, what it may mean, what we do, what you can do', () => {
     const breach = requests.at(-1) as NoticeRequest;

@@ -253,10 +253,31 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     expect(noticeLines).toContain('Sent: 0. Not sent: 0. No answer, so not known: 2.');
     expect(noticeLines).toContain('Sent: 2. Not sent: 0. No answer, so not known: 0.');
 
+    // The operator counts the accounts and the open invitations before
+    // inviting anyone: counts only, never an address, a code, a label or an
+    // identifier; and, by mistake, with an address typed after it.
+    const counted = [
+      await runCommand(testApp, ['members:count']),
+      await runCommand(testApp, ['members:count', RAVI]),
+    ];
+    expect(counted.map((command) => command.exitCode)).toEqual([0, 1]);
+    expect(counted[0]?.printed.join('\n')).toMatch(/^Accounts: \d+, of which suspended: \d+\./);
+    const identifiers = await db.execute<{ id: string }>(
+      sql`select id::text as id from member union all select id::text from invitation`,
+    );
+    expect(identifiers.rows.length).toBeGreaterThan(2);
+    for (const command of counted) {
+      const printed = [...command.printed, ...command.complaints, ...command.asked].join('\n');
+      for (const { id } of identifiers.rows) expect(printed).not.toContain(id);
+      expect(printed).not.toContain('pilot-1');
+      expect(printed).not.toContain('@');
+    }
+
     // The operator suspends, restores, ends sessions and deletes, with the
     // address on standard input; and, by mistake, with it on the command line.
     const commands = [
       ...noticeRuns,
+      ...counted,
       await runCommand(testApp, ['account:suspend'], RAVI),
       await runCommand(testApp, ['account:restore'], RAVI),
       await runCommand(testApp, ['account:end-sessions'], RAVI),
@@ -272,7 +293,9 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       await runCommand(testApp, ['data:purge']),
       revoked,
     ];
-    expect(commands.slice(noticeRuns.length).map((command) => command.exitCode)).toEqual([
+    expect(
+      commands.slice(noticeRuns.length + counted.length).map((command) => command.exitCode),
+    ).toEqual([
       0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0,
     ]);
 

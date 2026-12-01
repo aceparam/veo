@@ -851,6 +851,7 @@ describe('the operator command line', () => {
       'data:purge',
       'invite:create',
       'invite:revoke',
+      'members:count',
       'members:notify',
     ]);
     for (const command of operatorCommands) expect(USAGE).toContain(command);
