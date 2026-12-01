@@ -8,6 +8,9 @@
 #   pilot-operator members:count
 #   pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
 #
+# `data:purge` and `members:count` take nothing after them and ask for
+# nothing.
+#
 # What each command does is in apps/api/README.md, under "Operator commands".
 #
 # AN EMAIL ADDRESS OR AN INVITATION CODE IS NEVER TYPED AFTER THE COMMAND.
@@ -41,9 +44,17 @@
 # add-terms-and-privacy-notice): the command explains why and asks for the
 # word FOUNDER. So on a terminal the command is given a terminal of its own
 # to ask on. Where nobody can be asked, it needs `--founder-only`, which
-# this script passes on.
+# this script passes on. Before it runs `invite:create`, this script asks
+# the command whether the gate is on (`--gate`, which creates nothing), and
+# when an invitation was made under it, writes one line to the system
+# journal (`journalctl -t pilot-invitations`): the event, the count and how
+# the founder said so (the word or the option). Never a code, a link or a
+# label (the compliance review of task 3.6).
 #
-# `members:notify` SENDS EVERY MEMBER ONE EMAIL (task 5.1). This script asks
+# `members:notify` SENDS EVERY MEMBER ONE EMAIL (task 5.1), and a breach
+# notice one to every former member whose closed-account record is kept
+# too. A change to a document takes no `--date`: its date is the day the
+# configured version takes effect, from the catalogue. This script asks
 # for the sentences a breach notice needs and a company's postal address,
 # never taken after the command; shows the email and the number of members
 # with a dry run, in a container whose output is stored nowhere; asks for
@@ -76,15 +87,15 @@ Usage:
   pilot-operator data:purge
   pilot-operator members:count
   pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
-      --kind document-change --document terms|privacy-notice --date D [--sooner R]
+      --kind document-change --document terms|privacy-notice [--sooner R]
       --kind name-change --new-name N --date D [--sooner R]
-      --kind email-service-change --date D [--sooner R]
-      --kind retention-change --date D [--sooner R]
       --kind company-takeover --company N --date D
-      --kind pilot-ending --date D [--sooner R]
+      --kind pilot-ending --date D [--sooner R|pilot-cannot-continue]
       --kind restore --date D --since D
       --kind breach --date D
       D is a date such as 2026-12-20. R is safety, law or company-failed.
+      A document change takes its date from the configured version.
+      A breach notice also goes to every former member whose record is kept.
 
 An email address, an invitation code or an invitation's label is never
 typed after the command: you are asked for it. `--label` takes nothing after
@@ -133,6 +144,7 @@ needs=''
 options=()
 wants_label=0
 founder_only=0
+count_given=''
 notice_lines=()
 notice_dry_run=0
 notice_new_wording=0
@@ -147,6 +159,7 @@ case "$command" in
           [[ $# -ge 2 ]] || usage
           [[ "$2" =~ ^([1-9]|[1-4][0-9]|50)$ ]] || bad_count
           options+=("$1" "$2")
+          count_given="$2"
           counted=1
           shift 2
           ;;
@@ -177,7 +190,7 @@ case "$command" in
       case "$1" in
         --kind)
           [[ $# -ge 2 ]] || usage
-          [[ "$2" =~ ^(document-change|name-change|email-service-change|retention-change|company-takeover|pilot-ending|restore|breach)$ ]] || usage
+          [[ "$2" =~ ^(document-change|name-change|company-takeover|pilot-ending|restore|breach)$ ]] || usage
           kind="$2"
           options+=("$1" "$2")
           shift 2
@@ -193,7 +206,7 @@ case "$command" in
           shift 2
           ;;
         --sooner)
-          [[ $# -ge 2 && "$2" =~ ^(safety|law|company-failed)$ ]] || usage
+          [[ $# -ge 2 && "$2" =~ ^(safety|law|company-failed|pilot-cannot-continue)$ ]] || usage
           options+=("$1" "$2")
           shift 2
           ;;
@@ -225,7 +238,11 @@ case "$command" in
   *) usage ;;
 esac
 if [[ "$command" != invite:create && "$command" != members:notify && $# -gt 0 ]]; then
-  echo "Nothing is typed after \"$command\". You will be asked for what it acts on." >&2
+  if [[ -z "$needs" ]]; then
+    echo "Nothing is typed after \"$command\". It takes nothing and asks for nothing: type it by itself." >&2
+  else
+    echo "Nothing is typed after \"$command\". You will be asked for what it acts on." >&2
+  fi
   exit 2
 fi
 
@@ -334,14 +351,43 @@ if [[ "$command" == members:notify ]]; then
   exit 0
 fi
 
+if [[ "$command" == invite:create ]]; then
+  # Whether an invitation may only be for the founder right now: one fixed
+  # line, and nothing is created.
+  gate="$(run invite:create --gate < /dev/null)" || {
+    echo "Could not tell whether invitations are for the founder alone. Nothing was created." >&2
+    exit 1
+  }
+  case "$gate" in
+    'founder-only: yes') gated=1 ;;
+    'founder-only: no') gated=0 ;;
+    *)
+      echo "Could not tell whether invitations are for the founder alone. Nothing was created." >&2
+      exit 1
+      ;;
+  esac
+  created=0
+  if [[ "$founder_only" -eq 0 && -t 0 ]]; then
+    # The command may need to ask for FOUNDER: give it a terminal.
+    run_on_terminal "$command" "${options[@]}" || created=$?
+  else
+    run "$command" "${options[@]}" < /dev/null || created=$?
+  fi
+  if [[ "$created" -eq 0 && "$gated" -eq 1 ]]; then
+    # The record that an invitation was made while invitations were for
+    # the founder alone: fixed words and the count, never a code, a link
+    # or a label.
+    if [[ "$founder_only" -eq 1 ]]; then said=option; else said=word; fi
+    logger --tag "${COMPOSE_PROJECT_NAME}-invitations" \
+      "{\"event\":\"founder_only_invitation\",\"count\":${count_given},\"saidBy\":\"${said}\"}" ||
+      echo "WARNING: the line that records this invitation could not be written to the system journal. Write the date in your notes." >&2
+  fi
+  exit "$created"
+fi
+
 case "$needs" in
   '')
-    if [[ "$command" == invite:create && "$founder_only" -eq 0 && -t 0 ]]; then
-      # The command may need to ask for FOUNDER: give it a terminal.
-      run_on_terminal "$command" "${options[@]:+${options[@]}}"
-    else
-      run "$command" "${options[@]:+${options[@]}}" < /dev/null
-    fi
+    run "$command" < /dev/null
     ;;
   code)
     ask 'Invitation code or link (not shown while you type): ' hidden

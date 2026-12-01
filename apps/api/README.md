@@ -72,7 +72,7 @@ pnpm --filter @app/api invite:create --count 1 --founder-only
 curl -i http://127.0.0.1:3001/v1/sign-in/codes \
   -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
   -H 'Content-Type: application/json' \
-  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-5","terms":"draft-2"}}}'
+  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-6","terms":"draft-3"}}}'
 
 # 3. Read the six digits from the development_email line the service printed,
 #    and exchange them for a session. Replace CODE.
@@ -517,17 +517,18 @@ and people will soon be refused. With no header configured, which only the
 
 ### What is stored, and for how long
 
-| Record           | Holds                                                                                            | Deleted                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| `member`         | Email address, status (`active` or `suspended`), date of joining.                                | When the account is deleted.                                  |
-| `agreement`      | The three agreements: kind, version shown, time.                                                 | With the member.                                              |
-| `session`        | Hash of the secret, channel, kind of client, start, last use, expiry. No address, no device.     | With the member; otherwise 30 days after it ended or expired. |
-| `sign_in_code`   | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours (see below). |
-| `invitation`     | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
-| `rate_limit`     | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                  |
-| `account_event`  | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
-| `member_notice`  | Which notice `members:notify` sent to which account, when it was first run, tried and accepted.  | With the member. Nothing about the person but the identifier. |
-| `closed_account` | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
+| Record                 | Holds                                                                                            | Deleted                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `member`               | Email address, status (`active` or `suspended`), date of joining.                                | When the account is deleted.                                  |
+| `agreement`            | The three agreements: kind, version shown, time.                                                 | With the member.                                              |
+| `session`              | Hash of the secret, channel, kind of client, start, last use, expiry. No address, no device.     | With the member; otherwise 30 days after it ended or expired. |
+| `sign_in_code`         | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours (see below). |
+| `invitation`           | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
+| `rate_limit`           | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                  |
+| `account_event`        | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
+| `member_notice`        | Which notice `members:notify` sent to which account, when it was first run, tried and accepted.  | With the member. Nothing about the person but the identifier. |
+| `closed_account`       | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
+| `former_member_notice` | Which breach notice `members:notify` sent to which closed-account record, and when.              | With the closed-account record.                               |
 
 **Purging.** Whatever is past its time is deleted, one statement per table,
 on three occasions:
@@ -942,13 +943,23 @@ It prints nothing it did not print before, and nothing about anyone. Once
 the documents are published at the configured versions and every fact is
 confirmed, none of this happens: nothing has to be switched off.
 
+`invite:create --gate`, with nothing else, prints `founder-only: yes` or
+`founder-only: no` and creates nothing. The server's wrapper asks it before
+it runs `invite:create`, and when an invitation was made while the gate was
+on, writes one line to the system journal (`pilot-invitations`): the event
+`founder_only_invitation`, the count, and whether the founder said so with
+the word or the option. Never a code, a link or a label (the compliance
+review of task 3.6).
+
 ### Telling every member
 
 `members:notify` sends every member one email, to them alone, for each
 thing the terms and the privacy notice promise to tell members by email
-(task 5.1): `document-change`, `name-change`, `email-service-change`,
-`retention-change`, `company-takeover`, `pilot-ending`, `restore` (after
-which a deletion could not be repeated) and `breach`. `pnpm --filter
+(task 5.1): `document-change`, `name-change`, `company-takeover`,
+`pilot-ending`, `restore` (after which a deletion could not be repeated)
+and `breach`. A new email service or a changed period is a
+`document-change` of the privacy notice, whose change-log line says what
+is changing (the second review of task 3.6). `pnpm --filter
 @app/api members:notify` with no `--kind` lists what each takes;
 `deploy/RUNBOOK.md`, section 22, says when to send each.
 
@@ -957,8 +968,16 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   sent it, the contact address and reply time. Plain text; the only links
   are the documents' pages (`DOCUMENT_TERMS_URL`,
   `DOCUMENT_PRIVACY_NOTICE_URL`). The operator gives typed values: dates,
-  which document, why a change comes sooner (`--sooner safety|law|company-failed`),
+  which document, why a change comes sooner (`--sooner safety|law|company-failed`,
+  and for the end of the pilot alone `pilot-cannot-continue`),
   a new name or a company's name held to the rule for `PRODUCT_NAME`. A
+  change to a document takes no date: it announces the version the service
+  is configured with (`DOCUMENT_TERMS_VERSION` or
+  `DOCUMENT_PRIVACY_NOTICE_VERSION`), takes effect on that version's
+  `effectiveDate` in `packages/i18n/src/documents/versions.ts`, and says
+  what is changing in its `whatChanged` line. It is refused for a draft (no
+  date), a version that needs members to agree again in the app, a
+  correction (sent to nobody) and a version the build does not hold. A
   breach notice takes two sentences, and a company taking over a postal
   address, each read from standard input (never the command line) and held
   to tight rules (`noticeTextProblem`: 20 to 400 characters, letters,
@@ -966,11 +985,22 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   address); a refusal never repeats them. A date shorter than the notice
   the documents promise (14 days for a change, a new name included, 30 for
   a company or the end of the pilot) is refused unless `--sooner` says why.
+  The days are counted from the first day a notice of the same kind,
+  document and date was run, in any words, so that a run again on a later
+  day to reach those the first missed is not refused, and the refusal
+  never suggests `--sooner` as a way past it.
   A new name is an ordinary change (decided by the founder on 2026-12-01):
   `name-change` takes `--sooner` like `document-change`, and the email then
   says why it comes sooner.
 - **Recipients**: every account, suspended ones included; one email each,
   never a shared list. No address is printed, logged or put in an error.
+  A breach notice also goes to every former member (decided by the founder
+  on 2026-12-01): one email to each address in a closed-account record not
+  yet past its time, the latest record where an address has several, and
+  none to an address that has an account again. Their email has its own
+  words (`notice.formerMember.*`, `notice.breach.formerMember.*`): what the
+  closed-account record holds, and no account to delete. They are counted
+  apart in what the command prints and in the record of the run.
 - **Confirmation**: `--dry-run` shows the email and the number of members
   and sends nothing. Otherwise, at a terminal it shows the email and asks
   for `SEND`; where it cannot ask, it needs `--confirmed`.
@@ -994,8 +1024,10 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   email company's free plan). Sign-in codes are not counted.
 - **Record**: each run that sends prints one log line, `member_notice_run`,
   with the notice's name (its kind, dates and a fingerprint of its words),
-  the kind, the dates, the three configured versions, whether it was the
-  first run, and the counts; never an address, a new name, a company or the
+  the kind, the dates, the version a document change announces, the three
+  configured versions, whether it was the first run, and the counts (for a
+  breach, `formerRecipients`, `formerSent`, `formerFailed`,
+  `formerUncertain` too); never an address, a new name, a company or the
   breach sentences. On the server the `notifier` container's output goes to
   the system journal under `pilot-notices`, kept as the API's lines are.
 - **Sending again**: the table `member_notice` holds, for each notice and
@@ -1012,7 +1044,11 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   (`Idempotency-Key`, a hash of the notice and the account identifier),
   which the email company honours for a day. The rows are kept with the
   account and deleted with it: the inventory item `account`
-  (`whichNoticesWeEmailedYou`), which the privacy notice lists.
+  (`whichNoticesWeEmailedYou`), which the privacy notice lists. The former
+  members of a breach notice have the same in `former_member_notice`, keyed
+  to the closed-account record and deleted with it; they are fixed at the
+  notice's first run with the members, so a member who was sent it and then
+  deleted their account is not sent it again as a former member.
 - Exit status 1 when any member was not reached; 3 from a dry run that
   found the same notice run before in other words.
 - The sender tells these answers apart by the status alone
@@ -1221,7 +1257,7 @@ another only through those exports, never through its tables.
 | `retention`            | Purging what is past its time, by calling each module in turn, and the schedule that does it inside the service every six hours, and again five minutes after a run that failed.                                                                       |
 | `shutdown`             | Stopping in order: the purge schedule ended, no new requests, background work finished, database closed.                                                                                                                                               |
 | `operator`             | The operator commands, reading the lines a command is given on standard input, whether an invitation may only be for the founder (`documents-gate.ts`), and `members:notify` (`notify.ts`).                                                            |
-| `member-notices`       | The `member_notice` table, the wording of each notice to every member from `@app/i18n/notices`, and sending one notice to every member once.                                                                                                           |
+| `member-notices`       | The `member_notice` and `former_member_notice` tables, the wording of each notice from `@app/i18n/notices`, and sending one notice to every member (and, for a breach, former member) once.                                                            |
 
 To add a route: add it to the contract (see the contract's README), write its
 handler in a module, add it to `openRoutes` or `memberRoutes` in `src/app.ts`

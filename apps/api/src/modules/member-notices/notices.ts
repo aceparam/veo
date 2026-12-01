@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import { catalogues, createTranslator } from '@app/i18n';
+import { CLOSED_ACCOUNT_RETENTION_DAYS, EMAIL_SERVICE_RETENTION_DAYS } from '@app/contract';
+import { createTranslator } from '@app/i18n';
+import type { DocumentMessageKey } from '@app/i18n/documents';
+import { documentCatalogues, statedNumbers } from '@app/i18n/documents';
 import type { NoticeMessageKey } from '@app/i18n/notices';
 import { noticesEn } from '@app/i18n/notices';
 
@@ -13,14 +16,18 @@ import { noticesEn } from '@app/i18n/notices';
  * a typed, checked value: a date, which document, why a change comes
  * sooner, a name held to the product name's rule, and, only for a breach
  * and a company's address, a short sentence held to tight rules
- * (`noticeTextProblem`).
+ * (`noticeTextProblem`). A change to a document takes its date and what
+ * is changing from the version's entry in the documents' catalogue
+ * (`@app/i18n/documents`), never from the operator.
+ *
+ * A change to the privacy notice that names a new email service or changes
+ * a period is a `document-change` of the privacy notice like any other: its
+ * change-log line says what is changing (the second review of task 3.6).
  */
 
 export const noticeKinds = [
   'document-change',
   'name-change',
-  'email-service-change',
-  'retention-change',
   'company-takeover',
   'pilot-ending',
   'restore',
@@ -32,9 +39,26 @@ export type NoticeKind = (typeof noticeKinds)[number];
 export const noticeDocuments = ['terms', 'privacy-notice'] as const;
 export type NoticeDocument = (typeof noticeDocuments)[number];
 
-/** Why a change takes effect sooner than members were promised, as the command names it. */
-export const soonerReasons = ['safety', 'law', 'company-failed'] as const;
+/**
+ * Why a change takes effect sooner than members were promised, as the
+ * command names it. `pilot-cannot-continue` is for the end of the pilot
+ * alone, whose notice the documents promise "where we can".
+ */
+export const soonerReasons = ['safety', 'law', 'company-failed', 'pilot-cannot-continue'] as const;
 export type SoonerReason = (typeof soonerReasons)[number];
+
+/** The reasons each kind that can come sooner takes. */
+export const soonerReasonsOf = {
+  'document-change': ['safety', 'law', 'company-failed'],
+  'name-change': ['safety', 'law', 'company-failed'],
+  'pilot-ending': ['safety', 'law', 'company-failed', 'pilot-cannot-continue'],
+} as const satisfies Partial<Record<NoticeKind, readonly SoonerReason[]>>;
+
+/**
+ * Who a notice's email is worded for: a member, or, for a breach alone,
+ * a former member whose closed-account record is still kept.
+ */
+export type NoticeAudience = 'member' | 'formerMember';
 
 /** A calendar date, such as `2026-12-20`. */
 export type NoticeDate = `${number}-${number}-${number}`;
@@ -44,18 +68,18 @@ export type NoticeRequest =
   | {
       readonly kind: 'document-change';
       readonly document: NoticeDocument;
+      /** The version announced: the one the service is configured with. */
+      readonly version: string;
+      /** The day it takes effect, from the version's entry in the catalogue. */
       readonly date: NoticeDate;
+      /** The version's line in the page's list "What changed". */
+      readonly whatChanged: DocumentMessageKey;
       readonly sooner: SoonerReason | null;
     }
   | {
       readonly kind: 'name-change';
       readonly date: NoticeDate;
       readonly newName: string;
-      readonly sooner: SoonerReason | null;
-    }
-  | {
-      readonly kind: 'email-service-change' | 'retention-change';
-      readonly date: NoticeDate;
       readonly sooner: SoonerReason | null;
     }
   | {
@@ -106,6 +130,7 @@ const soonerKey: Record<SoonerReason, NoticeMessageKey> = {
   safety: 'notice.sooner.safety',
   law: 'notice.sooner.law',
   'company-failed': 'notice.sooner.companyFailed',
+  'pilot-cannot-continue': 'notice.sooner.pilotCannotContinue',
 };
 
 /** Which notices need the address of a document's page, and of which. */
@@ -113,8 +138,6 @@ export function documentAddressNeeded(request: NoticeRequest): 'terms' | 'privac
   switch (request.kind) {
     case 'document-change':
       return request.document === 'terms' ? 'terms' : 'privacyNotice';
-    case 'email-service-change':
-    case 'retention-change':
     case 'company-takeover':
     case 'pilot-ending':
       return 'privacyNotice';
@@ -123,23 +146,42 @@ export function documentAddressNeeded(request: NoticeRequest): 'terms' | 'privac
   }
 }
 
+/** Whether a notice also goes to former members: a breach alone. */
+export function reachesFormerMembers(request: NoticeRequest): boolean {
+  return request.kind === 'breach';
+}
+
 /**
- * The notice as every member receives it. Throws when it needs the address
- * of a document and none is configured: the caller checks that first
- * (`documentAddressNeeded`).
+ * The notice as every member receives it, or, with `audience`
+ * `formerMember`, as every former member does (a breach alone). Throws when
+ * it needs the address of a document and none is configured: the caller
+ * checks that first (`documentAddressNeeded`).
  */
-export function renderNotice(request: NoticeRequest, context: NoticeContext): NoticeMessage {
+export function renderNotice(
+  request: NoticeRequest,
+  context: NoticeContext,
+  audience: NoticeAudience = 'member',
+): NoticeMessage {
+  if (audience === 'formerMember' && !reachesFormerMembers(request)) {
+    throw new Error('Only a breach notice is sent to former members.');
+  }
+  const former = audience === 'formerMember';
   const { t } = createTranslator(
     'en',
-    { en: { ...catalogues.en, ...noticesEn } },
+    { en: { ...documentCatalogues.en, ...noticesEn } },
     { productName: context.productName },
   );
+  const periods = {
+    closedAccountDays: CLOSED_ACCOUNT_RETENTION_DAYS,
+    emailServiceDays: EMAIL_SERVICE_RETENTION_DAYS,
+    pilotEndNoticeDays: statedNumbers.pilotEndNoticeDays,
+  };
   const needed = documentAddressNeeded(request);
   const address = needed === null ? '' : context.documentAddresses?.[needed];
   if (address === undefined) throw new Error('The notice needs a document address.');
   const date = formatNoticeDate(request.date);
   const sooner =
-    'sooner' in request && request.sooner !== null ? [t(soonerKey[request.sooner])] : [];
+    'sooner' in request && request.sooner !== null ? [t(soonerKey[request.sooner], periods)] : [];
 
   let subject: string;
   let body: string[];
@@ -151,9 +193,13 @@ export function renderNotice(request: NoticeRequest, context: NoticeContext): No
       subject = t('notice.documentChange.subject', { documentName });
       body = [
         t('notice.documentChange.what', { documentName, date }),
+        t('notice.documentChange.whatChanged', { whatChanged: t(request.whatChanged) }),
         ...sooner,
         t('notice.documentChange.read', { address }),
-        t('notice.documentChange.disagree', { date }),
+        t('notice.leave.before', { date }),
+        // Keeping an account accepts the terms; the privacy notice is not
+        // agreed to that way.
+        ...(request.document === 'terms' ? [t('notice.documentChange.termsApply')] : []),
       ];
       break;
     }
@@ -163,22 +209,7 @@ export function renderNotice(request: NoticeRequest, context: NoticeContext): No
         t('notice.nameChange.what', { date, newName: request.newName }),
         ...sooner,
         t('notice.nameChange.nothingElse'),
-      ];
-      break;
-    case 'email-service-change':
-      subject = t('notice.emailServiceChange.subject');
-      body = [
-        t('notice.emailServiceChange.what', { date }),
-        ...sooner,
-        t('notice.emailServiceChange.read', { address }),
-      ];
-      break;
-    case 'retention-change':
-      subject = t('notice.retentionChange.subject');
-      body = [
-        t('notice.retentionChange.what', { date }),
-        ...sooner,
-        t('notice.retentionChange.read', { address }),
+        t('notice.leave.before', { date }),
       ];
       break;
     case 'company-takeover':
@@ -190,6 +221,7 @@ export function renderNotice(request: NoticeRequest, context: NoticeContext): No
           companyAddress: request.companyAddress,
         }),
         t('notice.companyTakeover.read', { address }),
+        t('notice.companyTakeover.closedRecord', periods),
         t('notice.companyTakeover.disagree', { date }),
       ];
       break;
@@ -216,11 +248,15 @@ export function renderNotice(request: NoticeRequest, context: NoticeContext): No
         t('notice.breach.whatHappened.heading'),
         t('notice.breach.whatHappened', { date, whatHappened: request.whatHappened }),
         t('notice.breach.whatItMeans.heading'),
-        t('notice.breach.whatItMeans'),
+        t(former ? 'notice.breach.formerMember.whatItMeans' : 'notice.breach.whatItMeans', periods),
         t('notice.breach.whatWeAreDoing.heading'),
         t('notice.breach.whatWeAreDoing', { whatWeAreDoing: request.whatWeAreDoing }),
+        t('notice.breach.moreToCome'),
         t('notice.breach.whatYouCanDo.heading'),
-        t('notice.breach.whatYouCanDo'),
+        t(
+          former ? 'notice.breach.formerMember.whatYouCanDo' : 'notice.breach.whatYouCanDo',
+          periods,
+        ),
       ];
       break;
   }
@@ -229,9 +265,9 @@ export function renderNotice(request: NoticeRequest, context: NoticeContext): No
   return {
     subject,
     text: [
-      t('notice.opening'),
+      t(former ? 'notice.formerMember.opening' : 'notice.opening'),
       ...body,
-      t('notice.why'),
+      t(former ? 'notice.formerMember.why' : 'notice.why', periods),
       t('email.contact.address', { contactAddress: contact.email }),
       contact.replyDays === 1
         ? t('email.contact.replyTime.one')
@@ -259,6 +295,9 @@ export function noticeFamily(request: NoticeRequest): string {
  * worded the same way has the same name, so a run of it again sends only to
  * those it has not reached; anything that changes a word is another notice.
  * Nothing in it names a person, a company or the product.
+ *
+ * The emails of one breach notice to former members are worded otherwise,
+ * so they have a name of their own, from their own words.
  */
 export function noticeName(request: NoticeRequest, message: NoticeMessage): string {
   const fingerprint = createHash('sha256')
@@ -280,6 +319,7 @@ export function recordedParameters(
 ): Readonly<Record<string, string | null>> {
   return {
     document: request.kind === 'document-change' ? request.document : null,
+    version: request.kind === 'document-change' ? request.version : null,
     date: request.date,
     since: request.kind === 'restore' ? request.since : null,
     sooner: 'sooner' in request ? request.sooner : null,

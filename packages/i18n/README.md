@@ -717,13 +717,18 @@ no company here.
 `src/notices/en.ts` (`@app/i18n/notices`) is the wording of the emails the
 API's operator command `members:notify` sends to every member, one for each
 thing the terms and the privacy notice promise to tell members by email: a
-document changing, the name changing, the email service or a period
-changing, a company taking over, the pilot ending, a restore after which a
-deletion could not be repeated, and details having been exposed (task 5.1
-of `add-terms-and-privacy-notice`). Each opens with a neutral line, like the
+document changing (a new email service or a period included, whose
+version's change-log line says what is changing), the name changing, a
+company taking over, the pilot ending, a restore after which a deletion
+could not be repeated, and details having been exposed (task 5.1 of
+`add-terms-and-privacy-notice`). Each opens with a neutral line, like the
 sign-in emails, and ends with why the member is sent it and the contact
-address. The API assembles them (`apps/api/src/modules/member-notices`) and
-its tests hold every kind to that shape.
+address. The notice of exposed details is also sent to former members whose
+closed-account record is kept, with paragraphs of their own
+(`notice.formerMember.*`, `notice.breach.formerMember.*`). The periods it
+states come from `@app/contract` and the documents' stated numbers, as
+placeholders. The API assembles them (`apps/api/src/modules/member-notices`)
+and its tests hold every kind to that shape.
 
 It is not part of either document and no fingerprint covers it. When a
 document's promise of an email changes, change the notice with it.

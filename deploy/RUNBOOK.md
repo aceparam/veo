@@ -718,6 +718,11 @@ Section 23.15 says what the lines mean.
    needs switching off. Where nobody can type, as in a script, it is
    refused unless `--founder-only` is added after the command, which says
    the same as typing `FOUNDER`; never add it for anyone else.
+   Each invitation made this way is recorded in one line of the system
+   journal, with the count and whether you typed `FOUNDER` or added
+   `--founder-only`, never the code or the link: `sudo journalctl -t
+pilot-invitations`. If it prints `WARNING: the line that records this
+invitation could not be written …`, write the date in your notes.
 
 4. Good: after a few seconds it prints
 
@@ -755,6 +760,7 @@ Bad:
 | `Stopped. Nothing was created.`                                                                                                          | You typed something other than `FOUNDER`. Nothing was created. Nobody but you may be invited while the documents are drafts.        |
 | `Nothing was created. While the documents are drafts or not yet published, invite:create makes one invitation at a time: use --count 1.` | Type it again with `--count 1`.                                                                                                     |
 | `Nothing was created. Nobody is at a terminal to be asked. …`                                                                            | It was run where it cannot ask. Run it by itself in the server's console, and type `FOUNDER` when asked.                            |
+| `Could not tell whether invitations are for the founder alone. Nothing was created.`                                                     | The check before it failed, usually because the database could not be reached. `sudo pilot-diagnose`, and share that.               |
 
 **A label, if you want one.** A label is a note for you that is stored with
 the invitation, such as `pilot-1`. Add `--label` and nothing after it:
@@ -1312,7 +1318,7 @@ closed** until the steps below have put those right.
 7. **Apply again every deletion and suspension made after the backup's
    moment.** Take them from your request list (section 19) and your own
    notes of what you did:
-   - for each account you deleted on request since then:
+   - for each account you deleted since then, on request or not:
      `sudo pilot-operator account:delete`;
    - for each account you suspended since then:
      `sudo pilot-operator account:suspend`;
@@ -1336,6 +1342,17 @@ restore` (section 22.6): it says when, from which day the copy was, and
    write to you. Never from the contact mailbox: there every address would
    pass through one message. This is what the specification requires when
    a deletion cannot be identified.
+
+   **Members who joined after the copy was made** are not in the restored
+   database at all: their accounts are gone, and the restore notice cannot
+   reach them, because it goes to the accounts the database holds. You know
+   who you invited since that day (your invitation notes, section 8.2).
+   **Write to each of them individually** (section 23: from the contact
+   mailbox, to that one person alone): that the database was restored from
+   a copy older than their account, that their account no longer exists,
+   and that you will send a new invitation if they want one. Write each one
+   in your incident list, without the address.
+
 9. **Open the service:**
 
    ```bash
@@ -1981,15 +1998,19 @@ a lawyer, listed among the open questions of the change.
 
 ### 19.1 Keep a request list, outside the repository
 
-On paper or in your password manager's notes. One line per request, and no
+On paper or in a file on your own computer that no service copies: not in a
+password manager, a notes app or a folder that syncs to a cloud service
+(decided by the founder on 2026-12-01, so that the privacy notice needs no
+further company). One line per request, and no
 more of the person's data than is needed to answer:
 
 | Date received | What was asked | Date answered | What was done |
 | ------------- | -------------- | ------------- | ------------- |
 
 This list is also what a restore of the database is put right from (section
-12.3, step 7), so write every deletion and suspension in it, with the
-address, on the day you do it. **The privacy notice states the rule, so
+12.3, step 7), so write every deletion and suspension **you** make in it,
+on request or not, with the address, on the day you do it. A deletion a
+member makes in the app gets no line: you are not told of it. **The privacy notice states the rule, so
 keep it exactly** (section 23.1 says how):
 
 - the address is struck out of the line **14 days** after it was written
@@ -2035,6 +2056,7 @@ What exists about one person, and where:
 | Their sign-ins: for each, the start, the last use, the end, and whether it was a browser or an app. No device, no location, no network address | Until 30 days after a sign-in ended   | No command reads these out. Describe them in words, as here.                                                                                                                                                                                                                                                                               |
 | Events on the account (such as "suspended", "sessions ended"), with times                                                                      | 90 days                               | No command reads these out. Say which you know of from your request list.                                                                                                                                                                                                                                                                  |
 | A code that is waiting to be used, in scrambled form                                                                                           | At most 24 hours                      | Nothing to give.                                                                                                                                                                                                                                                                                                                           |
+| Which emails to every member they were sent (`members:notify`), and when each was handed to the email service                                  | For as long as the account exists     | No command reads these out. Tell them which notices went to every member, with their dates, from the records of each run you keep (section 23.14); each went to every member, so it says nothing about them alone.                                                                                                                         |
 | The invitation they used: its dates and your label, in scrambled form                                                                          | 30 days after it was used             | Say that it exists; the label, if you gave one, names no person.                                                                                                                                                                                                                                                                           |
 | Counts behind the hourly limits                                                                                                                | At most 24 hours                      | A coded form of the address, made with a key that changes daily. It cannot be turned back into the address, but whoever has the day's key could check a guess against it, so it is treated as personal data. No command reads them out, and nothing in them can be looked up by address: say that they exist and are deleted within a day. |
 | Each email the service sent them, with its text                                                                                                | 30 days, at the email service         | They have these in their own mailbox. The dashboard is expected to list them by recipient, if they ask for the list (not yet confirmed on the real service).                                                                                                                                                                               |
@@ -2053,8 +2075,11 @@ goes within 30 days of the request (section 19.2).
 A person who is **not a member** can ask the same way. What there may be
 about them: counts (gone within a day, not readable), a code from a sign-up
 they did not finish (gone within a day), the email the email service sent
-them (30 days), and their thread in the contact mailbox. Say so; there is
-nothing else to give.
+them (30 days), and their thread in the contact mailbox. A **former
+member** whose account was deleted less than 180 days ago also has the
+closed-account record (section 19.4's table) and, if a breach notice went
+out since, a note that it was sent to them, kept with that record and
+deleted with it. Say so; there is nothing else to give.
 
 ### 19.4 Deletion
 
@@ -2107,15 +2132,18 @@ done by one person in about an hour.
 
 ### 20.1 Start a list (2 minutes)
 
-Outside the repository, on paper or in a note that is not shared: an
-incident list. Four columns, filled in as you go, with times:
+Outside the repository, on paper or in a file on your own computer that no
+service copies (as the request list, section 19.1): an incident list. Four
+columns, filled in as you go, with times:
 
 | Time noticed | What was seen | What was done | When |
 | ------------ | ------------- | ------------- | ---- |
 
 Write the first line now, with the time you noticed, **and beside it the
 time six hours later: that is when the report to CERT-In is due** (20.4,
-step 2). Everything below gets a line. Lines hold no member's name or
+step 2). **If a vendor told you by email, the time noticed is the time that
+email arrived** (the time your mailbox shows on it), not the time you read
+it: the six hours may already be running. Everything below gets a line. Lines hold no member's name or
 address, and each is deleted 180 days after it was written, as the privacy
 notice says (section 23.1). **Do not describe
 the incident in the repository, an issue or a pull request,** and tell the
@@ -2176,16 +2204,44 @@ Write each thing you did in the incident list, with the time.
    involved, write to the breach-notice address in the terms you saved in
    task 1.9, from your account's address. If the notice came from them, read
    what they say was affected and for how long; it decides whom you tell.
-4. **The members.** Tell them without delay, as the notice promises, with
-   `sudo pilot-operator members:notify --kind breach` (section 22.7), never
-   from the contact mailbox: it sends each member an email of their own
-   saying what happened and when, what it may mean for them (it can only
-   be their email address, what they agreed to, and the fact and times of
-   their sign-ins; there are no passwords), what you are doing, and what
-   they can do (be wary of emails that ask for a code). You type the first
-   and the third yourself; the rest is fixed wording. It goes to every
-   member: there is no way to pick some. Do not wait for certainty to tell
-   them the service is closed.
+4. **The members, and the former members.** Tell them without delay, as the
+   notice promises, with `sudo pilot-operator members:notify --kind breach`
+   (section 22.7), never from the contact mailbox: it sends each member an
+   email of their own, and each former member whose closed-account record
+   is still kept (an account deleted in the last 180 days) one in words of
+   their own. It says what happened and when, what it may mean for them (it
+   names everything held about them: the address, when they joined and
+   signed in, the versions they agreed to, which notices were sent, their
+   messages if they wrote, and the emails at the email service for 30
+   days; that these may have been seen, changed or lost; that someone may
+   now know they are a member; and that someone could write pretending to
+   be you; there are no passwords), what you are doing, that you will write
+   again if you learn more, and what they can do (never send or type a
+   code you did not ask for). You type what happened and what you are
+   doing yourself, by the rules of section 22.7; the rest is fixed wording.
+   It goes to every member and every such former member: there is no way
+   to pick some. Do not wait for certainty to tell them the service is
+   closed. **Copy the email it shows you into your incident file** (on the
+   same computer as the list), with the time you sent it.
+   - **People who began signing up and did not finish** are not reached by
+     the command. If you know of any (someone you invited who told you they
+     did not finish), write to each of them individually, from the contact
+     mailbox, to that one person alone.
+   - **If the command cannot run.** It needs a deployed version, the
+     database and the email service's credential. It **still works after
+     `sudo pilot-stop api`** or `pilot-stop all`: it runs in a container of
+     its own and does not need the API or the web server. It does not work
+     while the server is being rebuilt (section 14) or before anything is
+     deployed on it, while the database cannot be reached, or once the
+     email credential was deleted (section 13.3) and no new one is set; nor
+     should it be used if the email service itself is what was breached.
+     Then write to each member and former member **individually from the
+     contact mailbox**, one message per person with only their address in
+     the To line, never Cc or Bcc, using the same words as the dry run
+     showed (`--dry-run` works while the database can be reached), or
+     through the private channel you sent each invitation in (section 8.2).
+     You know each member personally. Write in the incident list why the
+     command was not used and how each person was told, without addresses.
 5. Write every message and its time in the incident list.
 
 ### 20.5 Afterwards
@@ -2206,27 +2262,27 @@ Write each thing you did in the incident list, with the time.
 
 All are typed in the server's console with `sudo` in front.
 
-| Command                                  | What it does                                                                                                                                    |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pilot-diagnose`                         | Prints what to share when asking for help. Never a setting or a secret. (Section 2)                                                             |
-| `pilot-redeploy previous`                | Goes back to the version before. (Section 4)                                                                                                    |
-| `pilot-redeploy current`                 | Starts the running version again; how a replaced secret takes effect, and how a stopped service is opened again. (Section 5)                    |
-| `pilot-stop api`                         | Stops the API; the web server still answers. It stays stopped until `pilot-redeploy current`. (Section 5)                                       |
-| `pilot-stop all`                         | Stops the API and the web server: nothing answers at the domain. (Section 5)                                                                    |
-| `pilot-operator invite:create --count N` | Creates invitations and prints their links once. `--label` asks for a label. (Section 8)                                                        |
-| `pilot-operator invite:revoke`           | Revokes an unused invitation; asks for its link or code. (Section 8.3)                                                                          |
-| `pilot-operator account:suspend`         | Suspends an account and signs it out; asks for the address. (Section 9)                                                                         |
-| `pilot-operator account:restore`         | Lifts a suspension. (Section 9)                                                                                                                 |
-| `pilot-operator account:end-sessions`    | Signs a person out everywhere. (Section 9)                                                                                                      |
-| `pilot-operator account:delete`          | Deletes an account for good; asks for the address, then for the word `DELETE`. (Section 9.1)                                                    |
-| `pilot-operator data:purge`              | Deletes everything past its time, now. The service also does it every six hours. (Sections 11 and 12.3)                                         |
-| `pilot-operator members:count`           | Counts the accounts and the open invitations, and says whether one more invitation fits the limit. Numbers only. (Sections 8 and 23.15)         |
-| `pilot-operator members:notify --kind K` | Sends every member one email of their own: a change, a breach, a restore, the end of the pilot. Shows it first, asks for `SEND`. (Section 22)   |
-| `pilot-set-secret`                       | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13) |
-| `pilot-prepare-database`                 | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1) |
-| `pilot-new-deploy-key`                   | Makes a new deploy key, shows it once, and shows the server's host key. The old key stops working. (Section 13.4)                               |
-| `pilot-update-files <commit>`            | Brings the server's own files up to a commit on `main`; lists what changes and asks for `INSTALL`. (Section 6)                                  |
-| `pilot-deploy`                           | The deploy itself. The workflow asks for it; you never type it. Use `pilot-redeploy`.                                                           |
+| Command                                  | What it does                                                                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pilot-diagnose`                         | Prints what to share when asking for help. Never a setting or a secret. (Section 2)                                                                          |
+| `pilot-redeploy previous`                | Goes back to the version before. (Section 4)                                                                                                                 |
+| `pilot-redeploy current`                 | Starts the running version again; how a replaced secret takes effect, and how a stopped service is opened again. (Section 5)                                 |
+| `pilot-stop api`                         | Stops the API; the web server still answers. It stays stopped until `pilot-redeploy current`. (Section 5)                                                    |
+| `pilot-stop all`                         | Stops the API and the web server: nothing answers at the domain. (Section 5)                                                                                 |
+| `pilot-operator invite:create --count N` | Creates invitations and prints their links once. `--label` asks for a label. (Section 8)                                                                     |
+| `pilot-operator invite:revoke`           | Revokes an unused invitation; asks for its link or code. (Section 8.3)                                                                                       |
+| `pilot-operator account:suspend`         | Suspends an account and signs it out; asks for the address. (Section 9)                                                                                      |
+| `pilot-operator account:restore`         | Lifts a suspension. (Section 9)                                                                                                                              |
+| `pilot-operator account:end-sessions`    | Signs a person out everywhere. (Section 9)                                                                                                                   |
+| `pilot-operator account:delete`          | Deletes an account for good; asks for the address, then for the word `DELETE`. (Section 9.1)                                                                 |
+| `pilot-operator data:purge`              | Deletes everything past its time, now. The service also does it every six hours. (Sections 11 and 12.3)                                                      |
+| `pilot-operator members:count`           | Counts the accounts and the open invitations, and says whether one more invitation fits the limit. Numbers only. (Sections 8 and 23.15)                      |
+| `pilot-operator members:notify --kind K` | Sends every member one email of their own (a breach: former members too): a change, a breach, a restore, the end of the pilot. Asks for `SEND`. (Section 22) |
+| `pilot-set-secret`                       | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13)              |
+| `pilot-prepare-database`                 | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1)              |
+| `pilot-new-deploy-key`                   | Makes a new deploy key, shows it once, and shows the server's host key. The old key stops working. (Section 13.4)                                            |
+| `pilot-update-files <commit>`            | Brings the server's own files up to a commit on `main`; lists what changes and asks for `INSTALL`. (Section 6)                                               |
+| `pilot-deploy`                           | The deploy itself. The workflow asks for it; you never type it. Use `pilot-redeploy`.                                                                        |
 
 Besides these, the only commands in this book are `docker login` (section
 13.6), `journalctl` (sections 10 and 17), `timedatectl`, `cat`, `ls` and
@@ -2258,8 +2314,10 @@ know what a command or a message means.
 The web server's certificates and their keys are in a storage volume that
 Docker keeps (`pilot_caddy-data`), which outlives every deploy and is lost
 only with the server. The log lines are in the system's journal, under the
-names `pilot-api` and `pilot-web`, and the record of each notice sent to
-every member under `pilot-notices` (section 22). The journal deletes them
+names `pilot-api` and `pilot-web`, the record of each notice sent to every
+member under `pilot-notices` (section 22), and the record of each
+invitation made while invitations were for you alone under
+`pilot-invitations` (section 8.1). The journal deletes them
 after 180 days, or sooner if a flood fills it (section 17.2).
 
 ### On GitHub
@@ -2276,15 +2334,16 @@ after 180 days, or sooner if a flood fills it (section 17.2).
 
 ### At the vendors, and with you
 
-| Where                          | What                                                                                                                                                         |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The host's control panel       | The server `pilot`, its reserved address, the firewall `pilot-web`, the database `pilot-db` with its users `app` and `doadmin`, backups and trusted sources. |
-| The registrar's DNS page       | The records of checklist section E.                                                                                                                          |
-| The email service's dashboard  | The sending domain, one sending key, the emails of the last 30 days, the do-not-send list.                                                                   |
-| The contact mailbox            | What members wrote. Threads deleted 90 days after the matter closed.                                                                                         |
-| Your password manager or paper | The table of the checklist, the server's root password, your request list, your incident list, the vendors' terms and breach-notice addresses (task 1.9).    |
-| With the documents of task 1.9 | The saved copies of each published version of the terms and the privacy notice and of the sign-up screen, and CERT-In's reporting route (section 23.3).      |
-| Nowhere in the repository      | The real domain, the name the pilot runs under, the server's address, the contact address, any secret, anything about a member.                              |
+| Where                                                        | What                                                                                                                                                         |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The host's control panel                                     | The server `pilot`, its reserved address, the firewall `pilot-web`, the database `pilot-db` with its users `app` and `doadmin`, backups and trusted sources. |
+| The registrar's DNS page                                     | The records of checklist section E.                                                                                                                          |
+| The email service's dashboard                                | The sending domain, one sending key, the emails of the last 30 days, the do-not-send list.                                                                   |
+| The contact mailbox                                          | What members wrote. Threads deleted 90 days after the matter closed.                                                                                         |
+| Your password manager or paper                               | The table of the checklist, the server's root password, the vendors' terms and breach-notice addresses (task 1.9).                                           |
+| Paper, or a file on your own computer that no service copies | Your request list and your incident list, with the incident files (sections 19.1, 20.1, 23.1): never a password manager or anything that syncs.              |
+| With the documents of task 1.9                               | The saved copies of each published version of the terms and the privacy notice and of the sign-up screen, and CERT-In's reporting route (section 23.3).      |
+| Nowhere in the repository                                    | The real domain, the name the pilot runs under, the server's address, the contact address, any secret, anything about a member.                              |
 
 ## 22. Telling every member by email
 
@@ -2298,7 +2357,9 @@ message and one slip would put them all in one recipient list.
 What it does, whatever the kind:
 
 - It sends to **every account**, suspended ones included, one email each.
-  It never prints or records an address.
+  It never prints or records an address. A breach notice also goes, one
+  email each, in words of their own, to every **former member** whose
+  closed-account record is still kept (section 22.7).
 - It **shows the email first**, and the number of members it goes to, then
   asks `Type SEND in capital letters to send it, or anything else to stop:`.
   Anything else sends nothing. `--dry-run` shows the email and stops.
@@ -2316,10 +2377,14 @@ already run in other words. It reached N members; …`. This happens when a
   earlier wording: it would reach people the new one already reached, and
   it does not warn you.
 - The words are fixed. You give the kind and a few values: dates as
-  `2026-12-20`, which document, why a change comes sooner. A breach notice
-  and a company taking over also ask for a line or two, which may hold only
+  `2026-12-20`, which document, why a change comes sooner. A change to a
+  document takes no date: it announces the version the service runs, and
+  takes that version's date and its line of what changed from the
+  catalogue. A breach notice asks for two lines, which may hold only
   letters, digits and `. , ; : ' ( ) -`: no address, no web address, no
-  name of a person.
+  name of a person (section 22.7 has the rules). A company taking over asks
+  for its postal address on one line, which may also hold `/` and `#` for
+  flat and plot numbers.
 - It refuses a run that would send more than the email service allows in a
   day (100 on its free plan, counting the notices of the last 24 hours) and
   says so. Sign-in codes use the same allowance; with ten members there is
@@ -2329,8 +2394,12 @@ already run in other words. It reached N members; …`. This happens when a
   document versions, the counts and the time, with no address and no name.
   Read it with `sudo journalctl -t pilot-notices`. The system journal
   deletes it after 180 days, or sooner if a flood fills it (section 17.2),
-  so also write the date and the three counts in your notes (section
-  23.14).
+  so **keep a record of each run** yourself: copy that line, with the
+  email the dry run showed, into a file kept **with the saved copies of the
+  version it announces** (section 23.3, with the documents of task 1.9).
+  It is the proof that members were told, so it is not part of your two
+  lists and is not deleted after 180 days; it holds no address. Never put
+  it on a public issue, the approval issue included.
 - **If not everybody was reached**, run exactly the same command again,
   with the same values and, for a breach, the same words. It sends only to
   those it did not reach, and never twice to anyone. A member who joined
@@ -2339,11 +2408,25 @@ already run in other words. It reached N members; …`. This happens when a
   side, the email may have arrived; it is sent again only if you add
   `--include-uncertain`, and the email service then drops a repeat made
   within a day of the first attempt.
+- **A run again on a later day is held to the first run's day.** The 14 or
+  30 days are counted from the day the notice was first sent, so a run
+  that finishes it is not refused for coming later. A member it reaches
+  late was told fewer days ahead than promised. Then either choose a later
+  date and send a new notice (for a document, a new version with a later
+  date, section 23.2), or accept it, and write in the record of the run
+  how many were reached late and on which day. **Never use `--sooner` to
+  get past the check**: it would tell every member something that is not
+  true.
 - Which notices each member was sent is kept with their account, and goes
   when the account is deleted. The privacy notice says so.
 
 `R` below is why a change comes sooner than promised: `safety`, `law` or
-`company-failed`. The email then says why.
+`company-failed`, and for the end of the pilot alone `pilot-cannot-continue`.
+The email then says why. **Use `law` only once a lawyer has told you in
+writing that a law demands the change**, and keep that writing with the
+version's saved copies (section 23.3); `company-failed` only when a
+company the service depends on has stopped; `safety` only when waiting
+would put members at risk.
 
 ### 22.1 A document changes
 
@@ -2352,15 +2435,27 @@ members on the day it is published, at least 14 days before it takes
 effect:
 
 ```bash
-sudo pilot-operator members:notify --kind document-change --document terms --date 2027-01-20
+sudo pilot-operator members:notify --kind document-change --document terms
 ```
 
 `--document privacy-notice` for the privacy notice; if both change, run it
-once for each. The email says which document, the day it takes effect,
-where to read it and its list of what changed, and that a member who does
-not agree can delete their account before that day. A date less than 14
-days ahead is refused unless `--sooner R` says why. A correction of spelling
-or layout is not sent at all.
+once for each. **There is no `--date`:** it announces the version the
+service now runs, and takes from that version's entry in the catalogue the
+day it takes effect and its line in the page's list "What changed". So
+that line must say, in words a member understands, what is changing
+(section 23.2, step 2). The email says which document, what is changing,
+the day it takes effect, where to read it, and that a member who does not
+agree can delete their account from the Your account page before that day
+or write to you and you will delete it; for the terms, that keeping the
+account after that day means the new version applies. A day less than 14
+days ahead is refused unless `--sooner R` says why. It is refused for a
+draft, for a version members must agree to again in the app, and for a
+correction of spelling or layout, which is sent to nobody.
+
+A new email service, or a period something is kept for that changes, is a
+change to the privacy notice like any other: this section, with
+`--document privacy-notice`, sent the day the new version naming the
+company or the period is published.
 
 ### 22.2 The name changes
 
@@ -2375,29 +2470,27 @@ sudo pilot-operator members:notify --kind name-change --new-name "New Name" --da
 
 A date less than 14 days ahead is refused unless `--sooner R` says why
 (safety, a law, or a company the service depends on failed); the email then
-says why. Send it before you change `PRODUCT_NAME` (section 3.6), and
+says why. **Before you send it, the checks of the new name in task 1.3 of
+add-terms-and-privacy-notice must be done** (that nobody else uses it for a
+similar service, and the trade mark search): an email cannot be taken
+back, and a second rename is a second change. Send it before you change
+`PRODUCT_NAME` (section 3.6), and
 change the name on the day it takes effect: the email is sent under the
 name the service runs under now, and says the new one. The new name is held
 to the same rule as `PRODUCT_NAME`.
 
 ### 22.3 The email service changes
 
-```bash
-sudo pilot-operator members:notify --kind email-service-change --date 2027-01-20
-```
-
-With the privacy notice that names the new company already published. At
-least 14 days ahead, unless `--sooner R` (for example when the company you
-use has failed: `--sooner company-failed`).
+A change to the privacy notice: section 22.1, with `--document
+privacy-notice`, once the version that names the new company is published.
+If the company you use has failed, that version is an urgent change and
+the run adds `--sooner company-failed`.
 
 ### 22.4 A period we keep something changes
 
-```bash
-sudo pilot-operator members:notify --kind retention-change --date 2027-01-20
-```
-
-With the new privacy notice published. At least 14 days ahead, unless
-`--sooner law`.
+A change to the privacy notice: section 22.1, with `--document
+privacy-notice`, once the version with the new period is published.
+`--sooner law` only once a lawyer has said so in writing.
 
 ### 22.5 A company takes over
 
@@ -2408,6 +2501,19 @@ sudo pilot-operator members:notify --kind company-takeover --company "Example La
 At least 30 days ahead; an earlier date is refused. It asks for the
 company's postal address on one line. Speak to the lawyer before this, and
 with ten members, ask each to agree again as well.
+
+1. **First publish the new versions** of the terms and the privacy notice
+   that describe the takeover and name the company (section 23.2), so that
+   the address the email points to already says what the company will
+   hold. Then send this the same day.
+2. **Type the company's name and its registered office exactly as its
+   certificate of incorporation gives them**, and nothing else: the name
+   after `--company` (letters, digits, spaces and hyphens; if the
+   certificate's name has other characters, ask the assistant before
+   sending), the address at the question.
+3. The email says, besides, that the record kept for 180 days after an
+   account is deleted passes to the company too, and that you stay
+   answerable for anything that happened before that day.
 
 ### 22.6 A restore after which a deletion may not have been repeated
 
@@ -2428,16 +2534,47 @@ sudo pilot-operator members:notify --kind breach --date 2026-12-10
 
 It asks two questions. **What happened**, as the end of the sentence "On
 that day we found that …", such as
-`a copy of the database was left where others could read it.`; and **what
-you are doing about it**, such as
+`on 8 December a copy of the database, with every member's email address and sign-in times, was left where others could read it for two days.`;
+and **what you are doing about it**, such as
 `We have removed it, replaced every key, and are finding out who opened it.`
-Each is 20 to 400 characters and ends with a full stop. Never a member's
-name or address, and nothing you do not know. The email adds, in fixed
-words, what it may mean for the member and what they can do. Read the email
-it shows you in full before typing `SEND`. To send it again to those it did
-not reach, type the two answers exactly as before. If you type them
-differently, it warns you that this is a new notice for everyone and asks
-for `AGAIN`: type anything else and start again with the earlier words.
+Each is 20 to 400 characters and ends with a full stop.
+
+**The rules for what you type** (it reaches every member and the email
+service, and cannot be taken back):
+
+- **What happened says when it happened** (not only when you found it),
+  **which of the details** the email lists were affected, whether all or
+  some, and where (in the database, at the email service, a copy).
+- Say **what was affected, not who is to blame**. Name a company by its
+  role ("our email service", "our host"), unless it has published the
+  incident itself.
+- **Never name or describe a person**: no member, no attacker, no employee
+  of a vendor.
+- Write **"may"** or **"we believe"** for anything not confirmed. Write
+  nothing you do not know.
+- **No promises**: no compensation, no "it will not happen again", and
+  nothing about which law was or was not broken.
+- Say what members need to know to protect themselves, **not how the
+  weakness works**.
+
+The email adds, in fixed words: everything held about the member, that it
+may have been seen, changed or lost, that someone may now know they are a
+member, and that someone could write pretending to be you; after what you
+are doing, `We are still finding out more, and will write again if we learn
+something that changes this email.`; and what they can do. Former members
+whose closed-account record is kept are sent the same with the paragraphs
+that fit them (the record of the deleted account; no account to delete),
+and the run prints their counts on a line of their own
+(`To former members: sent: N. …`).
+
+Read both emails it shows you in full before typing `SEND`, and copy them
+into your incident file. To send it again to those it did not reach, type
+the two answers exactly as before. If you type them differently, it warns
+you that this is a new notice for everyone and asks for `AGAIN`: type
+anything else and start again with the earlier words. **When you learn
+something that changes the email**, as it promises, send a second notice
+on purpose: new words, `AGAIN`, and the same rules. If the command cannot
+run, section 20.4, step 4, says what to do.
 
 ### 22.8 The pilot ends
 
@@ -2445,8 +2582,14 @@ for `AGAIN`: type anything else and start again with the earlier words.
 sudo pilot-operator members:notify --kind pilot-ending --date 2027-03-31
 ```
 
-At least 30 days ahead, unless `--sooner R`. The email says every account is
-deleted that day and where the privacy notice says what is kept afterwards.
+**Not before the command that deletes every account exists** (section
+23.16, step 3): the email promises every account is deleted that day.
+
+At least 30 days ahead, unless `--sooner R`; if the pilot cannot be kept
+running that long, `--sooner pilot-cannot-continue`, which says so in those
+words. The email says every account is deleted that day, that a member can
+delete theirs before then from the Your account page or by writing to you,
+and where the privacy notice says what is kept afterwards.
 
 Bad:
 
@@ -2455,7 +2598,12 @@ Bad:
 | `Stopped. Nothing was sent.`                                                        | You typed something other than `SEND` (or `AGAIN`).                                                                                                   |
 | `WARNING: a notice of this kind for the same date was already run in other words …` | The words differ from an earlier run. Run the earlier one again exactly as before, or type `AGAIN` after `SEND` if everyone should get the new words. |
 | `Refused: the same notice went out before in other words …`                         | You ran it without a terminal. Nothing was sent. Add `--new-wording` only if everyone should get the new words.                                       |
-| `--date must be <a date> or later: …`                                               | The notice the documents promise is longer. Choose a later day, or, if it truly cannot wait, say why with `--sooner`.                                 |
+| `--date must be <a date> or later: …`                                               | The notice the documents promise is longer. Choose a later day. `--sooner` only for what truly could not wait (above), never to get past this.        |
+| `The configured version, <v>, takes effect on <d>, and that day must be … or later` | The version takes effect too soon after today. Ask the assistant for a version with a later date (section 23.2).                                      |
+| `--kind document-change does not take --date. …`                                    | Leave `--date` out: the date is the version's.                                                                                                        |
+| `The configured version of … is a draft …`                                          | Nothing is published to tell members of. Publish the approved version first (section 23.2).                                                           |
+| `… needs members to agree again in the app …`                                       | Stop: an email is not enough for this change, and nothing for it is built. Ask the assistant.                                                         |
+| `… is a correction of spelling or layout …`                                         | Nothing to send: a correction is sent to nobody.                                                                                                      |
 | `It may hold only letters …`, `It must end with a full stop.`                       | A typed line was refused, and not repeated. Type it again within the rules.                                                                           |
 | `Refused: this run would send N emails, …`                                          | Nothing was sent. Run the same command tomorrow.                                                                                                      |
 | `Nothing to send: every member this notice is for has been sent it.`                | It had already reached everybody. Nothing more to do.                                                                                                 |
@@ -2489,24 +2637,26 @@ The times the documents promise, which every procedure below keeps:
 | An address in your request list                                 | Struck out 14 days after the line was written                            | The privacy notice, "The full list"                                   |
 | A line in your request list or incident list                    | Deleted 180 days after it was written                                    | The privacy notice, "The full list"                                   |
 | A thread in the contact mailbox                                 | Deleted 90 days after its matter closed                                  | The privacy notice                                                    |
-| Reporting an incident to CERT-In                                | Within six hours of noticing it                                          | Section 20.4: treated as applying until a lawyer says whether it does |
+| Reporting an incident to CERT-In                                | Within six hours of noticing it (a vendor's email: from its arrival)     | Section 20.4: treated as applying until a lawyer says whether it does |
 
 "Write to them" below always means: from the contact mailbox, to that one
 person alone, never with anyone else in the To, Cc or Bcc lines.
 
 ### 23.1 Your two private lists
 
-You keep two lists, outside the repository, on paper or in your password
-manager's notes, as sections 19.1 and 20.1 say: **the request list** and
-**the incident list**. The privacy notice describes them to members, so
+You keep two lists, outside the repository, on paper or in a file on your
+own computer that no service copies (never a password manager, a notes app
+or a folder that syncs), as sections 19.1 and 20.1 say: **the request
+list** and **the incident list**. The privacy notice describes them to members, so
 keep them exactly as it says.
 
 1. **One line per request or event**: the date, what was asked or seen,
    and what was done and when. No name, no message, nothing else about a
    person.
 2. **An email address goes in a line only** when you delete or suspend an
-   account (on request, or for one of the reasons in 23.11 and 23.12), so
-   that it can be done again if a backup is restored (section 12.3).
+   account (on request, or for one of the reasons in 23.11, 23.12 and
+   23.16), so that it can be done again if a backup is restored (section
+   12.3). A deletion a member makes in the app gets no line.
 3. **When you write a line,** put reminders in your calendar for the day
    14 days later ("request list: strike the address of the line of
    <date>") if the line holds an address, and for the day 180 days later
@@ -2551,6 +2701,8 @@ steps 1 to 7, then 14 days of waiting, then one more deploy.
    `packages/i18n/src/documents/versions.ts`, labelled with **the date you
    will publish it** (step 6) and taking effect **at least 14 days later**
    for an ordinary change, with a line for the page's list of what changed.
+   **That line is also what the email to every member says is changing**
+   (`What is changing: …`), so make sure it says it plainly.
    The tests refuse a text changed without a new version, and an ordinary
    change that takes effect sooner than 14 days after its label. A change
    to a setting such as your name is not seen by the tests: say that it is
@@ -2586,16 +2738,19 @@ steps 1 to 7, then 14 days of waiting, then one more deploy.
 8. **Tell members, the same day** (section 22.1):
 
    ```bash
-   sudo pilot-operator members:notify --kind document-change --document terms --date <the day it takes effect>
+   sudo pilot-operator members:notify --kind document-change --document terms
    ```
 
    `--document privacy-notice` for the notice; if both changed, run it once
-   for each. For a new email service or a changed period, use the kind of
-   section 22.3 or 22.4 instead; for a new name, section 22.2, with
-   `--date` the day the new name takes effect, at least 14 days ahead; for
-   a company, 22.5. An urgent change adds `--sooner safety`, `--sooner law`
-   or `--sooner company-failed`. 10 minutes, and run it again later if not
-   everybody was reached.
+   for each. It takes the day the version takes effect and its line of
+   what changed from the catalogue: no date is typed. A new email service
+   or a changed period is the same, with `--document privacy-notice`. For
+   a new name, section 22.2, with `--date` the day the new name takes
+   effect, at least 14 days ahead; for a company, 22.5. An urgent change
+   adds `--sooner safety`, `--sooner law` (only once a lawyer has said so
+   in writing) or `--sooner company-failed`. 10 minutes, and run it again
+   later if not everybody was reached. Keep the record of each run with
+   the version's saved copies (section 22).
 
 9. **Wait until the day it takes effect.** A member who does not agree may
    delete their account meanwhile; answer any question within the reply
@@ -2707,9 +2862,10 @@ things are yours, on the same day. 5 minutes.
    promises the address is taken off when they ask; a deletion counts as
    asking. A deletion you do not hear of, made in the app, is caught by
    the weekly look.
-2. **The request list** (23.1): one line with the date, "account deleted"
-   and why in a word (request, address, under 18, membership ended, pilot
-   ended), and the address, with the 14-day and 180-day reminders.
+2. **The request list** (23.1), when **you** deleted it: one line with the
+   date, "account deleted" and why in a word (request, address, under 18,
+   membership ended, pilot ended), and the address, with the 14-day and
+   180-day reminders. A deletion the member made in the app gets no line.
 
 Then `clear` the console. **A restore** that reaches back past the deletion
 is put right from that line (section 12.3, step 7).
@@ -2885,7 +3041,16 @@ when the law makes you. Whether it does is for the lawyer.
    member. If someone is in front of you or on the phone, say only that
    you will reply after taking advice, and ask for the demand in writing
    with a way to reach them.
-2. **Contact the lawyer** the same day. Send them the demand.
+2. **Contact the lawyer** the same day. Send them the demand. **If no lawyer
+   can be reached that day:** still answer nothing about its substance and
+   give nothing. Reply in writing, to the sender alone, only that you have
+   received it and will answer after taking advice, and ask for its
+   deadline in writing if it gives none. Try the lawyer's contact you keep
+   for this (and another lawyer if that one cannot help) each working day,
+   and write each attempt and its time in the incident list. If someone
+   insists in person or says it cannot wait, do not hand anything over on
+   the spot: ask for the demand in writing, with their name, office and a
+   way to reach them, and say you will act on it once you have advice.
 3. **Write it in the incident list:** the date and time it arrived, who it
    is from in a word ("police", "court"), and when you contacted the
    lawyer. Keep the demand itself with the documents of task 1.9, not in
@@ -2900,21 +3065,27 @@ when the law makes you. Whether it does is for the lawyer.
 Each email is sent with `sudo pilot-operator members:notify`; section 22
 gives each command.
 
-| When                                                                           | Kind                   | Sent                                                             | Section |
-| ------------------------------------------------------------------------------ | ---------------------- | ---------------------------------------------------------------- | ------- |
-| A new version of the terms or the privacy notice, other than a correction      | `document-change`      | The day it is published, at least 14 days before it takes effect | 22.1    |
-| The name changes                                                               | `name-change`          | With the new versions published, at least 14 days ahead          | 22.2    |
-| Another company will deliver the emails                                        | `email-service-change` | With the new notice published, at least 14 days ahead            | 22.3    |
-| A period something is kept for changes                                         | `retention-change`     | With the new notice published, at least 14 days ahead            | 22.4    |
-| A company takes over                                                           | `company-takeover`     | At least 30 days ahead, after speaking to the lawyer             | 22.5    |
-| A restore, after which a deletion may not have been done again                 | `restore`              | Before the service is opened again                               | 22.6    |
-| Members' details were, or may have been, lost, changed or seen by someone else | `breach`               | Without delay, within the first hour where possible              | 22.7    |
-| The pilot ends                                                                 | `pilot-ending`         | 30 days ahead where possible                                     | 22.8    |
+| When                                                                           | Kind                          | Sent                                                             | Section |
+| ------------------------------------------------------------------------------ | ----------------------------- | ---------------------------------------------------------------- | ------- |
+| A new version of the terms or the privacy notice, other than a correction      | `document-change`             | The day it is published, at least 14 days before it takes effect | 22.1    |
+| The name changes                                                               | `name-change`                 | With the new versions published, at least 14 days ahead          | 22.2    |
+| Another company will deliver the emails                                        | `document-change`             | With the new notice published, at least 14 days ahead            | 22.1    |
+| A period something is kept for changes                                         | `document-change`             | With the new notice published, at least 14 days ahead            | 22.1    |
+| A company takes over                                                           | `company-takeover`            | At least 30 days ahead, after speaking to the lawyer             | 22.5    |
+| A restore, after which a deletion may not have been done again                 | `restore`                     | Before the service is opened again                               | 22.6    |
+| Members' details were, or may have been, lost, changed or seen by someone else | `breach` (former members too) | Without delay, within the first hour where possible              | 22.7    |
+| The pilot ends                                                                 | `pilot-ending`                | 30 days ahead where possible                                     | 22.8    |
 
-A correction of spelling or layout is sent to nobody. After each run,
-write in your notes the date, the kind and the three counts it printed
-(`Sent`, `Not sent`, `No answer`): the journal's record of the run is
-deleted after 180 days.
+A correction of spelling or layout is sent to nobody. After each run, keep
+its record (the line `sudo journalctl -t pilot-notices` shows, with the
+date, the kind, the versions and the counts, and the email the dry run
+showed) **with the saved copies of the version it announces** (section
+23.3), outside the repository and outside your two lists: it is the proof
+that members were told, so it is not deleted after 180 days, and the
+journal's own copy is. It holds no address. For a notice that announces
+no version (a restore, a breach, the end of the pilot), keep it with the
+saved copies of the versions in force that day, and for a breach in your
+incident file too.
 
 ### 23.15 Count the members before each invitation
 
@@ -2947,14 +3118,23 @@ One more invitation fits the limit.
 Your own account does not count as one of the ten (decided by the founder
 on 2026-12-01), which is why the limit is 11.
 
+**Before the first invitation for anyone but you**, once the documents are
+published at approved versions (tasks 6.2 and 6.3), the count must say
+`Accounts: 1, of which suspended: 0.`: your own account and nobody else's.
+Write that line and the date in your notes. If it says more, somebody
+joined while the documents were drafts, which only you may: write to them
+(section 23, "Write to them") that their account is deleted because it was
+made before the documents were published, delete it (section 9.1, then
+23.6), and invite them again on the approved versions.
+
 Bad:
 
-| It says                                                                                        | What to do                                                                                                                          |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `Nothing is deployed yet, so there is no service to run a command on.`                         | Deploy first (section 3).                                                                                                           |
-| `Nothing is typed after "members:count". You will be asked for what it acts on.`               | Type it by itself, with nothing after it.                                                                                           |
-| A line starting `REFUSED: the stored database address is not as "pilot-set-secret" writes it.` | Nothing was run. Section 12, the rule about `/etc/pilot/database.env`.                                                              |
-| `The command failed (<a short word or code>).` and a line about the database                   | The database could not be reached or is not set up. `sudo pilot-diagnose`, and share that. The failure line itself holds no secret. |
+| It says                                                                                             | What to do                                                                                                                          |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Nothing is deployed yet, so there is no service to run a command on.`                              | Deploy first (section 3).                                                                                                           |
+| `Nothing is typed after "members:count". It takes nothing and asks for nothing: type it by itself.` | Type it by itself, with nothing after it.                                                                                           |
+| A line starting `REFUSED: the stored database address is not as "pilot-set-secret" writes it.`      | Nothing was run. Section 12, the rule about `/etc/pilot/database.env`.                                                              |
+| `The command failed (<a short word or code>).` and a line about the database                        | The database could not be reached or is not set up. `sudo pilot-diagnose`, and share that. The failure line itself holds no secret. |
 
 ### 23.16 End the pilot
 
@@ -2966,22 +3146,28 @@ its time is up.
 2. **Stop inviting.** Create no invitation from now on; revoke any you
    still have the link of (section 8.3). Those you cannot revoke expire 14
    days after they were made.
-3. **Tell members** (section 22.8):
+3. **Have the command that deletes every account built and deployed
+   first.** **There is none today, and none that lists the accounts.** Ask
+   the assistant for one as soon as you choose the day (a change of its
+   own; it must leave each account the same closed-account record as a
+   deletion in the app). **Do not send the email of step 4 until it is
+   deployed and you have run its dry run:** the email promises that every
+   account is deleted that day, and `account:delete` once per address you
+   know cannot keep that promise for an account whose address you do not
+   know.
+4. **Tell members** (section 22.8):
 
    ```bash
    sudo pilot-operator members:notify --kind pilot-ending --date <the day>
    ```
 
-4. **On the day, delete every account.** **There is no command that
-   deletes every account at once, and none that lists them.** Ask the
-   assistant for one as soon as you choose the day (a change of its own;
-   it must leave each account the same closed-account record as a deletion
-   in the app). Until it exists, the only way is
-   `sudo pilot-operator account:delete` once per address you know, and an
-   account whose address you do not know cannot be deleted. Then the count
-   of 23.15, step 1, must say 0.
-5. Do the steps after every deletion (23.6) for each.
-6. **What is kept runs out by itself** only while the service purges: the
+   If the pilot cannot be kept running 30 days, add
+   `--sooner pilot-cannot-continue`.
+
+5. **On the day, delete every account** with that command. Then the count
+   of 23.15 must say `Accounts: 0`.
+6. Do the steps after every deletion (23.6) for each.
+7. **What is kept runs out by itself** only while the service purges: the
    closed-account records (180 days), the email service's records (30
    days), the mailbox threads (90 days after closing), your lists (180
    days), the journal (180 days). If you close the service

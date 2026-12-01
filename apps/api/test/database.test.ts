@@ -34,6 +34,7 @@ const DATA_MODEL_TABLES = [
   'account_event',
   'agreement',
   'closed_account',
+  'former_member_notice',
   'invitation',
   'member',
   'member_notice',
@@ -99,7 +100,7 @@ describe('migrations in the repository', () => {
     }
   });
 
-  it('has two migrations, which create the tables of the data model and nothing else', () => {
+  it('has three migrations, which create the tables of the data model and nothing else', () => {
     const journal = JSON.parse(
       readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
     ) as { entries: Array<{ tag: string }> };
@@ -108,10 +109,18 @@ describe('migrations in the repository', () => {
       // The record of which notices were emailed to each member (task 5.1 of
       // add-terms-and-privacy-notice).
       '0001_member_notices',
+      // The record of which breach notices were emailed to each former
+      // member (the founder's decision of 2026-12-01, in the second review
+      // of task 3.6).
+      '0002_former_member_notices',
     ]);
 
     const created: string[] = [];
-    for (const name of ['0000_sign_in_and_accounts.sql', '0001_member_notices.sql']) {
+    for (const name of [
+      '0000_sign_in_and_accounts.sql',
+      '0001_member_notices.sql',
+      '0002_former_member_notices.sql',
+    ]) {
       const migration = readFileSync(join(MIGRATIONS_FOLDER, name), 'utf8');
       created.push(
         ...[...migration.matchAll(/CREATE TABLE "([a-z_]+)"/g)].map((match) => match[1] ?? ''),
@@ -126,7 +135,7 @@ describe('migrations in the repository', () => {
   it('applies, as committed, to a database that does not have the tables, and creates them', async () => {
     await runMigrations(url);
     expect(await tablesIn('public')).toEqual(DATA_MODEL_TABLES);
-    expect(await appliedMigrations()).toBe(2);
+    expect(await appliedMigrations()).toBe(3);
   });
 
   it('is safe to run twice: the second run changes nothing and keeps what is stored', async () => {
@@ -140,7 +149,7 @@ describe('migrations in the repository', () => {
       await runMigrations(url);
       await runMigrations(url);
 
-      expect(await appliedMigrations()).toBe(2);
+      expect(await appliedMigrations()).toBe(3);
       expect(await columnsIn('public')).toEqual(before);
       expect(
         await query(`select count from "public"."rate_limit" where key = '${marker}'`),

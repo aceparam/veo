@@ -117,6 +117,21 @@ export const storedColumns = {
     attempted_at: { item: 'account', holds: 'whichNoticesWeEmailedYou' },
     sent_at: { item: 'account', holds: 'whichNoticesWeEmailedYou' },
   },
+  former_member_notice: {
+    // A breach notice sent to former members (decided by the founder on
+    // 2026-12-01): which notice, and whether it was handed over, kept with
+    // the closed-account record and deleted with it. NEW PERSONAL DATA: the
+    // inventory's closedAccountRecord must hold whichNoticesWeEmailedYou,
+    // which changes the privacy notice, before this map fits it.
+    notice: { item: 'closedAccountRecord', holds: 'whichNoticesWeEmailedYou' },
+    closed_account_id: {
+      notPersonalData:
+        'The random identifier of the closed-account record the row belongs to (closed_account.id). It says nothing about the person; the record it points to is mapped above.',
+    },
+    started_at: { item: 'closedAccountRecord', holds: 'whichNoticesWeEmailedYou' },
+    attempted_at: { item: 'closedAccountRecord', holds: 'whichNoticesWeEmailedYou' },
+    sent_at: { item: 'closedAccountRecord', holds: 'whichNoticesWeEmailedYou' },
+  },
   // The migration tool's own record. The service keeps it in a schema called
   // `drizzle`; a test file keeps it in its own schema, which is where the
   // walk finds it.

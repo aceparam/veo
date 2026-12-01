@@ -1298,7 +1298,7 @@ describe("the operator's tools", () => {
     assert.equal(sql(`select count(*) from member where email = '${person.address}'`), '1');
   });
 
-  it('makes an invitation only for the founder while the documents are drafts: asked on a terminal, refused when nobody can be asked', async () => {
+  it('makes an invitation only for the founder while the documents are drafts: asked on a terminal, refused when nobody can be asked, and recorded in the journal', async (t) => {
     const before = sql('select count(*) from invitation');
     // On a terminal: the command explains, and asks for the word.
     const stopped = await inAShell('founder-stopped', [
@@ -1345,6 +1345,40 @@ describe("the operator's tools", () => {
     assert.equal(flagged.status, 0, flagged.output);
     assert.match(flagged.output, /^Code: \S+$/m);
     assert.equal(Number(sql('select count(*) from invitation')), Number(before) + 2);
+
+    // Each invitation made under the gate leaves one line in the journal:
+    // the event, the count and how the founder said so, never a code.
+    if (!arrangement.journal) {
+      withoutAJournal(
+        t,
+        'This machine has no system journal: the record of an invitation is not kept here.',
+      );
+      return;
+    }
+    const codes = [created.output, flagged.output].map(
+      (output) => /^Code: (\S+)$/m.exec(output)?.[1],
+    );
+    let lines = [];
+    await until('the records of the two invitations in the journal', () => {
+      lines = run('journalctl', [
+        '--quiet',
+        '--no-pager',
+        '--output',
+        'cat',
+        '--identifier',
+        `${arrangement.project}-invitations`,
+      ])
+        .stdout.split('\n')
+        .filter((line) => line.includes('"event":"founder_only_invitation"'));
+      return lines.length >= 2;
+    });
+    const records = lines.map((line) => JSON.parse(line));
+    assert.ok(records.some((record) => record.saidBy === 'word' && record.count === 1));
+    assert.ok(records.some((record) => record.saidBy === 'option' && record.count === 1));
+    for (const line of lines) {
+      for (const code of codes) assert.ok(code && !line.includes(code), 'the record holds a code');
+      assert.ok(!line.includes('arrangement-test'), 'the record holds a label');
+    }
   });
 
   it('sends every member one notice through pilot-operator, suspended members included, after showing it and the word SEND', async (t) => {
@@ -1356,17 +1390,11 @@ describe("the operator's tools", () => {
     });
     assert.equal(suspended.status, 0, suspended.output);
 
-    const date = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const args = [
-      'members:notify',
-      '--kind',
-      'document-change',
-      '--document',
-      'privacy-notice',
-      '--date',
-      date,
-    ];
-    const subject = 'A change to the privacy notice';
+    // The end of the pilot: a change to a document announces the configured
+    // version, which is a draft here, and is refused (apps/api's tests).
+    const date = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const args = ['members:notify', '--kind', 'pilot-ending', '--date', date];
+    const subject = `The ${PRODUCT_NAME} pilot is ending`;
     const withSubject = async (address) =>
       (await emailsTo(running, address)).filter((email) => email.subject === subject);
 
@@ -1456,11 +1484,91 @@ describe("the operator's tools", () => {
     const record = JSON.parse(
       journal.split('\n').find((line) => line.includes('"event":"member_notice_run"')) ?? '{}',
     );
-    assert.equal(record.kind, 'document-change');
-    assert.equal(record.document, 'privacy-notice');
+    assert.equal(record.kind, 'pilot-ending');
+    assert.equal(record.date, date);
     assert.equal(record.sent, members.length);
     for (const address of members) assert.ok(!journal.includes(address));
     assert.ok(!journal.includes(PRODUCT_NAME), 'the record names the product');
+  });
+
+  it('sends a breach notice to every member and, in words of their own, to every former member whose closed-account record is kept', async (t) => {
+    const leaving = await signUp();
+    const deleted = script(arrangement, 'operator', ['account:delete'], {
+      input: `${leaving.address}\nDELETE\n`,
+    });
+    assert.equal(deleted.status, 0, deleted.output);
+    const members = sql('select email from member').split('\n').filter(Boolean);
+    assert.ok(!members.includes(leaving.address));
+    const today = new Date().toISOString().slice(0, 10);
+    const lines = [
+      'a copy of the database may have been readable by others for a day.',
+      'We have closed it and replaced every key.',
+    ];
+    const sent = script(
+      arrangement,
+      'operator',
+      ['members:notify', '--kind', 'breach', '--date', today],
+      {
+        input: `${lines.join('\n')}\nSEND\n`,
+      },
+    );
+    assert.equal(sent.status, 0, sent.output);
+    assert.match(sent.output, /in words of their own: [1-9]/);
+    assert.match(
+      sent.output,
+      /To former members: sent: [1-9]\d*\. Not sent: 0\. No answer, so not known: 0\./,
+    );
+    const breachSubject = 'Something went wrong with the details we hold';
+    const received = (await emailsTo(running, leaving.address)).filter(
+      (email) => email.subject === breachSubject,
+    );
+    assert.equal(received.length, 1, 'the former member did not receive exactly one');
+    assert.deepEqual(received[0].to, [leaving.address]);
+    assert.match(received[0].text, /^This is a message to every member and former member/);
+    for (const address of members) {
+      const theirs = (await emailsTo(running, address)).filter(
+        (email) => email.subject === breachSubject,
+      );
+      assert.equal(theirs.length, 1, 'a member did not receive exactly one');
+      assert.match(theirs[0].text, /^This is a message to every member, not to you alone\./);
+    }
+    for (const address of [...members, leaving.address]) {
+      assert.ok(!sent.output.includes(address), 'the output names somebody');
+    }
+    for (const line of lines)
+      assert.ok(
+        !sent.output
+          .split('\n')
+          .some((printed) => printed.startsWith('{') && printed.includes(line)),
+      );
+
+    if (!arrangement.journal) {
+      withoutAJournal(
+        t,
+        'This machine has no system journal: the record of a run is not kept here.',
+      );
+      return;
+    }
+    let journal = '';
+    await until('the record of the breach run in the journal', () => {
+      journal = run('journalctl', [
+        '--quiet',
+        '--no-pager',
+        '--output',
+        'cat',
+        '--identifier',
+        `${arrangement.project}-notices`,
+      ]).stdout;
+      return journal.includes('"kind":"breach"');
+    });
+    const record = JSON.parse(
+      journal.split('\n').find((line) => line.includes('"kind":"breach"')) ?? '{}',
+    );
+    assert.ok(record.formerSent >= 1);
+    assert.equal(record.formerFailed, 0);
+    assert.ok(!journal.includes(leaving.address));
+    for (const line of lines)
+      assert.ok(!journal.includes(line), 'the record holds a typed sentence');
   });
 
   it('creates and revokes an invitation, suspends and deletes an account, and leaves the address and the codes nowhere', async () => {

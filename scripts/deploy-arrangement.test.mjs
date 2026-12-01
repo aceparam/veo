@@ -267,6 +267,38 @@ describe("the server's scripts", () => {
     assert.match(operator, /NEVER A PERSON'"'"'S NAME/);
   });
 
+  it('the operator wrapper records an invitation made under the founder-only gate with fixed words and the count alone', () => {
+    const operator = readFileSync(path.join(directory, 'operator'), 'utf8');
+    const lines = operator.split('\n');
+    const logged = lines.findIndex((line) => line.includes('logger --tag'));
+    assert.notEqual(logged, -1);
+    const record = lines.slice(logged, logged + 2).join('\n');
+    assert.match(record, /"\$\{COMPOSE_PROJECT_NAME\}-invitations"/);
+    // The count, checked as a number of one or two digits when it was read,
+    // and one of two fixed words; never the label, a code or a link.
+    assert.match(record, /\\"count\\":\$\{count_given\},\\"saidBy\\":\\"\$\{said\}\\"/);
+    assert.doesNotMatch(record, /label|code|link|REPLY_LINE/i);
+    assert.match(
+      operator,
+      /if \[\[ "\$founder_only" -eq 1 \]\]; then said=option; else said=word; fi/,
+    );
+    // Asked first, with nothing on standard input, and only a fixed answer is taken.
+    assert.match(operator, /gate="\$\(run invite:create --gate < \/dev\/null\)"/);
+    assert.match(operator, /'founder-only: yes'\) gated=1 ;;/);
+    // And the wrapper lets nobody type --gate.
+    assert.doesNotMatch(operator, /^\s*--gate\)/m);
+  });
+
+  it('the operator wrapper takes only the kinds of notice that exist, and the reason of the end of the pilot', () => {
+    const operator = readFileSync(path.join(directory, 'operator'), 'utf8');
+    assert.doesNotMatch(operator, /email-service-change|retention-change/);
+    assert.match(
+      operator,
+      /\^\(document-change\|name-change\|company-takeover\|pilot-ending\|restore\|breach\)\$/,
+    );
+    assert.match(operator, /\^\(safety\|law\|company-failed\|pilot-cannot-continue\)\$/);
+  });
+
   it('the scripts share one ending for the database address, which the deploy script insists on', () => {
     const lib = readFileSync(path.join(directory, 'lib.sh'), 'utf8');
     assert.match(lib, /^DATABASE_AUTHORITY_IN_CONTAINERS=\/etc\/pilot\/database-ca\.crt$/m);
@@ -1738,9 +1770,11 @@ describe('the workflows', () => {
       /assert\.notEqual\(\n\s+process\.env\.ARRANGEMENT_REQUIRE_JOURNAL,\n\s+'1',/,
     );
     assert.equal(tests.match(/\bt\.skip\(/g)?.length, 1, 'a test is skipped some other way');
-    // Its definition, and the three tests about the journal: the API's lines,
-    // their outliving the container, and the record of a notice's run.
-    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 4);
+    // Its definition, and the five tests about the journal: the API's lines,
+    // their outliving the container, the record of a notice's run, the
+    // record of a breach notice's run with its former members, and the
+    // record of an invitation made under the founder-only gate.
+    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 6);
     assert.match(jobOf(ci, 'arrangement'), /pnpm --filter @app\/member test:one-origin$/m);
     assert.match(jobOf(ci, 'arrangement-webkit'), /PLAYWRIGHT_WEBKIT: '1'/);
   });

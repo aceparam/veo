@@ -21,6 +21,7 @@ import {
   UNREACHABLE_DATABASE_URL,
 } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema, testDatabaseUrl } from './support/database.ts';
+import { TEST_HISTORY } from './support/documents.ts';
 import { startEncryptedDatabase } from './support/encrypted-database.ts';
 import { documentEnvironment, serviceEnvironment } from './support/environment.ts';
 import type { CallOptions } from './support/flows.ts';
@@ -225,10 +226,11 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       },
       sender: testApp.emails,
       dailyAllowance: 100,
+      history: TEST_HISTORY,
     };
     const notify = (args: string[], input?: string) =>
       runCommand(testApp, ['members:notify', ...args], input, { notices });
-    const change = ['--kind', 'document-change', '--document', 'terms', '--date', '2026-12-20'];
+    const change = ['--kind', 'document-change', '--document', 'terms'];
     testApp.emails.failWith(new EmailDeliveryError('refused'));
     const noticeRuns = [await notify([...change, '--confirmed'])];
     testApp.emails.failWith(new Error(`550 mailbox ${ASHA} is unavailable`));
@@ -307,6 +309,40 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     await record.call('account', { client: asBrowser });
     await record.call('deleteAccount', { client: asBrowser, body: { code: deletion } });
     await testApp.settle();
+
+    // A breach notice, which also goes to every former member whose
+    // closed-account record is kept (decided by the founder on 2026-12-01):
+    // refused once, then with no answer for an address that the failure
+    // names, then sent, then sent again to those not known.
+    const breach = ['--kind', 'breach', '--date', '2026-12-01'];
+    const breachWords =
+      'an email with every address was sent to the wrong place.\nWe have asked for it to be deleted and are finding out more.';
+    const closed = await db.execute<{ email: string }>(sql`select email from closed_account`);
+    expect(closed.rows.map((row) => row.email)).toEqual(expect.arrayContaining([RAVI, ASHA]));
+    testApp.emails.failWith(new EmailDeliveryError('refused'));
+    const formerRuns = [await notify([...breach, '--confirmed'], breachWords)];
+    testApp.emails.failWith(new Error(`550 mailbox ${RAVI} and ${ASHA} are unavailable`));
+    formerRuns.push(await notify([...breach, '--confirmed'], breachWords));
+    testApp.emails.failWith(null);
+    formerRuns.push(
+      await notify([...breach, '--dry-run'], breachWords),
+      await notify([...breach, '--confirmed', '--include-uncertain'], breachWords),
+    );
+    expect(formerRuns.map((run) => run.exitCode)).toEqual([1, 1, 0, 0]);
+    const formerLines = formerRuns.flatMap((run) => [...run.printed, ...run.complaints]);
+    expect(formerLines.join('\n')).toMatch(/To former members: sent: 0\. Not sent: [1-9]/);
+    expect(formerLines.join('\n')).toMatch(/To former members: sent: [1-9]\d*\. Not sent: 0\./);
+    const toFormer = testApp.emails.sent.filter((sent) =>
+      sent.text.startsWith('This is a message to every member and former member'),
+    );
+    expect(toFormer.map((sent) => sent.to)).toEqual(expect.arrayContaining([RAVI, ASHA]));
+    for (const sent of toFormer) {
+      // One recipient, and nobody else's address in the words.
+      for (const other of [RAVI, ASHA, STRANGER].filter((address) => address !== sent.to)) {
+        expect(sent.text).not.toContain(other);
+      }
+    }
+    commands.push(...formerRuns);
 
     // The journey really happened: accounts were made and one was deleted.
     const statuses = record.answers.map((answer) => `${answer.name} ${answer.status}`);

@@ -76,6 +76,17 @@ export function needsMemberAppUrl(command: OperatorCommand): boolean {
   return command === 'invite:create';
 }
 
+/**
+ * `invite:create --gate` prints one of these and creates nothing: whether
+ * an invitation may only be for the founder right now. The server's
+ * wrapper reads it.
+ */
+export const GATE_OPTION = '--gate';
+export const GATE_ANSWERS = {
+  founderOnly: 'founder-only: yes',
+  open: 'founder-only: no',
+} as const;
+
 export const USAGE = [
   'Commands:',
   `  invite:create --count N [--label x] [--founder-only]`,
@@ -86,6 +97,7 @@ export const USAGE = [
   '                                        While the documents are drafts or not yet published, it makes',
   `                                        one invitation, for the founder alone: it asks you to type ${FOUNDER_WORD},`,
   `                                        or, where nobody can be asked, needs ${FOUNDER_ONLY_OPTION}.`,
+  `  invite:create ${GATE_OPTION}                  Print "${GATE_ANSWERS.founderOnly}" or "${GATE_ANSWERS.open}" and create nothing.`,
   '  invite:revoke                         Revoke an invitation that has not been used.',
   '  account:suspend                       Suspend an account and end its sessions.',
   '  account:restore                       Lift the suspension of an account.',
@@ -193,7 +205,7 @@ async function createInvitationsCommand(
   dependencies: OperatorDependencies,
 ): Promise<void> {
   const { db, clock, memberAppUrl, print, ask } = dependencies;
-  let options: { count?: string; label?: string; 'founder-only'?: boolean };
+  let options: { count?: string; label?: string; 'founder-only'?: boolean; gate?: boolean };
   try {
     options = parseArgs({
       args: [...rest],
@@ -201,12 +213,24 @@ async function createInvitationsCommand(
         count: { type: 'string' },
         label: { type: 'string' },
         'founder-only': { type: 'boolean' },
+        gate: { type: 'boolean' },
       },
       allowPositionals: false,
       strict: true,
     }).values;
   } catch {
     throw new UsageError(`Use: invite:create --count N [--label x] [${FOUNDER_ONLY_OPTION}]`);
+  }
+
+  // What the server's wrapper asks before it runs invite:create, so that it
+  // can write the line that records an invitation made under the gate (the
+  // compliance review of task 3.6). One fixed line; nothing is created.
+  if (options.gate === true) {
+    if (Object.keys(options).length > 1) {
+      throw new UsageError(`${GATE_OPTION} takes nothing else. Nothing was created.`);
+    }
+    print(dependencies.invitationsForTheFounderOnly ? GATE_ANSWERS.founderOnly : GATE_ANSWERS.open);
+    return;
   }
 
   const { count, label } = options;
