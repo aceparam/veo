@@ -158,8 +158,10 @@ jobs:
       # the name they were given, or a member app that does not hold the
       # name of the person who runs the service. The image is always a
       # deployment's (deploy/tools/image-purpose.mjs): nothing here says
-      # otherwise, so its site publishes the terms and the privacy notice,
-      # and the build stops while they cannot be published.
+      # otherwise, so its site shows the terms and the privacy notice with
+      # the real details, as drafts while any version is a draft and
+      # published once none is, and the build stops while they cannot be
+      # shown so.
       - name: Build the web image
         env:
           DOMAIN: ${{ secrets.DOMAIN }}

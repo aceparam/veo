@@ -2,8 +2,9 @@
 # journal (a developer's laptop, a container without systemd). NEVER on the
 # server.
 #
-# The two long-running containers then write to Docker's own log files, which
-# are deleted with the container. So on such a machine a log line does NOT
+# The two long-running containers, and the one-off container that sends
+# notices, then write to Docker's own log files, which are deleted with the
+# container. So on such a machine a log line does NOT
 # outlive a deploy, and what the server promises about its logs is not proved
 # there. deploy/test/lib/arrangement.mjs adds this file by itself, and says
 # so, when it finds no journal.
@@ -12,5 +13,8 @@ services:
     logging: !override
       driver: local
   api:
+    logging: !override
+      driver: local
+  notifier:
     logging: !override
       driver: local

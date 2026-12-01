@@ -842,7 +842,7 @@ describe('asking for a line', () => {
 });
 
 describe('the operator command line', () => {
-  it('knows the six commands of the sign-in design and account:delete, and no other', () => {
+  it('knows the six commands of the sign-in design, account:delete and members:notify, and no other', () => {
     expect([...operatorCommands].sort()).toEqual([
       'account:delete',
       'account:end-sessions',
@@ -851,6 +851,7 @@ describe('the operator command line', () => {
       'data:purge',
       'invite:create',
       'invite:revoke',
+      'members:notify',
     ]);
     for (const command of operatorCommands) expect(USAGE).toContain(command);
   });
@@ -871,7 +872,7 @@ describe('the operator command line', () => {
 
   it('says which settings a command needs: the database address, and for invite:create the member app’s address', () => {
     expect(USAGE).toContain('Every command needs DATABASE_URL.');
-    expect(USAGE).toContain('invite:create also needs MEMBER_APP_URL.');
+    expect(USAGE).toContain('invite:create also needs MEMBER_APP_URL and reads the three');
     expect(operatorCommands.filter(needsMemberAppUrl)).toEqual(['invite:create']);
   });
 

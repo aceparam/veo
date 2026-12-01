@@ -65,6 +65,21 @@ services:
   operator:
     image: localhost:5010/pilot-api@${API_DIGEST:?}
 
+  # Sends through the API's sender, so it reaches the stand-in as the API
+  # does, under the same two settings.
+  notifier:
+    image: localhost:5010/pilot-api@${API_DIGEST:?}
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/ci/email-authority.crt
+      EMAIL_FROM: signin@example.com
+    volumes:
+      - type: bind
+        source: ${CI_DIRECTORY:?}/email-authority.crt
+        target: /etc/ci/email-authority.crt
+        read_only: true
+        bind:
+          create_host_path: false
+
   migrate:
     image: localhost:5010/pilot-api@${API_DIGEST:?}
 

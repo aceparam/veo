@@ -9,6 +9,8 @@
 #   migrate    API's settings out of the web image: each run once and
 #   settings   removed. Never started by `up`: the scripts in deploy/server
 #              run them with `docker compose run --rm`.
+#   notifier   The one operator command that sends email, `members:notify`,
+#              run once and removed in the same way.
 #
 # Nobody types `docker compose` on the server. deploy/server/deploy.sh brings
 # a version up, deploy/server/operator runs a command, and both set what this
@@ -38,7 +40,8 @@
 # The two secret files are written by deploy/server/set-secret and by nothing
 # else. A secret is never in this file, in an image or on a command line. The
 # one-off containers are given the database address and not the other two
-# secrets, which no command reads.
+# secrets, which no command reads: all but `notifier`, which sends email
+# through the API's own sender and so is given the API's three files.
 #
 # compose.ci.yaml is laid over this file for the checks on every change and
 # for a run on a developer's machine: it adds a database and a stand-in for
@@ -154,6 +157,37 @@ services:
       - *database-authority
     logging:
       driver: none
+
+  # `members:notify` (deploy/server/operator, task 5.1 of
+  # add-terms-and-privacy-notice): sends every member one email. It sends
+  # through the API's own sender, so it is given the API's three files, the
+  # sending credential among them; and so its entry point runs that one
+  # command and no other. What it prints holds counts and no address, name
+  # or sentence of the notice: it goes to the system journal, where it is the
+  # record of each run, kept as the API's lines are. Find it with
+  # `journalctl -t pilot-notices`. The wrapper shows the email and asks
+  # before it starts this container; the showing is done by `operator`,
+  # whose output is stored nowhere.
+  notifier:
+    image: ghcr.io/aceparam/pilot-api@${API_DIGEST:?The digest of the API image is not set. Use deploy/server/deploy.sh.}
+    profiles:
+      - one-off
+    restart: 'no'
+    <<: *confined
+    entrypoint:
+      - node
+      - src/operator.ts
+      - members:notify
+    env_file:
+      - ${PILOT_STATE:-/var/lib/pilot}/api-settings.env
+      - ${PILOT_ETC:-/etc/pilot}/database.env
+      - ${PILOT_ETC:-/etc/pilot}/api.env
+    volumes:
+      - *database-authority
+    logging:
+      driver: journald
+      options:
+        tag: ${COMPOSE_PROJECT_NAME}-notices
 
   # The database migrations, run by a deploy before the new version starts.
   # Given the database address and nothing else.

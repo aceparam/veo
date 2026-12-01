@@ -7,6 +7,13 @@ export interface EmailMessage {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  /**
+   * A key that makes the delivery service accept this one email once, even
+   * when it is handed over again: a notice sent again after an attempt whose
+   * outcome is not known (`members:notify`). Derived from nothing that names
+   * the person. Not given for a sign-in code, which "Send again" replaces.
+   */
+  readonly idempotencyKey?: string;
 }
 
 /**

@@ -472,12 +472,14 @@ environment**.
     | `CONTACT_REPLY_DAYS`               | the working days within which you answer, for example `3` |
     | `HSTS_MAX_AGE`                     | `86400`                                                   |
     | `DOCUMENT_TERMS_VERSION`           | `draft-2`                                                 |
-    | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | `draft-3`                                                 |
+    | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | `draft-4`                                                 |
     | `DOCUMENT_AGE_DECLARATION_VERSION` | `draft-1`                                                 |
 
     The three draft values are for your own first sign-up only. Nobody
     else is invited until the terms and the privacy notice are published and
-    these hold their real versions.
+    these hold their real versions: until then `pilot-operator
+invite:create` makes one invitation at a time and asks you to type
+    the word FOUNDER to confirm it is for you (runbook, section 8.1).
 
 No secret of the running service is entered in GitHub: not the database's
 connection string, not the email credential, not the signing key.
@@ -520,11 +522,17 @@ the server is touched.
    such as `- PRODUCT_NAME is not set` or `- DOMAIN must be …` names the
    value in `pilot-settings` (step G.10, or the variables entered after it)
    that is missing or not allowed, without repeating it. Correct it there
-   and start again. If it says the terms and the privacy notice **cannot be
-   published**, the lines under that say what is not ready: facts to
-   confirm, a draft version, or a detail of yours that is missing. Until you
-   have confirmed the facts and approved the text, that is expected, and
-   nothing can be deployed. **Read a failed build's log yourself before you
+   and start again. While a version of the terms or the privacy notice is a
+   draft, as it is until you approve the text, the build shows both
+   documents **as drafts**, with your real details and a statement that
+   they are drafts, and stops only if one of your details is missing or not
+   accepted: it then says the documents **cannot be shown by this build,
+   even as drafts**, and names the setting. Once no version is a draft, it
+   publishes them, and stops while anything is not ready: it says they
+   **cannot be published**, and the lines under that name a fact still to
+   confirm, a draft version, or a detail of yours. Either way you can
+   deploy and try the service with drafts; nobody but you is invited until
+   the documents are published (runbook, section 8.1). **Read a failed build's log yourself before you
    share any of it with anyone, the agent included**: it may show your name
    or the domain in an escaped spelling, such as `D\x27Souza` or
    `Ana\xefs`, which GitHub does not hide.

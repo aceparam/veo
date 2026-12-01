@@ -27,7 +27,13 @@ export {
   privacyNoticeStatedNumbers,
   renderPrivacyNotice,
 } from './privacy-notice.ts';
-export { longestDaysToReply, publicationProblems } from './publication.ts';
+export type { DeploymentPresentation } from './publication.ts';
+export {
+  deploymentProblems,
+  detailProblems,
+  longestDaysToReply,
+  publicationProblems,
+} from './publication.ts';
 export type {
   Block,
   DocumentPart,
@@ -64,6 +70,7 @@ export type {
   VersionedDocument,
 } from './versions.ts';
 export {
+  anyDraftVersion,
   currentVersion,
   documentHistory,
   documentIds,

@@ -120,10 +120,18 @@ footer {
   line-height: 1.4;
 }
 
+/* A list's numbers and bullets are drawn in its indent, so the indent is
+ * wide enough for a number of two digits and its full stop, in the list's
+ * own font size: "10." must not start left of the column, which on a phone
+ * is the 16 pixel margin of the screen. A test measures every marker. */
 .document ul,
 .document ol {
   margin: 0 0 1rem;
   padding-left: 1.5rem;
+}
+
+.document ol {
+  padding-left: 2.25em;
 }
 
 .document li {
@@ -137,15 +145,11 @@ footer {
 }
 
 /* Section links are words to read, not buttons: the 0.5rem above and below
- * each keeps them comfortable to tap. Nested lists are indented less, so the
- * column stays wide on a phone. */
-.contents ol {
-  padding-left: 1.25rem;
-}
-
+ * each keeps them comfortable to tap. Each level is indented by as much as
+ * a number of two digits needs (above), and no more, so the column stays
+ * wide on a phone. */
 .contents ol ol {
   margin: 0.25rem 0 0;
-  padding-left: 1rem;
 }
 
 .contents li {

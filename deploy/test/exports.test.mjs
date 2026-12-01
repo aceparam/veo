@@ -17,9 +17,11 @@
 // configuration and both document pages of the site, as text, and that no
 // tool repeats it in what it prints.
 //
-// It also builds the site as a deployment's image would, which stops today
-// because the documents cannot be published yet, and shows that it says why
-// without repeating a value.
+// It also builds the site as a deployment's image would. Today every
+// version is a draft, so, as the founder decided on 2026-12-01, that build
+// succeeds and shows both documents as drafts with the real details; and it
+// still stops, saying why without repeating a value, when a detail is
+// missing or not one a build accepts.
 //
 // The site's export is written where Next.js always writes one, in
 // apps/site/out and apps/site/.next, replacing whatever build was there.
@@ -113,21 +115,44 @@ for (const [name, city, written] of [
 }
 
 describe("a deployment's site export, today", () => {
-  it('stops, because the documents cannot be published yet, saying why and repeating no value', () => {
-    const settings = settingsWith("Rhea D'Souza", 'Anaïs Town');
+  it('succeeds while the versions are drafts, showing both documents as drafts with the real details', () => {
+    const name = "Rhea D'Souza";
+    const city = 'Anaïs Town';
+    const output = path.join(scratch, 'site-deployment');
+    const result = exportWith('export-site.mjs', settingsWith(name, city), output, undefined);
+    assert.equal(result.status, 0, result.output.slice(-3000));
+    assert.match(
+      result.output,
+      /This image is for a deployment, and a version of the documents is a draft/,
+    );
+    for (const page of ['terms.html', 'privacy.html']) {
+      const text = readableTextOf(readFileSync(path.join(output, page), 'utf8'));
+      assert.ok(text.includes(en['site.document.draft.title']), `${page} is not a draft`);
+      for (const value of [name, city, 'help@example.com']) {
+        assert.ok(text.includes(value), `${page} does not show a detail`);
+      }
+      // No version is presented as in force.
+      assert.doesNotMatch(text, /in force since/);
+    }
+    for (const value of [name, 'Rhea', city, 'help@example.com']) {
+      assert.ok(!result.output.includes(value), value);
+    }
+  });
+
+  it('stops, saying why and repeating no value, when the reply time is longer than a full answer', () => {
+    const settings = { ...settingsWith("Rhea D'Souza", 'Anaïs Town'), CONTACT_REPLY_DAYS: '22' };
     const result = exportWith(
       'export-site.mjs',
       settings,
-      path.join(scratch, 'site-deployment'),
+      path.join(scratch, 'site-deployment-refused'),
       undefined,
     );
     assert.equal(result.status, 1, result.output.slice(-3000));
     assert.match(
       result.output,
-      /The terms and the privacy notice cannot be published by this build:/,
+      /The terms and the privacy notice cannot be shown by this build, even as drafts:/,
     );
-    assert.match(result.output, /facts nobody has confirmed yet/);
-    assert.match(result.output, /at a draft version/);
+    assert.match(result.output, /CONTACT_REPLY_DAYS promises a reply later/);
     for (const value of ["Rhea D'Souza", 'Rhea', 'Anaïs Town', 'help@example.com']) {
       assert.ok(!result.output.includes(value), value);
     }

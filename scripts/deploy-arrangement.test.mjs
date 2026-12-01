@@ -61,6 +61,40 @@ describe('the container arrangement the server runs', () => {
       assert.match(service, /logging:\n {6}driver: none/, name);
       assert.match(service, /profiles:\n {6}- one-off/, name);
     }
+    // The one-off container that sends notices: its output is the record of
+    // each run, which the journal keeps, under a tag of its own.
+    const notifier = serviceOf(compose, 'notifier');
+    assert.match(notifier, /profiles:\n {6}- one-off/);
+    assert.match(
+      notifier,
+      /logging:\n {6}driver: journald\n {6}options:\n {8}tag: \$\{COMPOSE_PROJECT_NAME\}-notices/,
+    );
+  });
+
+  it('runs one command, and only one, with the sending credential beside the API: members:notify', () => {
+    const notifier = serviceOf(compose, 'notifier');
+    assert.match(
+      notifier,
+      /entrypoint:\n {6}- node\n {6}- src\/operator\.ts\n {6}- members:notify\n/,
+    );
+    assert.match(
+      notifier,
+      /env_file:\n {6}- \$\{PILOT_STATE:-\/var\/lib\/pilot\}\/api-settings\.env\n {6}- \$\{PILOT_ETC:-\/etc\/pilot\}\/database\.env\n {6}- \$\{PILOT_ETC:-\/etc\/pilot\}\/api\.env\n/,
+    );
+    // No other service but the API is given the secrets' file.
+    for (const name of ['web', 'operator', 'migrate', 'settings']) {
+      assert.doesNotMatch(serviceOf(compose, name), /\/api\.env/, name);
+    }
+    // The wrapper starts it only after the dry run and the typed word.
+    const operator = read('deploy/server/operator');
+    const shown = operator.indexOf('given | run members:notify "${options[@]}" --dry-run');
+    const asked = operator.indexOf("ask 'Type SEND in capital letters");
+    const sent = operator.indexOf('given | notify "${options[@]}" --confirmed');
+    assert.ok(shown !== -1 && shown < asked && asked < sent, 'shown, then asked, then sent');
+    assert.match(operator, /\[\[ "\$REPLY_LINE" != SEND \]\]/);
+    // And nothing typed after the command reaches it but a fixed word, a
+    // date or a name of plain letters and digits.
+    assert.doesNotMatch(operator, /--confirmed\)/);
   });
 
   it('lets no container leave a copy of its memory behind when it crashes', () => {
@@ -70,7 +104,7 @@ describe('the container arrangement the server runs', () => {
       /^x-confined: &confined\n(?: {2}.*\n)* {2}ulimits:\n {4}core: 0\n/m,
       'the limit is not in what every container is denied',
     );
-    for (const name of ['web', 'api', 'operator', 'migrate', 'settings']) {
+    for (const name of ['web', 'api', 'operator', 'notifier', 'migrate', 'settings']) {
       assert.match(serviceOf(compose, name), /^ {4}<<: \*confined$/m, name);
       assert.doesNotMatch(serviceOf(compose, name), /ulimits:/, `${name} sets a limit of its own`);
     }
@@ -78,7 +112,7 @@ describe('the container arrangement the server runs', () => {
 
   it('names every image of our own by a digest that is handed over, never by a tag', () => {
     const images = [...compose.matchAll(/^ {4}image: (.+)$/gm)].map(([, image]) => image);
-    assert.equal(images.length, 5);
+    assert.equal(images.length, 6);
     for (const image of images) {
       assert.match(image, /^ghcr\.io\/[a-z0-9-]+\/pilot-(api|web)@\$\{(API|WEB)_DIGEST:\?[^}]+\}$/);
     }
@@ -1666,7 +1700,7 @@ describe('the workflows', () => {
       assert.match(jobOf(ci, job), /gh run download "\$GITHUB_RUN_ID" --name container-images/);
     }
     assert.match(jobOf(ci, 'arrangement'), /pnpm test:arrangement/);
-    // On the runner, which has a system journal, the two tests about the
+    // On the runner, which has a system journal, the tests about the
     // journal fail when none is found; they are never passed over there. The
     // variable has to get through `sudo`, and the tests have to read it.
     assert.match(
@@ -1680,7 +1714,9 @@ describe('the workflows', () => {
       /assert\.notEqual\(\n\s+process\.env\.ARRANGEMENT_REQUIRE_JOURNAL,\n\s+'1',/,
     );
     assert.equal(tests.match(/\bt\.skip\(/g)?.length, 1, 'a test is skipped some other way');
-    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 3);
+    // Its definition, and the three tests about the journal: the API's lines,
+    // their outliving the container, and the record of a notice's run.
+    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 4);
     assert.match(jobOf(ci, 'arrangement'), /pnpm --filter @app\/member test:one-origin$/m);
     assert.match(jobOf(ci, 'arrangement-webkit'), /PLAYWRIGHT_WEBKIT: '1'/);
   });

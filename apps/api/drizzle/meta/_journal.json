@@ -8,6 +8,13 @@
       "when": 1795970595701,
       "tag": "0000_sign_in_and_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796136303711,
+      "tag": "0001_member_notices",
+      "breakpoints": true
     }
   ]
 }

@@ -380,10 +380,16 @@ export interface Invitation {
  * these runs.
  */
 export async function createInvitation(): Promise<Invitation> {
-  const printed = await read('pnpm', ['--filter', '@app/api', 'invite:create', '--count', '1'], {
-    cwd: REPOSITORY_DIRECTORY,
-    env: environmentWith(apiSettings()),
-  });
+  // The documents are drafts, so the command makes an invitation only for
+  // the founder; a script says so with --founder-only (task 5.2).
+  const printed = await read(
+    'pnpm',
+    ['--filter', '@app/api', 'invite:create', '--count', '1', '--founder-only'],
+    {
+      cwd: REPOSITORY_DIRECTORY,
+      env: environmentWith(apiSettings()),
+    },
+  );
   const link = /^Link: (\S+)$/m.exec(printed)?.[1];
   const code = /^Code: (\S+)$/m.exec(printed)?.[1];
   if (link === undefined || code === undefined) {

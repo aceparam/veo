@@ -22,9 +22,10 @@
 //
 // WHAT IS NOT PROVED HERE. The journal's 180-day limit is a setting of the
 // server (deploy/server/start-up.sh), and nothing here waits 180 days. On a
-// machine without a system journal the two tests about it say so and are
-// skipped; with ARRANGEMENT_REQUIRE_JOURNAL=1, which CI sets, they fail
-// instead.
+// machine without a system journal the three tests about it (the API's lines,
+// their outliving the container, and the record of a run of members:notify)
+// say so and are skipped; with ARRANGEMENT_REQUIRE_JOURNAL=1, which CI sets,
+// they fail instead.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -116,13 +117,18 @@ const json = (value) => ({
   body: JSON.stringify(value),
 });
 
-/** Creates one invitation through the operator wrapper, on a terminal, and returns its code. */
+/**
+ * Creates one invitation through the operator wrapper, on a terminal, and
+ * returns its code. The documents are drafts, so it is for the founder
+ * alone, which --founder-only says (task 5.2); the gate itself is tested
+ * below.
+ */
 function createInvitation() {
   // The label is typed at the wrapper's question, never after the command.
   const { status, output } = scriptOnTerminal(
     arrangement,
     'operator',
-    ['invite:create', '--count', '1', '--label'],
+    ['invite:create', '--count', '1', '--label', '--founder-only'],
     ['arrangement-test'],
   );
   assert.equal(status, 0, output);
@@ -228,7 +234,7 @@ function inspect(container, format) {
  * What a test about the journal does on a machine that has none: it is
  * skipped, with the reason. Where the machine is known to have one (CI says
  * so with ARRANGEMENT_REQUIRE_JOURNAL=1), finding none is a failure, so that
- * the two tests are never passed over in silence there.
+ * the tests are never passed over in silence there.
  */
 function withoutAJournal(t, why) {
   assert.notEqual(
@@ -349,7 +355,7 @@ describe('the container arrangement', () => {
       assert.match(limit.stdout, /^Max core file size\s+0\s+0\s/, service);
     }
     // Nor may a container that runs one command: asked of a program inside each.
-    for (const service of ['operator', 'migrate', 'settings']) {
+    for (const service of ['operator', 'notifier', 'migrate', 'settings']) {
       const limit = compose(arrangement, [
         '--profile',
         'one-off',
@@ -389,6 +395,11 @@ describe('the container arrangement', () => {
     const operator = variables('operator');
     assert.ok(operator.includes('DATABASE_URL') && operator.includes('MEMBER_APP_URL'));
     assert.ok(!operator.includes('SIGN_IN_CODE_KEY') && !operator.includes('RESEND_API_KEY'));
+    // The one that sends notices sends through the API's sender, with its credential.
+    const notifier = variables('notifier');
+    for (const name of ['DATABASE_URL', 'RESEND_API_KEY', 'EMAIL_SENDER', 'PRODUCT_NAME']) {
+      assert.ok(notifier.includes(name), `the notifier is not given ${name}`);
+    }
     assert.deepEqual(variables('settings'), []);
   });
 
@@ -418,6 +429,11 @@ describe('the container arrangement', () => {
       withoutAJournal(t, 'This machine has no system journal: the API logs to its container here.');
       return;
     }
+    // What the notifier prints is the record of each run of members:notify.
+    assert.deepEqual(logging('notifier'), {
+      driver: 'journald',
+      options: { tag: `${arrangement.project}-notices` },
+    });
     for (const service of ['api', 'web']) {
       assert.deepEqual(logging(service), {
         driver: 'journald',
@@ -1115,7 +1131,7 @@ describe("the operator's tools", () => {
     assert.equal(usage.status, 2);
     assert.match(
       usage.output,
-      /^ {2}pilot-operator invite:create --count N \[--label\] +N is 1 to 50$/m,
+      /^ {2}pilot-operator invite:create --count N \[--label\] \[--founder-only\] +N is 1 to 50$/m,
     );
     assert.doesNotMatch(usage.output, /\[--count/);
   });
@@ -1157,6 +1173,8 @@ describe("the operator's tools", () => {
       atThePrompt(`bash ${operator} invite:create --count 1 --label`),
       { wait: /NEVER A PERSON'S NAME[^\n]*: /, type: 'Asha Rao' },
       { wait: /Type it again[\s\S]*NEVER A PERSON'S NAME[^\n]*: /, type: '  pilot-7  ' },
+      // The documents are drafts: the invitation is for the founder (task 5.2).
+      { wait: /Type FOUNDER in capital letters[^\n]*: /, type: 'FOUNDER' },
     ]);
     const code = /^Code: (\S+)$/m.exec(session.output)?.[1];
     assert.ok(code, session.output);
@@ -1166,7 +1184,12 @@ describe("the operator's tools", () => {
     assert.match(session.history, /invite:create --count 1 --label\n/);
     assert.doesNotMatch(session.history, /pilot-7|Asha/);
     // With no label asked for, there is no question.
-    const plain = scriptOnTerminal(arrangement, 'operator', ['invite:create', '--count', '1']);
+    const plain = scriptOnTerminal(arrangement, 'operator', [
+      'invite:create',
+      '--count',
+      '1',
+      '--founder-only',
+    ]);
     assert.equal(plain.status, 0, plain.output);
     assert.doesNotMatch(plain.output, /label/i);
   });
@@ -1233,6 +1256,146 @@ describe("the operator's tools", () => {
     assert.equal(sql(`select count(*) from member where email = '${person.address}'`), '1');
   });
 
+  it('makes an invitation only for the founder while the documents are drafts: asked on a terminal, refused when nobody can be asked', async () => {
+    const before = sql('select count(*) from invitation');
+    // On a terminal: the command explains, and asks for the word.
+    const stopped = await inAShell('founder-stopped', [
+      atThePrompt(`bash ${operator} invite:create --count 1`),
+      { wait: /Type FOUNDER in capital letters[^\n]*: /, type: 'founder' },
+    ]);
+    assert.match(stopped.output, /only the founder may use an invitation now/);
+    assert.match(stopped.output, /Stopped\. Nothing was created\./);
+    assert.doesNotMatch(stopped.output, /^Code: /m);
+    assert.equal(sql('select count(*) from invitation'), before);
+
+    const created = await inAShell('founder-created', [
+      atThePrompt(`bash ${operator} invite:create --count 1`),
+      { wait: /Type FOUNDER in capital letters[^\n]*: /, type: 'FOUNDER' },
+    ]);
+    assert.match(created.output, /^Code: \S+$/m);
+    assert.equal(Number(sql('select count(*) from invitation')), Number(before) + 1);
+
+    // More than one at a time is refused, even for the founder.
+    const many = scriptOnTerminal(arrangement, 'operator', [
+      'invite:create',
+      '--count',
+      '2',
+      '--founder-only',
+    ]);
+    assert.equal(many.status, 1, many.output);
+    assert.match(many.output, /makes one invitation at a time: use --count 1/);
+
+    // Standard input piped, output on a terminal: nobody can be asked, so it
+    // is refused without --founder-only, and made with it.
+    const piped = await onTerminal(
+      `bash ${operator} invite:create --count 1 < /dev/null`,
+      environmentOf(arrangement),
+      [],
+    );
+    assert.equal(piped.status, 1, piped.output);
+    assert.match(piped.output, /Nobody is at a terminal to be asked/);
+    assert.doesNotMatch(piped.output, /^Code: /m);
+    const flagged = await onTerminal(
+      `bash ${operator} invite:create --count 1 --founder-only < /dev/null`,
+      environmentOf(arrangement),
+      [],
+    );
+    assert.equal(flagged.status, 0, flagged.output);
+    assert.match(flagged.output, /^Code: \S+$/m);
+    assert.equal(Number(sql('select count(*) from invitation')), Number(before) + 2);
+  });
+
+  it('sends every member one notice through pilot-operator, suspended members included, after showing it and the word SEND', async (t) => {
+    // Two more members, one of them suspended.
+    const first = await signUp();
+    const second = await signUp();
+    const suspended = script(arrangement, 'operator', ['account:suspend'], {
+      input: `${second.address}\n`,
+    });
+    assert.equal(suspended.status, 0, suspended.output);
+
+    const date = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const args = [
+      'members:notify',
+      '--kind',
+      'document-change',
+      '--document',
+      'privacy-notice',
+      '--date',
+      date,
+    ];
+    const subject = 'A change to the privacy notice';
+    const withSubject = async (address) =>
+      (await emailsTo(running, address)).filter((email) => email.subject === subject);
+
+    // Shown, and not sent without the word.
+    const stopped = script(arrangement, 'operator', args, { input: 'yes\n' });
+    assert.equal(stopped.status, 1, stopped.output);
+    assert.match(stopped.output, new RegExp(`Subject: ${subject}`));
+    assert.match(stopped.output, /Dry run: nothing is sent/);
+    assert.match(stopped.output, /Stopped\. Nothing was sent\./);
+    assert.deepEqual(await withSubject(first.address), []);
+
+    const members = sql('select email from member').split('\n').filter(Boolean);
+    assert.ok(members.includes(first.address) && members.includes(second.address));
+    const sent = script(arrangement, 'operator', args, { input: 'SEND\n' });
+    assert.equal(sent.status, 0, sent.output);
+    assert.match(
+      sent.output,
+      new RegExp(`Sent: ${String(members.length)}\\. Not sent: 0\\. No answer, so not known: 0\\.`),
+    );
+    for (const address of members) {
+      const received = await withSubject(address);
+      assert.equal(received.length, 1, 'a member did not receive exactly one');
+      assert.deepEqual(received[0].to, [address]);
+      assert.match(received[0].from, new RegExp(`^${PRODUCT_NAME} <`));
+    }
+    // Nothing the wrapper or the command printed names a member.
+    for (const address of members) {
+      assert.ok(!sent.output.includes(address) && !stopped.output.includes(address));
+    }
+
+    // Run again: nobody is written to twice.
+    const again = script(arrangement, 'operator', args, { input: 'SEND\n' });
+    assert.match(
+      again.output,
+      /Nothing to send: every member this notice is for has been sent it\./,
+    );
+    for (const address of members) assert.equal((await withSubject(address)).length, 1);
+
+    // The record of the run is in the system journal, with no address.
+    if (!arrangement.journal) {
+      withoutAJournal(
+        t,
+        'This machine has no system journal: the record of a run is not kept here.',
+      );
+      return;
+    }
+    const journal = await (async () => {
+      let found = '';
+      await until('the record of the run in the journal', () => {
+        found = run('journalctl', [
+          '--quiet',
+          '--no-pager',
+          '--output',
+          'cat',
+          '--identifier',
+          `${arrangement.project}-notices`,
+        ]).stdout;
+        return found.includes('member_notice_run');
+      });
+      return found;
+    })();
+    const record = JSON.parse(
+      journal.split('\n').find((line) => line.includes('"event":"member_notice_run"')) ?? '{}',
+    );
+    assert.equal(record.kind, 'document-change');
+    assert.equal(record.document, 'privacy-notice');
+    assert.equal(record.sent, members.length);
+    for (const address of members) assert.ok(!journal.includes(address));
+    assert.ok(!journal.includes(PRODUCT_NAME), 'the record names the product');
+  });
+
   it('creates and revokes an invitation, suspends and deletes an account, and leaves the address and the codes nowhere', async () => {
     // Every program running on this machine, written down twenty times a
     // second for as long as the commands run (two minutes at the most).
@@ -1246,6 +1409,7 @@ describe("the operator's tools", () => {
       // A session at a prompt: an invitation is created, and shown.
       const first = await inAShell('first', [
         atThePrompt(`bash ${operator} invite:create --count 1`),
+        { wait: /Type FOUNDER in capital letters[^\n]*: /, type: 'FOUNDER' },
       ]);
       invitation = /^Code: (\S+)$/m.exec(first.output)?.[1];
       assert.ok(invitation, first.output);

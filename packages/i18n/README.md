@@ -18,7 +18,9 @@ involved. It is data, not wording; see [The privacy notice's
 facts](#the-privacy-notices-facts). A third, `@app/i18n/documents`, renders
 the terms and the privacy notice from the catalogue and those facts, and
 holds their versions; see [The terms and the privacy
-notice](#the-terms-and-the-privacy-notice).
+notice](#the-terms-and-the-privacy-notice). A fourth, `@app/i18n/notices`,
+holds the wording of the emails the API's `members:notify` sends to every
+member; see [The notices to every member](#the-notices-to-every-member).
 
 ## The product name
 
@@ -116,6 +118,12 @@ It imports the facts and holds the whole text of both documents, so it is
 for the site that renders the pages and for tools, **not for the member
 app**: see [What the member app does not
 carry](#what-the-member-app-does-not-carry).
+
+### `@app/i18n/notices`
+
+`noticesEn` and `NoticeMessageKey`: the wording of each email sent to every
+member. Only the API imports it. See [The notices to every
+member](#the-notices-to-every-member).
 
 ## Example
 
@@ -421,7 +429,8 @@ export const versionsForADeployment = documentVersionVariables();
 | `privacyNoticeFactIds`, `termsFactIds`                                                                                                | The deployment facts each text depends on: exactly these. Pass them to `factsToConfirm`.                                                                                                                                                                                     |
 | `documentHistory`, `documentVersions()`, `documentVersionVariables()`, `currentVersion`, `isDraftVersion`, `versionHistoryProblems()` | The versions, held with the text, the settings a deployment is given, and what is wrong with the lists of versions.                                                                                                                                                          |
 | `documentFingerprintInput(document)`, `versionProblem(document, fingerprint)`                                                         | What a fingerprint is taken of, and whether a fingerprint is the current version's.                                                                                                                                                                                          |
-| `publicationProblems(settings)`, `longestDaysToReply(workingDays)`                                                                    | What stops a build of the public site that publishes the documents, one sentence each, naming a setting, a fact or a version and never a value (`src/documents/publication.ts`); and the most days a reply within some working days can take, seven for every five.          |
+| `publicationProblems(settings, sources?)`, `longestDaysToReply(workingDays)`                                                          | What stops a build of the public site that publishes the documents, one sentence each, naming a setting, a fact or a version and never a value (`src/documents/publication.ts`); and the most days a reply within some working days can take, seven for every five.          |
+| `deploymentProblems(settings, sources?)`, `detailProblems(settings, sources?)`, `anyDraftVersion(history?)`                           | How a deployment's build presents the documents: as drafts with the real details while any version is a draft (held to `detailProblems` only), published once none is (held to `publicationProblems`). The founder's decision of 2026-12-01.                                 |
 | `statedNumbers`                                                                                                                       | The numbers the documents promise that are neither a period of the contract nor a fact: the age, the days of notice, the days within which a request is answered.                                                                                                            |
 | `forbiddenClaims`, `claimsIn(text)`                                                                                                   | The claims neither document may make, and which of them a text contains.                                                                                                                                                                                                     |
 | `documentsEn`, `documentCatalogues`, `DocumentMessageKey`                                                                             | The documents' own entries; the catalogues the documents are rendered from, which are the product's and those together; and the union of every key of both.                                                                                                                  |
@@ -686,19 +695,35 @@ no company here.
 
 ### Where the tests are
 
-| Test                                    | What it holds                                                                                                                                                                                                                                            |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/facts.test.ts`                    | Every fact has a source and a date; every "to confirm" says who; the companies and the inventory fit together; a number stated in two places is the same in both.                                                                                        |
-| `test/documents.test.ts`                | The two documents as rendered: the notice's three parts, what each must say, the words shared with the screens, the facts the notice uses and how a draft marks the unconfirmed ones, the terms and personal data, how words are counted and the limits. |
-| `test/responsible-person.test.ts`       | What a supplied name or city of the person responsible may be, and that the documents refuse exactly what the build tool refuses.                                                                                                                        |
-| `apps/member/e2e/bundle.spec.ts`        | The member web export holds no sentence of either document.                                                                                                                                                                                              |
-| `test/document-versions.test.ts`        | The versions and their fingerprints: a changed word, period or fact asks for a new version; the product's name does not. A version that changes something takes effect 14 days or more after it is published.                                            |
-| `test/publication.test.ts`              | What a build that publishes the documents refuses: each detail that no setting gave, by its setting; each fact to confirm; a draft version; a reply time longer than the full answer to a complaint. No value is ever repeated.                          |
-| `test/document-claims.test.ts`          | Neither document makes one of the claims in `src/documents/claims.ts`.                                                                                                                                                                                   |
-| `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists.                                                                        |
-| `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                                                                                                    |
-| `apps/api/test/email-companies.test.ts` | Every email sender but the development one has a company.                                                                                                                                                                                                |
-| `apps/api/test/stated-periods.test.ts`  | Each period of `contractPeriods` is the one the API expires and purges by.                                                                                                                                                                               |
+| Test                                    | What it holds                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/facts.test.ts`                    | Every fact has a source and a date; every "to confirm" says who; the companies and the inventory fit together; a number stated in two places is the same in both.                                                                                                                                               |
+| `test/documents.test.ts`                | The two documents as rendered: the notice's three parts, what each must say, the words shared with the screens, the facts the notice uses and how a draft marks the unconfirmed ones, the terms and personal data, how words are counted and the limits.                                                        |
+| `test/responsible-person.test.ts`       | What a supplied name or city of the person responsible may be, and that the documents refuse exactly what the build tool refuses.                                                                                                                                                                               |
+| `apps/member/e2e/bundle.spec.ts`        | The member web export holds no sentence of either document.                                                                                                                                                                                                                                                     |
+| `test/document-versions.test.ts`        | The versions and their fingerprints: a changed word, period or fact asks for a new version; the product's name does not. A version that changes something takes effect 14 days or more after it is published.                                                                                                   |
+| `test/publication.test.ts`              | What a build that publishes the documents refuses: each detail that no setting gave, by its setting; each fact to confirm; a draft version; a reply time longer than the full answer to a complaint. No value is ever repeated. How a deployment's build presents drafts, and that one draft makes both drafts. |
+| `test/document-claims.test.ts`          | Neither document makes one of the claims in `src/documents/claims.ts`.                                                                                                                                                                                                                                          |
+| `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists.                                                                                                                               |
+| `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                                                                                                                                                           |
+| `apps/api/test/email-companies.test.ts` | Every email sender but the development one has a company.                                                                                                                                                                                                                                                       |
+| `apps/api/test/stated-periods.test.ts`  | Each period of `contractPeriods` is the one the API expires and purges by.                                                                                                                                                                                                                                      |
+
+## The notices to every member
+
+`src/notices/en.ts` (`@app/i18n/notices`) is the wording of the emails the
+API's operator command `members:notify` sends to every member, one for each
+thing the terms and the privacy notice promise to tell members by email: a
+document changing, the name changing, the email service or a period
+changing, a company taking over, the pilot ending, a restore after which a
+deletion could not be repeated, and details having been exposed (task 5.1
+of `add-terms-and-privacy-notice`). Each opens with a neutral line, like the
+sign-in emails, and ends with why the member is sent it and the contact
+address. The API assembles them (`apps/api/src/modules/member-notices`) and
+its tests hold every kind to that shape.
+
+It is not part of either document and no fingerprint covers it. When a
+document's promise of an email changes, change the notice with it.
 
 ## Adding wording
 

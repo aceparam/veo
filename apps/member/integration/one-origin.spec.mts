@@ -545,11 +545,19 @@ test.describe('the member web app on one origin, as it is deployed', () => {
       await page.goto('about:blank');
 
       await signUpStep(page, invitation, address);
-      const delivered = (await deliveredEmails(running)).filter(
-        (email) => email.to.length === 1 && email.to[0] === address,
-      );
-      expect(delivered).toHaveLength(1);
-      const [email] = delivered;
+      // The API sends after it has answered, so the email may arrive a
+      // moment after the code screen: wait for it, as the other steps do.
+      const toThisAddress = async () =>
+        (await deliveredEmails(running)).filter(
+          (email) => email.to.length === 1 && email.to[0] === address,
+        );
+      await expect
+        .poll(async () => (await toThisAddress()).length, {
+          message: 'the email that carries the code to sign up with',
+          timeout: 10_000,
+        })
+        .toBe(1);
+      const [email] = await toThisAddress();
       // The name the email comes from, and the name on the line with the code.
       expect(email?.from).toBe(`${name} <${ONE_ORIGIN_FROM_ADDRESS}>`);
       expect(email?.text).toContain(`Your code for signing in to ${name} is `);

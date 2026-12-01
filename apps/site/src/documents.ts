@@ -1,6 +1,11 @@
-import type { BuildSettings, DocumentDate, RenderedDocument } from '@app/i18n/documents';
+import type {
+  BuildSettings,
+  DocumentDate,
+  DocumentSources,
+  RenderedDocument,
+} from '@app/i18n/documents';
 import {
-  publicationProblems,
+  deploymentProblems,
   renderPrivacyNotice,
   renderTerms,
   versionStanding,
@@ -11,17 +16,23 @@ import { locale, t } from './wording';
 /**
  * The terms and the privacy notice as this build presents them.
  *
- * A build either PUBLISHES the documents or shows them as DRAFTS, and the
- * setting SITE_DOCUMENTS says which:
+ * The setting SITE_DOCUMENTS says which kind of build this is:
  *
- * - `published`: the build a deployment's web image makes
- *   (deploy/tools/export-site.mjs sets it). The documents are shown as in
- *   force, with their version and date, so the build refuses to go on, and
- *   says why without repeating any value, while anything stands between
- *   them and publication: a detail of the person responsible that no
- *   setting gave, a fact the text uses that nobody has confirmed, a draft
- *   version, or a reply time that could be longer than the full answer to
- *   a complaint (`publicationProblems` in `@app/i18n/documents`).
+ * - `deployment`: the build a deployment's web image makes
+ *   (deploy/tools/export-site.mjs sets it). The details of the person
+ *   responsible are the real ones, so the build refuses to go on, and says
+ *   why without repeating any value, while one is missing or not accepted,
+ *   or the reply time could be longer than the full answer to a complaint.
+ *   Then, as the founder decided on 2026-12-01 (`deploymentProblems` in
+ *   `@app/i18n/documents`):
+ *   - while ANY version is a draft, both documents are shown as drafts, with
+ *     the draft statement and no version in force, and the real details. A
+ *     fact still to confirm does not stop the build: a draft marks each
+ *     sentence that rests on one. Invitations are what is held back then
+ *     (`invite:create` in apps/api);
+ *   - when NO version is a draft, both are PUBLISHED, shown as in force with
+ *     their version and date, and the build also stops while a fact the text
+ *     uses is still to confirm.
  * - `draft`, or nothing: every other build (a developer's machine, the
  *   tests, CI's container images, the Pages preview). The documents are
  *   shown with the details the build was given, placeholders in square
@@ -38,7 +49,7 @@ import { locale, t } from './wording';
 /** The setting that says how this build presents the documents. */
 export const DOCUMENTS_MODE_SETTING = 'SITE_DOCUMENTS';
 
-export const documentsModes = ['draft', 'published'] as const;
+export const documentsModes = ['draft', 'deployment'] as const;
 export type DocumentsMode = (typeof documentsModes)[number];
 
 /** The build cannot present the documents as it was asked to. */
@@ -53,9 +64,9 @@ export class DocumentsBuildError extends Error {
 export function documentsMode(settings: BuildSettings): DocumentsMode {
   const given = settings[DOCUMENTS_MODE_SETTING]?.trim() ?? '';
   if (given === '' || given === 'draft') return 'draft';
-  if (given === 'published') return 'published';
+  if (given === 'deployment') return 'deployment';
   throw new DocumentsBuildError(
-    `${DOCUMENTS_MODE_SETTING} must be "published", "draft" or not set. The documents were not built.`,
+    `${DOCUMENTS_MODE_SETTING} must be "deployment", "draft" or not set. The documents were not built.`,
   );
 }
 
@@ -64,12 +75,17 @@ export type Standing = 'draft' | 'inForce' | 'notYetInForce';
 
 export interface PresentedDocument {
   readonly document: RenderedDocument;
-  /** `draft` in every build that does not publish, whatever the document's version says. */
+  /**
+   * `draft` in every build but a deployment's, whatever the document's
+   * version says, and in a deployment's while any version is a draft.
+   */
   readonly standing: Standing;
 }
 
 export interface PresentedDocuments {
   readonly mode: DocumentsMode;
+  /** Whether the documents are shown as in force: a deployment's build with no draft version. */
+  readonly published: boolean;
   readonly terms: PresentedDocument;
   readonly privacyNotice: PresentedDocument;
 }
@@ -81,34 +97,43 @@ export function today(): DocumentDate {
 
 /**
  * Both documents, as a build with these settings presents them on the day
- * it is built. Throws `DocumentsBuildError` for a build that publishes and
- * cannot, listing every reason.
+ * it is built. Throws `DocumentsBuildError` for a deployment's build that
+ * cannot present them, listing every reason. `sources` replaces the real
+ * facts and versions, for tests only.
  */
 export function presentDocuments(
   settings: BuildSettings,
   day: DocumentDate = today(),
+  sources: Partial<DocumentSources> = {},
 ): PresentedDocuments {
   const mode = documentsMode(settings);
-  if (mode === 'published') {
-    const problems = publicationProblems(settings);
+  let published = false;
+  if (mode === 'deployment') {
+    const { asDrafts, problems } = deploymentProblems(settings, sources);
     if (problems.length > 0) {
       throw new DocumentsBuildError(
         [
-          'The terms and the privacy notice cannot be published by this build:',
+          asDrafts
+            ? 'The terms and the privacy notice cannot be shown by this build, even as drafts:'
+            : 'The terms and the privacy notice cannot be published by this build:',
           ...problems.map((problem) => `- ${problem}`),
-          'Only a build that publishes them is held to this; every other build shows them as drafts.',
+          asDrafts
+            ? "A deployment's build shows the documents with the real details of the person responsible, as drafts while any version is one."
+            : 'Only a build that publishes them is held to this; every other build shows them as drafts.',
         ].join('\n'),
       );
     }
+    published = !asDrafts;
   }
   const present = (document: RenderedDocument): PresentedDocument => ({
     document,
-    standing: mode === 'draft' ? 'draft' : versionStanding(document.version, day),
+    standing: published ? versionStanding(document.version, day) : 'draft',
   });
   return {
     mode,
-    terms: present(renderTerms({ settings, locale })),
-    privacyNotice: present(renderPrivacyNotice({ settings, locale })),
+    published,
+    terms: present(renderTerms({ settings, locale, sources })),
+    privacyNotice: present(renderPrivacyNotice({ settings, locale, sources })),
   };
 }
 

@@ -78,8 +78,9 @@ describe('the version of each thing a person agrees to', () => {
       // The short notice gained a sentence after the settings were first
       // given `draft-1`, so the notice's first draft was the second version
       // of the words a person is shown; the text rewritten after its reviews
-      // is the third.
-      privacyNotice: 'draft-3',
+      // is the third. The fourth adds which notices were emailed to a
+      // member (task 5.1).
+      privacyNotice: 'draft-4',
       // Its words have not changed.
       ageDeclaration: 'draft-1',
     });
@@ -110,7 +111,7 @@ describe('the version of each thing a person agrees to', () => {
     });
     expect(documentVersionVariables()).toEqual({
       DOCUMENT_TERMS_VERSION: 'draft-2',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-3',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-4',
       DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
     });
     // The form the deployment's settings accept (deploy/tools/settings.mjs)
@@ -123,9 +124,25 @@ describe('the version of each thing a person agrees to', () => {
   it('is shown with what changed in it, newest first', () => {
     for (const rendered of [renderTerms(), renderPrivacyNotice()]) {
       const first = rendered.id === 'terms' ? 'draft-1' : 'draft-2';
+      const afterReview = rendered.id === 'terms' ? 'draft-2' : 'draft-3';
       expect(rendered.changeLog).toEqual([
+        // The notice's fourth draft: which notices were emailed to a member.
+        ...(rendered.id === 'privacyNotice'
+          ? [
+              {
+                version: 'draft-4',
+                isDraft: true,
+                effectiveDate: null,
+                kind: 'change',
+                whatChanged:
+                  'A draft that also lists, with your account, which notices we emailed you.',
+                agreedWordingChanged: false,
+                freshAgreementNeeded: false,
+              },
+            ]
+          : []),
         {
-          version: rendered.version.label,
+          version: afterReview,
           isDraft: true,
           effectiveDate: null,
           kind: 'change',

@@ -60,6 +60,7 @@ How to read it:
 | Answer a member who asks for a copy or for deletion          | 19      |
 | Act in the first hour of a suspected breach                  | 20      |
 | Find where something is kept                                 | 21      |
+| Tell every member something by email (a change, a breach…)   | 22      |
 
 ## Never
 
@@ -655,7 +656,27 @@ published (section 18).
    sudo pilot-operator invite:create --count 1
    ```
 
-3. Good: after a few seconds it prints
+3. **While the documents are drafts.** Until the terms and the privacy
+   notice are published at the versions the service is configured with, and
+   every fact they state is confirmed, it first prints
+
+   ```
+   The documents are drafts / not yet published: only the founder may use an invitation now.
+   The terms and the privacy notice are not published at the configured versions, or a fact they state is not yet confirmed.
+   Until both are published and the founder has approved their text, an invitation may only be for the founder, to try the service. Nobody else may be invited.
+   Type FOUNDER in capital letters if this invitation is for the founder alone, or anything else to stop:
+   ```
+
+   Type `FOUNDER` only if the invitation is for you. Anything else stops it
+   and nothing is created (`Stopped. Nothing was created.`). It makes one
+   invitation at a time then: `--count 2` or more is refused. This goes
+   away by itself once the documents are published and their facts
+   confirmed (tasks 6.2 and 6.3 of add-terms-and-privacy-notice): nothing
+   needs switching off. Where nobody can type, as in a script, it is
+   refused unless `--founder-only` is added after the command, which says
+   the same as typing `FOUNDER`; never add it for anyone else.
+
+4. Good: after a few seconds it prints
 
    ```
    Created 1 invitation. Each works once, until <a date and time>.
@@ -665,28 +686,32 @@ published (section 18).
    Code: <the same long code>
    ```
 
-4. Select the address after `Link:`, from `https` to the end of the line,
+5. Select the address after `Link:`, from `https` to the end of the line,
    and copy it.
-5. Send it to the one person it is for (section 8.2).
-6. Type `clear`, so that the link is no longer on the screen.
+6. Send it to the one person it is for (section 8.2).
+7. Type `clear`, so that the link is no longer on the screen.
 
 The link cannot be shown again. If you lost it before sending it, create
 another and let the lost one expire, or revoke it if you still have it
 somewhere.
 
-For several invitations at once, change the number: `--count 3` prints three
-links. One link per person; a link works once.
+For several invitations at once, once the documents are published, change
+the number: `--count 3` prints three links. One link per person; a link
+works once.
 
 Bad:
 
-| It says                                                                                                            | What to do                                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `Nothing is deployed yet, so there is no service to run a command on.`                                             | Deploy first (section 3).                                                                                                           |
-| `--count must be a whole number from 1 to 50.`                                                                     | Type the command again with `--count` and a number from 1 to 50. `--count` cannot be left out.                                      |
-| A line starting `REFUSED: the stored database address is not as "pilot-set-secret" writes it.`                     | Nothing was run. Section 12, the rule about `/etc/pilot/database.env`.                                                              |
-| The list of commands, starting `Usage:`                                                                            | Something was typed after the command that it does not take. Type it exactly as above.                                              |
-| `invite:create prints invitation links, so it only runs with its output on a terminal: not into a file or a pipe.` | Type the command by itself, with nothing after it but `--count 1`.                                                                  |
-| `The command failed (<a short word or code>).` and a line about the database                                       | The database could not be reached or is not set up. `sudo pilot-diagnose`, and share that. The failure line itself holds no secret. |
+| It says                                                                                                                                  | What to do                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Nothing is deployed yet, so there is no service to run a command on.`                                                                   | Deploy first (section 3).                                                                                                           |
+| `--count must be a whole number from 1 to 50.`                                                                                           | Type the command again with `--count` and a number from 1 to 50. `--count` cannot be left out.                                      |
+| A line starting `REFUSED: the stored database address is not as "pilot-set-secret" writes it.`                                           | Nothing was run. Section 12, the rule about `/etc/pilot/database.env`.                                                              |
+| The list of commands, starting `Usage:`                                                                                                  | Something was typed after the command that it does not take. Type it exactly as above.                                              |
+| `invite:create prints invitation links, so it only runs with its output on a terminal: not into a file or a pipe.`                       | Type the command by itself, with nothing after it but `--count 1`.                                                                  |
+| `The command failed (<a short word or code>).` and a line about the database                                                             | The database could not be reached or is not set up. `sudo pilot-diagnose`, and share that. The failure line itself holds no secret. |
+| `Stopped. Nothing was created.`                                                                                                          | You typed something other than `FOUNDER`. Nothing was created. Nobody but you may be invited while the documents are drafts.        |
+| `Nothing was created. While the documents are drafts or not yet published, invite:create makes one invitation at a time: use --count 1.` | Type it again with `--count 1`.                                                                                                     |
+| `Nothing was created. Nobody is at a terminal to be asked. …`                                                                            | It was run where it cannot ask. Run it by itself in the server's console, and type `FOUNDER` when asked.                            |
 
 **A label, if you want one.** A label is a note for you that is stored with
 the invitation, such as `pilot-1`. Add `--label` and nothing after it:
@@ -1260,11 +1285,12 @@ closed** until the steps below have put those right.
    app after the backup's moment left no trace outside the database. If the
    moment you restored to is more than a few minutes before the service was
    closed, you cannot be sure nobody did. Then **tell all members that a
-   restore happened**, from the contact mailbox, in plain words: when, that
-   anything they did in the app after that time was undone, and that a
-   person who deleted their account since should do it again or write to
-   you. This is what the specification requires when a deletion cannot be
-   identified.
+   restore happened**, with `sudo pilot-operator members:notify --kind
+restore` (section 22.6): it says when, from which day the copy was, and
+   that a person who deleted their account since should do it again or
+   write to you. Never from the contact mailbox: there every address would
+   pass through one message. This is what the specification requires when
+   a deletion cannot be identified.
 9. **Open the service:**
 
    ```bash
@@ -2048,13 +2074,16 @@ Write each thing you did in the incident list, with the time.
    involved, write to the breach-notice address in the terms you saved in
    task 1.9, from your account's address. If the notice came from them, read
    what they say was affected and for how long; it decides whom you tell.
-4. **The members.** Unless the lawyer says otherwise, tell the people
-   affected, from the contact mailbox, in plain words: what happened and
-   when, what of theirs was involved (it can only be their email address,
-   what they agreed to, and the fact and times of their sign-ins; there are
-   no passwords), what you have done, and what they should do (sign in
-   again; be wary of emails that ask for a code). Do not wait for certainty
-   to tell them the service is closed.
+4. **The members.** Unless the lawyer says otherwise, tell them with
+   `sudo pilot-operator members:notify --kind breach` (section 22.7), never
+   from the contact mailbox: it sends each member an email of their own
+   saying what happened and when, what it may mean for them (it can only
+   be their email address, what they agreed to, and the fact and times of
+   their sign-ins; there are no passwords), what you are doing, and what
+   they can do (be wary of emails that ask for a code). You type the first
+   and the third yourself; the rest is fixed wording. It goes to every
+   member: there is no way to pick some. Do not wait for certainty to tell
+   them the service is closed.
 5. Write every message and its time in the incident list.
 
 ### 20.5 Afterwards
@@ -2086,6 +2115,7 @@ All are typed in the server's console with `sudo` in front.
 | `pilot-operator account:end-sessions`    | Signs a person out everywhere. (Section 9)                                                                                                      |
 | `pilot-operator account:delete`          | Deletes an account for good; asks for the address, then for the word `DELETE`. (Section 9.1)                                                    |
 | `pilot-operator data:purge`              | Deletes everything past its time, now. The service also does it every six hours. (Sections 11 and 12.3)                                         |
+| `pilot-operator members:notify --kind K` | Sends every member one email of their own: a change, a breach, a restore, the end of the pilot. Shows it first, asks for `SEND`. (Section 22)   |
 | `pilot-set-secret`                       | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13) |
 | `pilot-prepare-database`                 | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1) |
 | `pilot-new-deploy-key`                   | Makes a new deploy key, shows it once, and shows the server's host key. The old key stops working. (Section 13.4)                               |
@@ -2122,7 +2152,8 @@ know what a command or a message means.
 The web server's certificates and their keys are in a storage volume that
 Docker keeps (`pilot_caddy-data`), which outlives every deploy and is lost
 only with the server. The log lines are in the system's journal, under the
-names `pilot-api` and `pilot-web`, for 180 days.
+names `pilot-api` and `pilot-web`, for 180 days, and the record of each
+notice sent to every member under `pilot-notices` (section 22).
 
 ### On GitHub
 
@@ -2146,3 +2177,151 @@ names `pilot-api` and `pilot-web`, for 180 days.
 | The contact mailbox            | What members wrote. Threads deleted 90 days after the matter closed.                                                                                         |
 | Your password manager or paper | The table of the checklist, the server's root password, your request list, your incident list, the vendors' terms and breach-notice addresses (task 1.9).    |
 | Nowhere in the repository      | The real domain, the name the pilot runs under, the server's address, the contact address, any secret, anything about a member.                              |
+
+## 22. Telling every member by email
+
+The terms and the privacy notice promise to tell members by email when
+certain things happen. `pilot-operator members:notify` sends each member one
+email of their own, worded in advance, through the email service the
+service already uses. It is the only way to write to every member: never
+from the contact mailbox, where every address would pass through one
+message and one slip would put them all in one recipient list.
+
+What it does, whatever the kind:
+
+- It sends to **every account**, suspended ones included, one email each.
+  It never prints or records an address.
+- It **shows the email first**, and the number of members it goes to, then
+  asks `Type SEND in capital letters to send it, or anything else to stop:`.
+  Anything else sends nothing. `--dry-run` shows the email and stops.
+- The words are fixed. You give the kind and a few values: dates as
+  `2026-12-20`, which document, why a change comes sooner. A breach notice
+  and a company taking over also ask for a line or two, which may hold only
+  letters, digits and `. , ; : ' ( ) -`: no address, no web address, no
+  name of a person.
+- It refuses a run that would send more than the email service allows in a
+  day (100 on its free plan, counting the notices of the last 24 hours) and
+  says so. Sign-in codes use the same allowance; with ten members there is
+  room for both.
+- At the end it says `Sent: N. Not sent: N. No answer, so not known: N.`
+  and writes one line that records the run: the kind, the dates, the three
+  document versions, the counts and the time, with no address and no name.
+  The system journal keeps it for 180 days:
+  `sudo journalctl -t pilot-notices`.
+- **If not everybody was reached**, run exactly the same command again,
+  with the same values and, for a breach, the same words. It sends only to
+  those it did not reach, and never twice to anyone. A member who joined
+  after the first run is not sent it. Where the email service gave no
+  answer, the email may have arrived; it is sent again only if you add
+  `--include-uncertain`, and the email service then drops a repeat made
+  within a day of the first attempt.
+- Which notices each member was sent is kept with their account, and goes
+  when the account is deleted. The privacy notice says so.
+
+`R` below is why a change comes sooner than promised: `safety`, `law` or
+`company-failed`. The email then says why.
+
+### 22.1 A document changes
+
+After the new version is published (deploy it, save the copies), tell
+members on the day it is published, at least 14 days before it takes
+effect:
+
+```bash
+sudo pilot-operator members:notify --kind document-change --document terms --date 2027-01-20
+```
+
+`--document privacy-notice` for the privacy notice; if both change, run it
+once for each. The email says which document, the day it takes effect,
+where to read it and its list of what changed, and that a member who does
+not agree can delete their account before that day. A date less than 14
+days ahead is refused unless `--sooner R` says why. A correction of spelling
+or layout is not sent at all.
+
+### 22.2 The name changes
+
+```bash
+sudo pilot-operator members:notify --kind name-change --new-name "New Name" --date 2027-01-20
+```
+
+Before you change `PRODUCT_NAME` (section 3.6): the email is sent under the
+name the service runs under now, and says the new one. The new name is held
+to the same rule as `PRODUCT_NAME`.
+
+### 22.3 The email service changes
+
+```bash
+sudo pilot-operator members:notify --kind email-service-change --date 2027-01-20
+```
+
+With the privacy notice that names the new company already published. At
+least 14 days ahead, unless `--sooner R` (for example when the company you
+use has failed: `--sooner company-failed`).
+
+### 22.4 A period we keep something changes
+
+```bash
+sudo pilot-operator members:notify --kind retention-change --date 2027-01-20
+```
+
+With the new privacy notice published. At least 14 days ahead, unless
+`--sooner law`.
+
+### 22.5 A company takes over
+
+```bash
+sudo pilot-operator members:notify --kind company-takeover --company "Example Labs" --date 2027-02-20
+```
+
+At least 30 days ahead; an earlier date is refused. It asks for the
+company's postal address on one line. Speak to the lawyer before this, and
+with ten members, ask each to agree again as well.
+
+### 22.6 A restore after which a deletion may not have been repeated
+
+Section 12.3, step 8. `--date` is the day of the restore, `--since` the day
+the backup copy was made:
+
+```bash
+sudo pilot-operator members:notify --kind restore --date 2026-12-10 --since 2026-12-08
+```
+
+### 22.7 Details have been exposed
+
+Section 20.4. `--date` is the day you found it, today or earlier:
+
+```bash
+sudo pilot-operator members:notify --kind breach --date 2026-12-10
+```
+
+It asks two questions. **What happened**, as the end of the sentence "On
+that day we found that …", such as
+`a copy of the database was left where others could read it.`; and **what
+you are doing about it**, such as
+`We have removed it, replaced every key, and are finding out who opened it.`
+Each is 20 to 400 characters and ends with a full stop. Never a member's
+name or address, and nothing you do not know. The email adds, in fixed
+words, what it may mean for the member and what they can do. Read the email
+it shows you in full before typing `SEND`. To send it again to those it did
+not reach, type the two answers exactly as before.
+
+### 22.8 The pilot ends
+
+```bash
+sudo pilot-operator members:notify --kind pilot-ending --date 2027-03-31
+```
+
+At least 30 days ahead, unless `--sooner R`. The email says every account is
+deleted that day and where the privacy notice says what is kept afterwards.
+
+Bad:
+
+| It says                                                                         | What to do                                                                                                                                       |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Stopped. Nothing was sent.`                                                    | You typed something other than `SEND`.                                                                                                           |
+| `--date must be <a date> or later: …`                                           | The notice the documents promise is longer. Choose a later day, or, if it truly cannot wait, say why with `--sooner`.                            |
+| `It may hold only letters …`, `It must end with a full stop.`                   | A typed line was refused, and not repeated. Type it again within the rules.                                                                      |
+| `Refused: this run would send N emails, …`                                      | Nothing was sent. Run the same command tomorrow.                                                                                                 |
+| `Nothing to send: every member this notice is for has been sent it.`            | It had already reached everybody. Nothing more to do.                                                                                            |
+| `Sent: … Not sent: 1 …` or `No answer, so not known: 1`                         | Run the same command again later (above). If it keeps failing, look at the email service's dashboard: an address may be on its do-not-send list. |
+| `This notice points to a document, and the service has no document addresses …` | The document settings are not set (section 3.5): nobody can sign up either. Set them first.                                                      |

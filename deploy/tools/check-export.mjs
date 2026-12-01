@@ -290,11 +290,16 @@ export function decodeEntities(text) {
 /**
  * Fails unless the site export has both documents' pages, each saying the
  * details of the person responsible as text a person reads, and each
- * presented as the image's purpose says: with the draft statement for an
- * image built for checks, without it for a deployment's. `details` is a
- * list of [setting, value]; no value is ever repeated in a message.
+ * presented as `draft` says: with the draft statement for an image built
+ * for checks, and for a deployment's while a version is a draft; without it
+ * for a deployment's that publishes them. `purpose` is named in a message.
+ * `details` is a list of [setting, value]; no value is ever repeated in a
+ * message.
  */
-export function requireDocumentPages(directory, { pages, details, draftStatement, draft }) {
+export function requireDocumentPages(
+  directory,
+  { pages, details, draftStatement, draft, purpose = 'checks' },
+) {
   const problems = [];
   for (const page of pages) {
     const file = path.join(directory, page);
@@ -309,8 +314,8 @@ export function requireDocumentPages(directory, { pages, details, draftStatement
     if (text.includes(draftStatement) !== draft) {
       problems.push(
         draft
-          ? `${page} does not say that it is a draft, and this image is built for checks`
-          : `${page} says that it is a draft, and this image is built for a deployment`,
+          ? `${page} does not say that it is a draft, and this image is built for ${purpose === 'checks' ? 'checks' : 'a deployment while a version is a draft'}`
+          : `${page} says that it is a draft, and this image is built for a deployment with no draft version`,
       );
     }
   }

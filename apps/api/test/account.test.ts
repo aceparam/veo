@@ -591,7 +591,14 @@ describe('what deleting an account leaves behind', () => {
     expect(JSON.stringify(event)).not.toContain(closed?.id ?? 'no record');
     expect(JSON.stringify(event)).not.toContain(member.email);
     // Nothing else stored anywhere holds the old identifier.
-    for (const table of ['member', 'agreement', 'session', 'invitation', 'sign_in_code']) {
+    for (const table of [
+      'member',
+      'agreement',
+      'session',
+      'invitation',
+      'sign_in_code',
+      'member_notice',
+    ]) {
       expect(JSON.stringify(await rows(table)), table).not.toContain(formerId);
     }
     // The time is all the two have in common.

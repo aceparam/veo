@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
+import type { DocumentHistory } from '../src/documents/index.ts';
 import {
+  anyDraftVersion,
+  deploymentProblems,
+  detailProblems,
   documentDetailPlaceholders,
+  documentHistory,
   longestDaysToReply,
   publicationProblems,
   renderPrivacyNotice,
   renderTerms,
+  versionedDocuments,
 } from '../src/documents/index.ts';
 import { factsToConfirm } from '../src/facts/index.ts';
 
@@ -81,5 +87,44 @@ describe('what stops the documents being published', () => {
     ]);
     expect(about('99')).toHaveLength(1);
     expect(about('99')[0]).not.toContain('99');
+  });
+});
+
+describe("how a deployment's build presents the documents", () => {
+  it('shows drafts, held only to the details, while any version is a draft', () => {
+    expect(anyDraftVersion()).toBe(true);
+    const presentation = deploymentProblems(details);
+    expect(presentation).toEqual({ asDrafts: true, problems: [] });
+    // The details are still required, and named by their settings.
+    expect(deploymentProblems({}).problems).toEqual(detailProblems({}));
+    expect(deploymentProblems({}).problems).toHaveLength(4);
+    expect(deploymentProblems({ ...details, CONTACT_REPLY_DAYS: '22' }).problems).toHaveLength(1);
+  });
+
+  it('is held to every check of publication when no version is a draft', () => {
+    const history = Object.fromEntries(
+      versionedDocuments.map((document) => [
+        document,
+        [
+          {
+            ...documentHistory[document][0],
+            version: '2026-12-05',
+            effectiveDate: '2026-12-05',
+            fingerprint: 'a'.repeat(64),
+          },
+        ],
+      ]),
+    ) as unknown as DocumentHistory;
+    expect(anyDraftVersion(history)).toBe(false);
+    const presentation = deploymentProblems(details, { history });
+    expect(presentation.asDrafts).toBe(false);
+    expect(presentation.problems).toEqual(publicationProblems(details, { history }));
+    expect(presentation.problems.join('\n')).toMatch(/facts nobody has confirmed yet/);
+    expect(presentation.problems.join('\n')).not.toMatch(/at a draft version/);
+
+    // One draft among them: both are shown as drafts.
+    const mixed = { ...history, terms: documentHistory.terms };
+    expect(anyDraftVersion(mixed)).toBe(true);
+    expect(deploymentProblems(details, { history: mixed }).asDrafts).toBe(true);
   });
 });

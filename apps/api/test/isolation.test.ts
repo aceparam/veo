@@ -182,6 +182,7 @@ describe('creating the tables in a test file', () => {
     expect(keys.map((key) => key.name)).toEqual([
       'agreement_member_id_member_id_fk',
       'invitation_used_by_member_id_member_id_fk',
+      'member_notice_member_id_member_id_fk',
       'session_member_id_member_id_fk',
       'sign_in_code_invitation_id_invitation_id_fk',
     ]);

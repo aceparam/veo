@@ -23,9 +23,22 @@ import {
 import { purgeStaleData } from '../retention/index.ts';
 import { endAllSessions } from '../sessions/index.ts';
 import { discardCodesFor } from '../sign-in/index.ts';
+import { FOUNDER_ONLY_EXPLANATION, FOUNDER_ONLY_OPTION, FOUNDER_WORD } from './documents-gate.ts';
 import type { Ask } from './input.ts';
+import type { NoticeSettings } from './notify.ts';
+import { NOTIFY_USAGE, notifyMembers, NotifyUsageError } from './notify.ts';
 
-export type { Ask, LineStreams } from './input.ts';
+export type { ConfiguredVersions, GateSources } from './documents-gate.ts';
+export {
+  FOUNDER_ONLY_EXPLANATION,
+  FOUNDER_ONLY_OPTION,
+  FOUNDER_WORD,
+  invitationsForTheFounderOnly,
+  reasonsForFounderOnly,
+} from './documents-gate.ts';
+export type { Ask, HeldAsk, LineStreams } from './input.ts';
+export type { NoticeSettings } from './notify.ts';
+export { SEND_WORD } from './notify.ts';
 export { createAsk } from './input.ts';
 
 // The operator's commands. They are the only way to create or revoke an
@@ -46,6 +59,7 @@ export const operatorCommands = [
   'account:end-sessions',
   'account:delete',
   'data:purge',
+  'members:notify',
 ] as const;
 export type OperatorCommand = (typeof operatorCommands)[number];
 
@@ -60,22 +74,29 @@ export function needsMemberAppUrl(command: OperatorCommand): boolean {
 
 export const USAGE = [
   'Commands:',
-  `  invite:create --count N [--label x]   Create N invitations (1 to ${INVITATIONS_PER_COMMAND}) and print their links and codes.`,
+  `  invite:create --count N [--label x] [--founder-only]`,
+  `                                        Create N invitations (1 to ${INVITATIONS_PER_COMMAND}) and print their links and codes.`,
   '                                        A label is 1 to 24 lower-case letters, digits or hyphens.',
   '                                        It is a note for you, such as "pilot-1": not a person\'s name.',
   '                                        The codes are printed once. Do not keep the output.',
+  '                                        While the documents are drafts or not yet published, it makes',
+  `                                        one invitation, for the founder alone: it asks you to type ${FOUNDER_WORD},`,
+  `                                        or, where nobody can be asked, needs ${FOUNDER_ONLY_OPTION}.`,
   '  invite:revoke                         Revoke an invitation that has not been used.',
   '  account:suspend                       Suspend an account and end its sessions.',
   '  account:restore                       Lift the suspension of an account.',
   '  account:end-sessions                  End every session of an account.',
   '  account:delete                        Delete an account, as its owner can from the app. This cannot be undone.',
   '  data:purge                            Delete everything that has been kept as long as it may be.',
+  NOTIFY_USAGE,
   '',
   'invite:revoke asks for the invitation code or link, and the four account commands ask for',
   'the email address. Type it when asked, or send it as one line on standard input. Do not put',
   'it after the command: there it would stay in the shell history.',
   '',
-  'Every command needs DATABASE_URL. invite:create also needs MEMBER_APP_URL. None needs more.',
+  'Every command needs DATABASE_URL. invite:create also needs MEMBER_APP_URL and reads the three',
+  'DOCUMENT_*_VERSION settings. members:notify reads the settings of the service itself, as the',
+  'service does, and sends through its email sender; with --dry-run it needs no secret.',
 ].join('\n');
 
 export interface OperatorDependencies {
@@ -89,6 +110,24 @@ export interface OperatorDependencies {
   readonly memberAppUrl: string | null;
   /** Reads the one line a command is given on standard input: an email address or a code. */
   readonly ask: Ask;
+  /**
+   * Whether a person is at a terminal to be asked: standard input is one.
+   * A command that must ask before it acts refuses otherwise, unless an
+   * option says what the answer is.
+   */
+  readonly interactive: boolean;
+  /**
+   * Whether an invitation may only be for the founder right now, because
+   * the documents are drafts or not yet published
+   * (`invitationsForTheFounderOnly`). Read once, by whoever runs the
+   * command, from the configured versions and the documents' facts.
+   */
+  readonly invitationsForTheFounderOnly: boolean;
+  /**
+   * What `members:notify` sends with: the wording's settings, the sender
+   * and the daily allowance. `null` for every other command.
+   */
+  readonly notices: NoticeSettings | null;
   /** Writes one line of the command's answer. */
   readonly print: (line: string) => void;
   /** Writes one line saying what was wrong with the command. */
@@ -144,18 +183,23 @@ async function emailFrom(rest: readonly string[], ask: Ask): Promise<string> {
 
 async function createInvitationsCommand(
   rest: readonly string[],
-  { db, clock, memberAppUrl, print }: OperatorDependencies,
+  dependencies: OperatorDependencies,
 ): Promise<void> {
-  let options: { count?: string; label?: string };
+  const { db, clock, memberAppUrl, print, ask } = dependencies;
+  let options: { count?: string; label?: string; 'founder-only'?: boolean };
   try {
     options = parseArgs({
       args: [...rest],
-      options: { count: { type: 'string' }, label: { type: 'string' } },
+      options: {
+        count: { type: 'string' },
+        label: { type: 'string' },
+        'founder-only': { type: 'boolean' },
+      },
       allowPositionals: false,
       strict: true,
     }).values;
   } catch {
-    throw new UsageError('Use: invite:create --count N [--label x]');
+    throw new UsageError(`Use: invite:create --count N [--label x] [${FOUNDER_ONLY_OPTION}]`);
   }
 
   const { count, label } = options;
@@ -174,6 +218,30 @@ async function createInvitationsCommand(
 
   if (memberAppUrl === null) {
     throw new UsageError('invite:create needs MEMBER_APP_URL, to print the invitation links.');
+  }
+
+  // Nobody is invited on a draft (task 5.2 of add-terms-and-privacy-notice).
+  if (dependencies.invitationsForTheFounderOnly) {
+    for (const line of FOUNDER_ONLY_EXPLANATION) print(line);
+    if (Number(count) > 1) {
+      throw new UsageError(
+        'Nothing was created. While the documents are drafts or not yet published, invite:create makes one invitation at a time: use --count 1.',
+      );
+    }
+    if (options['founder-only'] === true) {
+      print(`${FOUNDER_ONLY_OPTION} was given: this invitation is for the founder alone.`);
+    } else if (!dependencies.interactive) {
+      throw new UsageError(
+        `Nothing was created. Nobody is at a terminal to be asked. If the invitation is for the founder alone, run it again with ${FOUNDER_ONLY_OPTION}.`,
+      );
+    } else {
+      const answer = await ask(
+        `Type ${FOUNDER_WORD} in capital letters if this invitation is for the founder alone, or anything else to stop: `,
+      );
+      if (answer?.trim() !== FOUNDER_WORD) {
+        throw new UsageError('Stopped. Nothing was created.');
+      }
+    }
   }
 
   const now = clock();
@@ -321,7 +389,7 @@ async function purgeCommand(
 
 const run: Record<
   OperatorCommand,
-  (rest: readonly string[], dependencies: OperatorDependencies) => Promise<void>
+  (rest: readonly string[], dependencies: OperatorDependencies) => Promise<void | number>
 > = {
   'invite:create': createInvitationsCommand,
   'invite:revoke': revokeInvitationCommand,
@@ -330,12 +398,14 @@ const run: Record<
   'account:end-sessions': endSessionsCommand,
   'account:delete': deleteCommand,
   'data:purge': purgeCommand,
+  'members:notify': notifyMembers,
 };
 
 /**
  * Runs one operator command: its name, then what it takes. Returns the exit
  * code: 0 when the command did what was asked, 1 when it was asked wrongly
- * or had nothing to act on, and then nothing was changed.
+ * or had nothing to act on, and then nothing was changed, or, for
+ * `members:notify`, when a member was not reached.
  *
  * What a command prints never includes an email address or anything else
  * it was given: the output may be kept in a terminal's history or a log.
@@ -350,10 +420,9 @@ export async function runOperatorCommand(
     return 1;
   }
   try {
-    await run[name](rest, dependencies);
-    return 0;
+    return (await run[name](rest, dependencies)) ?? 0;
   } catch (error) {
-    if (!(error instanceof UsageError)) throw error;
+    if (!(error instanceof UsageError) && !(error instanceof NotifyUsageError)) throw error;
     dependencies.complain(error.message);
     return 1;
   }

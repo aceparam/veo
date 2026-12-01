@@ -155,6 +155,17 @@ export const documentHistory = {
       agreedWordingChanged: true,
       freshAgreementNeeded: false,
     },
+    // The record of which notices were emailed to each member, which the
+    // command that sends them keeps with the account (task 5.1).
+    {
+      version: 'draft-4',
+      effectiveDate: null,
+      fingerprint: 'eecce2083dad4480bcd1ddabdc6abec7ad1d1737e0c66696392851bfe900ed64',
+      kind: 'change',
+      whatChanged: 'site.privacy.changeLog.noticesEmailed',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+    },
   ],
   ageDeclaration: [
     {
@@ -172,6 +183,18 @@ export const documentHistory = {
 /** Whether a version is a draft: its label begins with `draft`. */
 export function isDraftVersion(version: string): boolean {
   return version.startsWith('draft');
+}
+
+/**
+ * Whether any of the three is at a draft: the terms, the privacy notice, or
+ * the age declaration, which the notice quotes. A deployment's build of the
+ * public site shows both documents as drafts while one is
+ * (`deploymentProblems` in `publication.ts`).
+ */
+export function anyDraftVersion(history: DocumentHistory = documentHistory): boolean {
+  return versionedDocuments.some((document) =>
+    isDraftVersion(currentVersion(document, history).version),
+  );
 }
 
 /** The current version of one of the three: the last of its list. */

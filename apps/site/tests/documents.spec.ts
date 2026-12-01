@@ -1,5 +1,12 @@
-import type { RenderedDocument } from '@app/i18n/documents';
-import { renderPrivacyNotice, renderTerms } from '@app/i18n/documents';
+import type { DocumentHistory, RenderedDocument } from '@app/i18n/documents';
+import {
+  documentHistory,
+  renderPrivacyNotice,
+  renderTerms,
+  versionedDocuments,
+} from '@app/i18n/documents';
+import type { Fact, FactId } from '@app/i18n/facts';
+import { deploymentFacts, factsToConfirm } from '@app/i18n/facts';
 import { expect, test, type Page } from '@playwright/test';
 
 import type { PresentedDocument } from '../src/documents';
@@ -176,6 +183,50 @@ for (const { size, use } of sizes) {
           expect(backgrounds.own).not.toBe(backgrounds.page);
         });
 
+        test('keeps every list number and bullet inside the margin of the page', async ({
+          page,
+        }) => {
+          await page.goto(path);
+          // A list's marker is drawn to the left of its item, in the item's
+          // padding; a number of two digits is wider than one. Each marker
+          // is measured in the item's own font and must start no further
+          // left than the column's text, which on a phone is the 16 pixel
+          // margin of the screen.
+          const outside = await page.evaluate(() => {
+            const main = document.querySelector('main');
+            if (!main) return ['there is no main'];
+            const column =
+              main.getBoundingClientRect().left +
+              Number.parseFloat(getComputedStyle(main).paddingLeft);
+            const canvas = document.createElement('canvas').getContext('2d');
+            if (!canvas) return ['no canvas'];
+            const problems: string[] = [];
+            for (const item of main.querySelectorAll('li')) {
+              const list = item.parentElement;
+              if (!list) continue;
+              const style = getComputedStyle(item);
+              if (style.listStyleType === 'none' || style.listStylePosition !== 'outside') continue;
+              const ordinal =
+                [...list.children].indexOf(item) +
+                (list instanceof HTMLOListElement ? list.start : 1);
+              const marker = list.tagName === 'OL' ? `${String(ordinal)}. ` : '\u2022 ';
+              canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+              const left =
+                item.getBoundingClientRect().left +
+                Number.parseFloat(style.paddingLeft) -
+                canvas.measureText(marker).width;
+              // A pixel either way for how the browser rounds a marker's width.
+              if (left < column - 1.5) {
+                problems.push(
+                  `${marker.trim()} ${(item.textContent ?? '').trim().slice(0, 30)}: starts ${String(Math.round(column - left))} pixels left of the margin`,
+                );
+              }
+            }
+            return problems;
+          });
+          expect(outside).toEqual([]);
+        });
+
         test('fits the width of the screen, at 100 and at 200 percent text size', async ({
           page,
         }) => {
@@ -293,6 +344,56 @@ test.describe('how a build presents the documents', () => {
     CONTACT_REPLY_DAYS: '2',
   };
 
+  /** A made-up value of each kind, for a fact nobody knows yet. */
+  const madeUpValue: Record<Fact['kind'], unknown> = {
+    period: { amount: 7, unit: 'days' },
+    company: 'Example Mail Company',
+    country: 'IN',
+    place: { city: null, country: 'IN' },
+    flag: true,
+    useOfData: { handlesItToDoOurWork: true, keepsAndUsesItsOwnUsageRecords: true },
+    subProcessors: { count: 1, countries: ['IN'] },
+  };
+
+  /**
+   * A fixture of facts with every fact confirmed, and a made-up value for
+   * each nobody knows yet, made from the real file
+   * for these tests alone: the real file still has facts to confirm.
+   */
+  const allConfirmed = Object.fromEntries(
+    Object.entries(deploymentFacts).map(([id, fact]) => {
+      const { toConfirm: _confirmed, ...rest } = fact as Fact & { toConfirm?: unknown };
+      // Where a place is not known yet, the country the facts already name
+      // for the email company's data, which the notice says it must match.
+      const value =
+        rest.kind === 'place'
+          ? deploymentFacts['emailCompany.dataLocation'].value
+          : madeUpValue[rest.kind];
+      return [id, rest.value === null ? { ...rest, value } : rest];
+    }),
+  ) as unknown as typeof deploymentFacts;
+  /** The fact this privacy notice rests on that a test leaves unconfirmed. */
+  const unconfirmedId = factsToConfirm(renderPrivacyNotice().factIds)[0]?.fact as FactId;
+
+  /** Each of the three at one approved version, for these tests alone. */
+  const approvedHistory = Object.fromEntries(
+    versionedDocuments.map((document) => {
+      const [first] = documentHistory[document];
+      return [
+        document,
+        [
+          {
+            ...first,
+            version: '2026-12-05',
+            effectiveDate: '2026-12-05',
+            fingerprint: 'a'.repeat(64),
+            kind: 'first',
+          },
+        ],
+      ];
+    }),
+  ) as unknown as DocumentHistory;
+
   test('shows drafts in every build that is not told to publish', () => {
     for (const settings of [{}, { SITE_DOCUMENTS: '' }, { SITE_DOCUMENTS: 'draft' }, details]) {
       const presented = presentDocuments(settings, '2026-12-01');
@@ -307,37 +408,101 @@ test.describe('how a build presents the documents', () => {
     expect(presentDocuments({}, '2026-12-01').terms.document.placeholders.length).toBe(4);
   });
 
-  test('refuses to publish, naming every reason and no value, while anything stands in the way', () => {
-    const attempt = () => presentDocuments({ ...details, SITE_DOCUMENTS: 'published' });
-    expect(attempt).toThrow(DocumentsBuildError);
+  test("a deployment's build shows drafts, with the real details, while any version is a draft", () => {
+    // Today every version is a draft and facts are still to confirm.
+    const presented = presentDocuments({ ...details, SITE_DOCUMENTS: 'deployment' }, '2026-12-01');
+    expect(presented.mode).toBe('deployment');
+    expect(presented.published).toBe(false);
+    for (const each of [presented.terms, presented.privacyNotice]) {
+      expect(each.standing).toBe('draft');
+      expect(versionLines(each)).toEqual([]);
+      expect(each.document.placeholders).toEqual([]);
+    }
+    expect(presented.privacyNotice.document.unconfirmedFacts.length).toBeGreaterThan(0);
+
+    // One approved version beside a draft: both are still shown as drafts.
+    const mixed = presentDocuments({ ...details, SITE_DOCUMENTS: 'deployment' }, '2026-12-20', {
+      facts: allConfirmed,
+      history: { ...approvedHistory, ageDeclaration: documentHistory.ageDeclaration },
+    });
+    expect(mixed.published).toBe(false);
+    expect(mixed.terms.standing).toBe('draft');
+    expect(mixed.privacyNotice.standing).toBe('draft');
+  });
+
+  test("a deployment's build stops while a detail is missing or not accepted, drafts or not, naming no value", () => {
+    const attempt = (settings: Record<string, string>) => () =>
+      presentDocuments({ ...settings, SITE_DOCUMENTS: 'deployment' }, '2026-12-01');
+    expect(attempt({})).toThrow(DocumentsBuildError);
+    expect(attempt({})).toThrow(
+      /^The terms and the privacy notice cannot be shown by this build, even as drafts:/,
+    );
+    expect(attempt({})).toThrow(/RESPONSIBLE_PERSON_NAME is not set/);
+    const { CONTACT_EMAIL: _left, ...withoutAddress } = details;
+    expect(attempt(withoutAddress)).toThrow(/CONTACT_EMAIL is not set/);
+    expect(attempt({ ...details, RESPONSIBLE_PERSON_CITY: 'City <b>' })).toThrow(
+      /RESPONSIBLE_PERSON_CITY is not set, or is not a value a build accepts/,
+    );
+    expect(attempt({ ...details, CONTACT_REPLY_DAYS: '22' })).toThrow(
+      /CONTACT_REPLY_DAYS promises a reply later than the full answer to a complaint/,
+    );
     let message = '';
     try {
-      attempt();
+      attempt({ ...details, CONTACT_REPLY_DAYS: '22' })();
     } catch (error) {
       message = (error as Error).message;
     }
-    expect(message).toMatch(/^The terms and the privacy notice cannot be published by this build:/);
-    expect(message).toContain('The terms are at a draft version');
-    expect(message).toContain('The privacy notice is at a draft version');
-    expect(message).toContain('facts nobody has confirmed yet');
+    // A draft is not refused for its facts or its versions.
+    expect(message).not.toContain('nobody has confirmed yet');
+    expect(message).not.toContain('at a draft version');
     for (const value of ["Rhea D'Souza", 'Example City', 'help@example.com', 'Example Name']) {
       expect(message).not.toContain(value);
     }
+  });
 
-    // Without the details, each is named by its setting.
-    expect(() => presentDocuments({ SITE_DOCUMENTS: 'published' })).toThrow(
-      /RESPONSIBLE_PERSON_NAME is not set/,
-    );
-    // And a reply time longer than the full answer to a complaint.
-    expect(() =>
-      presentDocuments({ ...details, CONTACT_REPLY_DAYS: '22', SITE_DOCUMENTS: 'published' }),
-    ).toThrow(/CONTACT_REPLY_DAYS promises a reply later than the full answer to a complaint/);
+  test("a deployment's build with no draft version stops while a fact is unconfirmed, naming the fact and no value", () => {
+    const oneUnconfirmed = {
+      ...allConfirmed,
+      [unconfirmedId]: deploymentFacts[unconfirmedId],
+    };
+    let message = '';
+    try {
+      presentDocuments({ ...details, SITE_DOCUMENTS: 'deployment' }, '2026-12-20', {
+        facts: oneUnconfirmed,
+        history: approvedHistory,
+      });
+    } catch (error) {
+      expect(error).toBeInstanceOf(DocumentsBuildError);
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/^The terms and the privacy notice cannot be published by this build:/);
+    expect(message).toContain(`1 fact nobody has confirmed yet: ${unconfirmedId}.`);
+    expect(message).not.toContain('at a draft version');
+    for (const value of ["Rhea D'Souza", 'Example City', 'help@example.com', 'Example Name']) {
+      expect(message).not.toContain(value);
+    }
+  });
+
+  test("a deployment's build with no draft version and every fact confirmed publishes both, with the version shown", () => {
+    const presented = presentDocuments({ ...details, SITE_DOCUMENTS: 'deployment' }, '2026-12-20', {
+      facts: allConfirmed,
+      history: approvedHistory,
+    });
+    expect(presented.published).toBe(true);
+    for (const each of [presented.terms, presented.privacyNotice]) {
+      expect(each.standing).toBe('inForce');
+      expect(each.document.version.isDraft).toBe(false);
+      expect(versionLines(each)).toEqual([
+        t('site.document.version.inForce', { version: '2026-12-05', date: '5 December 2026' }),
+      ]);
+      expect(each.document.unconfirmedFacts).toEqual([]);
+    }
   });
 
   test('refuses a setting that is neither, so that a typing mistake is not taken for either', () => {
-    for (const value of ['publish', 'Published', 'production', 'true']) {
+    for (const value of ['publish', 'published', 'Deployment', 'production', 'true']) {
       expect(() => documentsMode({ SITE_DOCUMENTS: value })).toThrow(
-        'SITE_DOCUMENTS must be "published", "draft" or not set. The documents were not built.',
+        'SITE_DOCUMENTS must be "deployment", "draft" or not set. The documents were not built.',
       );
     }
   });

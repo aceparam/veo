@@ -639,10 +639,13 @@ Member areas must never appear in search results. Every page of the web export
 carries `<meta name="robots" content="noindex, nofollow">`, set in
 `src/app/+html.tsx`, and a browser test checks every exported page.
 
-The deployment should send the same instruction as a response header on every
-path, `X-Robots-Tag: noindex, nofollow`, so that it also covers responses that
-are not HTML pages. No host is chosen yet, so that header is not configured
-anywhere.
+The deployment also sends the same instruction as a response header,
+`X-Robots-Tag: noindex, nofollow`, on every answer from every name it serves,
+the member app's included, so that it covers responses that are not HTML
+pages and the errors the web server makes up itself (`deploy/Caddyfile`,
+`headers_everywhere`; `scripts/caddyfile.test.mjs` checks it). Where no
+such web server stands in front, as on a developer's machine, only the tag
+in the page is there.
 
 ## Adding a screen
 

@@ -124,6 +124,20 @@ describe('the request the real sender makes', () => {
     expect(headers['user-agent']?.toLowerCase()).not.toContain(en['product.name'].toLowerCase());
   });
 
+  it('carries an idempotency key only when the message has one: a notice, never a code', async () => {
+    await createResendEmailSender(settings, stub.transport).send(message);
+    expect(stub.requests[0]?.headers['idempotency-key']).toBeUndefined();
+
+    const key = 'a'.repeat(64);
+    await createResendEmailSender(settings, stub.transport).send({
+      ...message,
+      idempotencyKey: key,
+    });
+    expect(stub.requests[1]?.headers['idempotency-key']).toBe(key);
+    // Not in the body: the delivery service reads it from the header alone.
+    expect(JSON.stringify(stub.requests[1]?.json)).not.toContain(key);
+  });
+
   it('gives the recipient as a list of exactly one address: the one the code was requested for', async () => {
     await createResendEmailSender(settings, stub.transport).send(message);
 

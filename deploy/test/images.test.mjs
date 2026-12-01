@@ -509,10 +509,23 @@ describe('the API image', () => {
     const only = (variables) => ['--network', network, ...environmentOf(variables)];
     const operator = (...command) => [API_IMAGE, 'node', 'src/operator.ts', ...command];
 
-    // Creating an invitation needs the database and the address links start with.
-    const created = dockerRun(
-      ...only({ DATABASE_URL: databaseUrl, MEMBER_APP_URL: `https://${MEMBER}` }),
+    // Creating an invitation needs the database and the address links start
+    // with. The documents are drafts, so it is made only for the founder:
+    // with nobody to ask, it is refused without --founder-only (task 5.2).
+    const invitationSettings = only({
+      DATABASE_URL: databaseUrl,
+      MEMBER_APP_URL: `https://${MEMBER}`,
+    });
+    const refused = dockerRun(
+      ...invitationSettings,
       ...operator('invite:create', '--count', '1', '--label', 'image-test'),
+    );
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.output, /only the founder may use an invitation now/);
+    assert.doesNotMatch(refused.output, /^Code: /m);
+    const created = dockerRun(
+      ...invitationSettings,
+      ...operator('invite:create', '--count', '1', '--label', 'image-test', '--founder-only'),
     );
     assert.equal(created.status, 0, created.output);
     const code = /^Code: (\S+)$/m.exec(created.output)?.[1];

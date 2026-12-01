@@ -16,6 +16,7 @@ export {
   EmailTimeoutError,
   freshCode,
   refuseUnstorableAddress,
+  withTimeout,
 } from './deliver.ts';
 export type { EmailContact, EmailMessage, EmailSender, EmailWording } from './email.ts';
 export {

@@ -107,6 +107,16 @@ export const storedColumns = {
     kind: { item: 'accountEvents', holds: 'kindOfEvent' },
     at: { item: 'accountEvents', holds: 'timeOfEvent' },
   },
+  member_notice: {
+    // Which notice: its kind, its dates and a fingerprint of its words, the
+    // same for every member. With the member's identifier, and the times, it
+    // says what that member was emailed and whether it was handed over.
+    notice: { item: 'account', holds: 'whichNoticesWeEmailedYou' },
+    member_id: { item: 'account', holds: 'accountIdentifier' },
+    started_at: { item: 'account', holds: 'whichNoticesWeEmailedYou' },
+    attempted_at: { item: 'account', holds: 'whichNoticesWeEmailedYou' },
+    sent_at: { item: 'account', holds: 'whichNoticesWeEmailedYou' },
+  },
   // The migration tool's own record. The service keeps it in a schema called
   // `drizzle`; a test file keeps it in its own schema, which is where the
   // walk finds it.

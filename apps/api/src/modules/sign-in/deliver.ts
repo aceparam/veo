@@ -73,7 +73,7 @@ export class EmailTimeoutError extends Error {
  * the signal is left to finish or fail on its own; either way its result no
  * longer matters.
  */
-function withTimeout(
+export function withTimeout(
   send: (signal: AbortSignal) => Promise<void>,
   timeoutMs: number,
 ): Promise<void> {

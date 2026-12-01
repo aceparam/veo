@@ -420,6 +420,9 @@ describe('the data:purge command', () => {
       clock: () => T0,
       memberAppUrl: null,
       ask: () => Promise.resolve(null),
+      interactive: false,
+      invitationsForTheFounderOnly: false,
+      notices: null,
       print: (line) => printed.push(line),
       complain: (line) => printed.push(`error: ${line}`),
     });

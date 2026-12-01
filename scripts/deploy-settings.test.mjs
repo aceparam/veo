@@ -542,7 +542,7 @@ describe('the settings command', () => {
       // The example file gives the versions held with the text: both
       // documents were rewritten after the reviews of their first drafts.
       '--build-arg=DOCUMENT_TERMS_VERSION=draft-2',
-      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-3',
+      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-4',
       '--build-arg=DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
     // With every setting given, every setting is a build argument.
@@ -579,7 +579,7 @@ describe('the settings command', () => {
       'MINIMUM_VERSION_IOS=0.1.0',
       'DOCUMENT_TERMS_VERSION=draft-2',
       'DOCUMENT_TERMS_URL=https://example.com/terms',
-      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-3',
+      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-4',
       'DOCUMENT_PRIVACY_NOTICE_URL=https://example.com/privacy',
       'DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
@@ -956,16 +956,18 @@ describe('the checks on a finished export', () => {
   });
 });
 
-// Task 4.1 of add-terms-and-privacy-notice: a deployment's web image
-// publishes the terms and the privacy notice, or its build stops; an image
-// built for checks, by CI or a developer, shows them as drafts.
+// Task 4.1 of add-terms-and-privacy-notice, and the founder's decision of
+// 2026-12-01: a deployment's web image shows the terms and the privacy
+// notice with the real details, as drafts while a version is one and
+// published otherwise, or its build stops; an image built for checks, by CI
+// or a developer, shows them as drafts.
 describe('what a web image is built for', () => {
   it("is a deployment's unless the build says otherwise", () => {
     for (const environment of [{}, { [PURPOSE_ARGUMENT]: '' }, { [PURPOSE_ARGUMENT]: ' ' }]) {
       assert.equal(imagePurpose(environment, 'example.com'), 'deployment');
     }
     assert.equal(imagePurpose({ [PURPOSE_ARGUMENT]: 'deployment' }, 'example.com'), 'deployment');
-    assert.equal(DOCUMENTS_FOR_PURPOSE.deployment, 'published');
+    assert.equal(DOCUMENTS_FOR_PURPOSE.deployment, 'deployment');
     assert.equal(DOCUMENTS_FOR_PURPOSE.checks, 'draft');
   });
 
@@ -1006,7 +1008,11 @@ describe('what a web image is built for', () => {
     const text = readFileSync(path.join(root, 'deploy', 'tools', 'export-site.mjs'), 'utf8');
     assert.match(text, /const purpose = imagePurpose\(process\.env, settings\.domain\);/);
     assert.match(text, /SITE_DOCUMENTS: DOCUMENTS_FOR_PURPOSE\[purpose\],/);
-    assert.match(text, /draft: purpose === 'checks',/);
+    // Drafts in an image for checks, and in a deployment's while a version
+    // of the catalogue is a draft: the same file the site decides from.
+    assert.match(text, /const drafts = purpose === 'checks' \|\| anyDraftVersion\(\);/);
+    assert.match(text, /draft: drafts,/);
+    assert.match(text, /from '\.\.\/\.\.\/packages\/i18n\/src\/documents\/versions\.ts'/);
     // After the environment, so that nothing there can choose otherwise.
     assert.ok(
       text.indexOf('...process.env,') < text.indexOf('SITE_DOCUMENTS: DOCUMENTS_FOR_PURPOSE'),

@@ -143,7 +143,9 @@ export interface ResendSenderSettings {
  * - Plain text only, with replies directed to the contact address.
  * - A redirect is refused, so the credential goes to the one address above
  *   and nowhere else.
- * - There is no second attempt. "Send again" is the retry.
+ * - There is no second attempt. "Send again" is the retry. A message that
+ *   carries an idempotency key is sent with it, so that the delivery
+ *   service accepts it once even when it is handed over again.
  * - The answer's body is not read. It can repeat the address, so it must not
  *   reach a log line or an error; only the status is looked at.
  *
@@ -174,7 +176,10 @@ export function createResendEmailSender(
           method: 'POST',
           redirect: 'error',
           signal: limit,
-          headers,
+          headers:
+            message.idempotencyKey === undefined
+              ? headers
+              : { ...headers, 'Idempotency-Key': message.idempotencyKey },
           body: JSON.stringify({
             from,
             to: [recipient.data],

@@ -177,9 +177,22 @@ const fact = (name: Extract<PeriodRef, { from: 'fact' }>['fact']): PeriodRef => 
 export const inventory = {
   // ── In the database ──────────────────────────────────────────────────────
 
-  /** The account itself (`member`). */
+  /**
+   * The account itself (`member`), and which notices were emailed to the
+   * member (`member_notice`): each notice sent to every member by the
+   * operator's `members:notify`, and whether the email to this member was
+   * handed to the email company. Kept so that a notice reaches each member
+   * once, and again only those it did not reach, and to show that a member
+   * was told (task 5.1 of add-terms-and-privacy-notice).
+   */
   account: {
-    holds: ['emailAddress', 'accountIdentifier', 'whetherSuspended', 'dateJoined'],
+    holds: [
+      'emailAddress',
+      'accountIdentifier',
+      'whetherSuspended',
+      'dateJoined',
+      'whichNoticesWeEmailedYou',
+    ],
     about: ['members'],
     purposes: ['sendSignInCodes', 'essentialAccountMessages', 'keepAccountSafe'],
     keptWhileAccountExists: true,

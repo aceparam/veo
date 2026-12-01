@@ -188,6 +188,8 @@ export const documentsEn = {
   // What changed in each version, for the list the page shows.
   'site.privacy.changeLog.first': 'The first version.',
   'site.privacy.changeLog.afterReview': 'A draft, rewritten after it was reviewed.',
+  'site.privacy.changeLog.noticesEmailed':
+    'A draft that also lists, with your account, which notices we emailed you.',
 
   // The sign-up screen's own entries follow each of these, word for word:
   // the sentence a person agrees to, and the declaration of age. The short
@@ -265,7 +267,7 @@ export const documentsEn = {
   // not to state.
   'site.privacy.item.account.name': 'your account',
   'site.privacy.item.account.holds':
-    'Your email address, an account number, the date you joined and whether the account is suspended.',
+    'Your email address, an account number, the date you joined, whether the account is suspended, and which notices we emailed you.',
   'site.privacy.item.agreements.name': 'what you agreed to',
   'site.privacy.item.agreements.holds':
     'Each box you ticked when you joined, the version you were shown and the time.',

@@ -6,25 +6,31 @@
 // it, and the deploy workflow never passes it. deploy/web.Dockerfile gives
 // it the default `deployment`, so the image a deploy builds is always one.
 //
-//   deployment   The image that is deployed. The site PUBLISHES the two
-//                documents: they are shown as in force, with their versions,
+//   deployment   The image that is deployed. The site shows the two
+//                documents with the real details of the person responsible,
 //                and the build stops, naming why and never a value, while a
-//                detail of the person responsible is missing, a fact the text
-//                uses is still to confirm, a version is a draft, or the reply
-//                time could be longer than the full answer to a complaint.
+//                detail is missing or not accepted, or the reply time could
+//                be longer than the full answer to a complaint. Then, as the
+//                founder decided on 2026-12-01:
+//                - while ANY version is a draft, both documents are shown as
+//                  drafts: the draft statement, no version in force. A fact
+//                  still to confirm does not stop the build; invitations are
+//                  held back instead (`invite:create` in apps/api);
+//                - when NO version is a draft, both are PUBLISHED, shown as in
+//                  force with their versions, and the build also stops while
+//                  a fact the text uses is still to confirm.
 //
 //   checks       The image CI and a developer build to test, with made-up
 //                settings. The site shows the documents as DRAFTS, with a
 //                statement saying so and no version presented as in force,
-//                as every build but a deployment's does. Accepted only for a
-//                domain no browser can reach from elsewhere: `localhost` or a
-//                name under `.localhost`. So an image built for a real domain
-//                can only ever be a deployment's.
+//                whatever the versions are. Accepted only for a domain no
+//                browser can reach from elsewhere: `localhost` or a name
+//                under `.localhost`. So an image built for a real domain can
+//                only ever be a deployment's.
 //
-// Today the facts are not all confirmed and the versions are drafts, so only
-// an image for checks can be built at all: CI tests one, and a deployment's
-// build stops until the founder has confirmed the facts and approved the
-// text (tasks 1.4 and 6.2).
+// Today every version is a draft, so a deployment's image shows drafts with
+// the real details, and the founder can deploy and try the service before
+// the facts are confirmed and the text approved (tasks 1.4 and 6.2).
 
 /** The build argument, which only CI and a developer's machine ever set. */
 export const PURPOSE_ARGUMENT = 'WEB_IMAGE_PURPOSE';
@@ -33,7 +39,7 @@ export const PURPOSE_ARGUMENT = 'WEB_IMAGE_PURPOSE';
 export const PURPOSES = ['deployment', 'checks'];
 
 /** How the site presents the documents for each (apps/site/src/documents.ts reads it as SITE_DOCUMENTS). */
-export const DOCUMENTS_FOR_PURPOSE = { deployment: 'published', checks: 'draft' };
+export const DOCUMENTS_FOR_PURPOSE = { deployment: 'deployment', checks: 'draft' };
 
 /** A name that only this machine answers to. */
 const LOCAL_DOMAIN = /^(?:localhost|(?:[a-z0-9-]+\.)+localhost)$/;
@@ -59,7 +65,7 @@ export function imagePurpose(environment, domain) {
   }
   if (given === 'checks' && !LOCAL_DOMAIN.test(domain ?? '')) {
     throw new PurposeError(
-      `${PURPOSE_ARGUMENT}=checks shows the terms and the privacy notice as drafts, so it is refused for a domain other than localhost or a name under .localhost. An image for a real domain publishes them.`,
+      `${PURPOSE_ARGUMENT}=checks shows the terms and the privacy notice as drafts with made-up details, so it is refused for a domain other than localhost or a name under .localhost. An image for a real domain is a deployment's.`,
     );
   }
   return given;

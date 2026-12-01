@@ -12,9 +12,11 @@
 //
 // The terms and the privacy notice are pages of the site. How they are
 // presented depends on what the image is built for (image-purpose.mjs): a
-// deployment's image publishes them, and its build stops here while they
-// cannot be published; an image built for checks shows them as drafts. The
-// details of the person responsible are rendered into both pages either way.
+// deployment's image publishes them when no version is a draft, and its
+// build stops here while they cannot be published; while any version is a
+// draft it shows them as drafts. An image built for checks always shows
+// them as drafts. The details of the person responsible are rendered into
+// both pages either way.
 //
 // The export is then checked: every page closed to search engines, the
 // configured name shown and not the message catalogue's own, both documents
@@ -24,6 +26,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
+import { anyDraftVersion } from '../../packages/i18n/src/documents/versions.ts';
 import { en } from '../../packages/i18n/src/en.ts';
 import {
   RESPONSIBLE_PERSON_CITY_SETTING,
@@ -51,10 +54,15 @@ function main() {
   const directory = path.resolve(output);
   const settings = readSettings(process.env);
   const purpose = imagePurpose(process.env, settings.domain);
+  // A deployment's image publishes the documents unless a version is a
+  // draft (apps/site/src/documents.ts decides the same from the same file).
+  const drafts = purpose === 'checks' || anyDraftVersion();
   console.log(
-    purpose === 'deployment'
-      ? 'This image is for a deployment: the site publishes the terms and the privacy notice, and stops if they cannot be published.'
-      : 'This image is for checks: the site shows the terms and the privacy notice as drafts.',
+    purpose === 'checks'
+      ? 'This image is for checks: the site shows the terms and the privacy notice as drafts.'
+      : drafts
+        ? 'This image is for a deployment, and a version of the documents is a draft: the site shows the terms and the privacy notice as drafts, with the real details, and stops if a detail is missing.'
+        : 'This image is for a deployment: the site publishes the terms and the privacy notice, and stops if they cannot be published.',
   );
 
   const next = path.join(SITE_DIRECTORY, 'node_modules', 'next', 'dist', 'bin', 'next');
@@ -96,12 +104,13 @@ function main() {
       ['CONTACT_EMAIL', settings.contactEmail],
     ],
     draftStatement: en['site.document.draft.title'],
-    draft: purpose === 'checks',
+    draft: drafts,
+    purpose,
   });
   requireNoRobotsFile(directory);
   requireNoDevelopmentAddress(directory);
   console.log(
-    `The site export is in ${directory}: a preview, with no page indexable, under the configured name, with the terms and the privacy notice ${purpose === 'deployment' ? 'published' : 'shown as drafts'}.`,
+    `The site export is in ${directory}: a preview, with no page indexable, under the configured name, with the terms and the privacy notice ${drafts ? 'shown as drafts' : 'published'}.`,
   );
   return 0;
 }

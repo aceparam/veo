@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./facts": "./src/facts/index.ts",
-    "./documents": "./src/documents/index.ts"
+    "./documents": "./src/documents/index.ts",
+    "./notices": "./src/notices/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.lib.json",

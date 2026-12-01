@@ -15,7 +15,8 @@
 # domain and one name. The image CI tests is built for a ".localhost" domain
 # and made-up names from this same file, with WEB_IMAGE_PURPOSE=checks so
 # that its site shows the terms and the privacy notice as drafts; the one
-# that is deployed differs from it in those settings, and publishes them.
+# that is deployed differs from it in those settings, and shows them with the
+# real details: as drafts while a version is one, published otherwise.
 #
 # Both base images are pinned by digest, and the Node version is the one in
 # .node-version; scripts/image-pinning.test.mjs fails if either stops being
@@ -70,9 +71,11 @@ ARG CONTACT_REPLY_DAYS
 
 # What the image is for (deploy/tools/image-purpose.mjs). Not a setting: the
 # deploy workflow never passes it, so a deployment's image is always built
-# with this default, and its site publishes the terms and the privacy notice
-# or the build stops. Only CI and a developer's machine pass "checks", which
-# shows them as drafts and is refused for a domain other than a .localhost one.
+# with this default: its site shows the terms and the privacy notice with the
+# real details, as drafts while any version is a draft and published once
+# none is, and the build stops while they cannot be shown so. Only CI and a
+# developer's machine pass "checks", which shows them as drafts with made-up
+# details and is refused for a domain other than a .localhost one.
 ARG WEB_IMAGE_PURPOSE=deployment
 
 RUN node deploy/tools/export-member.mjs /exports/member

@@ -62,15 +62,17 @@ starts `{"event":"development_email"`. The other sender, `resend`, really
 sends; see [Sending email](#sending-email). So, with the service running:
 
 ```sh
-# 1. Create an invitation. The command prints a link and a code.
-pnpm --filter @app/api invite:create --count 1
+# 1. Create an invitation. The command prints a link and a code. The
+#    documents are drafts, so it is for the founder: at a terminal it asks
+#    you to type FOUNDER; --founder-only says so where it cannot ask.
+pnpm --filter @app/api invite:create --count 1 --founder-only
 
 # 2. Ask for a code to create an account. Replace INVITATION with the code
 #    from step 1. The versions are the DOCUMENT_ values of .env.example.
 curl -i http://127.0.0.1:3001/v1/sign-in/codes \
   -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
   -H 'Content-Type: application/json' \
-  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-3","terms":"draft-2"}}}'
+  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-4","terms":"draft-2"}}}'
 
 # 3. Read the six digits from the development_email line the service printed,
 #    and exchange them for a session. Replace CODE.
@@ -524,6 +526,7 @@ and people will soon be refused. With no header configured, which only the
 | `invitation`     | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
 | `rate_limit`     | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                  |
 | `account_event`  | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
+| `member_notice`  | Which notice `members:notify` sent to which account, when it was first run, tried and accepted.  | With the member. Nothing about the person but the identifier. |
 | `closed_account` | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
 
 **Purging.** Whatever is past its time is deleted, one statement per table,
@@ -778,11 +781,17 @@ invitation and to suspend an account: no route does either.
 **On the server they are run through a wrapper**, `sudo pilot-operator
 <command>` (`deploy/server/operator`), in a container that is removed
 afterwards and whose output is stored nowhere. `deploy/RUNBOOK.md` (sections
-8 and 9) is written for the person who types them there. The wrapper differs
-from the commands below in three ways: `--label` takes nothing after it and
-the label is asked for at a question, so that it is not typed after a
-command; `account:delete` asks for the word `DELETE` before it runs; and
-`invite:create` refuses to run unless its output is a terminal.
+8, 9 and 22) is written for the person who types them there. The wrapper
+differs from the commands below in four ways: `--label` takes nothing after
+it and the label is asked for at a question, so that it is not typed after a
+command; `account:delete` asks for the word `DELETE` before it runs;
+`invite:create` refuses to run unless its output is a terminal, and gives
+the command a terminal of its own to ask `FOUNDER` on; and `members:notify`
+asks its own questions, shows the email with `--dry-run` in that container,
+asks for `SEND`, and only then runs the command with `--confirmed` in the
+one container that holds the sending credential (`notifier` in
+`deploy/compose.yaml`), whose output the system journal keeps as the
+record of the run.
 
 There is no command that lists accounts, that ends every member's sessions at
 once, that produces a copy of what is held about one person, or that revokes
@@ -798,6 +807,7 @@ an invitation by anything but its code.
 | `pnpm --filter @app/api account:end-sessions`                    | Asks for an email address. Signs the person out everywhere. They can sign in again.                                                    |
 | `pnpm --filter @app/api account:delete`                          | Asks for an email address. Deletes the account, exactly as its owner can from the app. It cannot be undone, and it does not ask twice. |
 | `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much. The service also does this by itself every six hours.                     |
+| `pnpm --filter @app/api members:notify --kind K …`               | Sends every member one email of their own, worded from the catalogue: see [Telling every member](#telling-every-member).               |
 
 **An email address or an invitation code is read from standard input, never
 from the command line.** What is typed after a command stays in the shell's
@@ -818,16 +828,20 @@ command runs.
   also on standard input. The message does not repeat what was typed.
 
 **What each command needs from the environment**, which `apps/api/.env`
-supplies on a development machine. No command reads anything else: not the
-signing key, not the sending credential, not the sender. So a command can run
-in a place that holds no other secret.
+supplies on a development machine. No command but `members:notify` reads
+anything else: not the signing key, not the sending credential, not the
+sender. So a command can run in a place that holds no other secret.
+`members:notify` sends email through the service's own sender, so a run that
+sends reads what the service reads; its dry run reads no secret.
 
-| Command                                                                                         | Needs                              |
-| ----------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `migrate`                                                                                       | `DATABASE_URL`                     |
-| `data:purge`                                                                                    | `DATABASE_URL`                     |
-| `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `account:delete` | `DATABASE_URL`, and standard input |
-| `invite:create`                                                                                 | `DATABASE_URL`, `MEMBER_APP_URL`   |
+| Command                                                                                         | Needs                                                                                                              |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `migrate`                                                                                       | `DATABASE_URL`                                                                                                     |
+| `data:purge`                                                                                    | `DATABASE_URL`                                                                                                     |
+| `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `account:delete` | `DATABASE_URL`, and standard input                                                                                 |
+| `invite:create`                                                                                 | `DATABASE_URL`, `MEMBER_APP_URL`, and the three `DOCUMENT_*_VERSION` if set                                        |
+| `members:notify --dry-run`                                                                      | `DATABASE_URL`, `CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`, and `PRODUCT_NAME` and the five `DOCUMENT_` settings if set |
+| `members:notify`                                                                                | The service's whole configuration, validated as the service validates it; `EMAIL_DAILY_ALLOWANCE` if set           |
 
 Without a container's package manager the same commands are
 `node src/migrate.ts` and `node src/operator.ts <command>`, run in
@@ -861,6 +875,93 @@ Two things to know before running them anywhere but on your own machine:
   one, such as initials or a place of work. An invitation record is meant to
   hold nothing about the invited person, and the command cannot tell a name
   from a note: `asha-rao` passes its check. Use `pilot-1`, `batch-2`.
+
+### Nobody is invited on a draft
+
+While the documents are not published, `invite:create` makes an invitation
+only for the founder (task 5.2 of `add-terms-and-privacy-notice`; spec
+`legal-documents`, "Nobody is invited on a draft"). That is so while any of
+these holds (`src/modules/operator/documents-gate.ts`):
+
+- a configured version, `DOCUMENT_TERMS_VERSION`,
+  `DOCUMENT_PRIVACY_NOTICE_VERSION` or `DOCUMENT_AGE_DECLARATION_VERSION`,
+  begins with `draft`;
+- the current version of the text, in `@app/i18n/documents`, is a draft:
+  the public site then shows the documents as drafts;
+- a fact the terms or the privacy notice state is still marked to confirm
+  (`factsToConfirm` over the documents' fact identifiers).
+
+The API reads the documents' data for this; it is a server, and nothing of
+it reaches what members are sent. The command then prints a fixed
+explanation (`The documents are drafts / not yet published: only the
+founder may use an invitation now.` and two more lines), refuses
+`--count` above 1, and:
+
+- at a terminal, asks
+  `Type FOUNDER in capital letters if this invitation is for the founder alone, or anything else to stop:`
+  and creates nothing unless `FOUNDER` is typed;
+- where standard input is not a terminal, creates nothing unless
+  `--founder-only` is given, so that a script or a test says it in so many
+  words.
+
+It prints nothing it did not print before, and nothing about anyone. Once
+the documents are published at the configured versions and every fact is
+confirmed, none of this happens: nothing has to be switched off.
+
+### Telling every member
+
+`members:notify` sends every member one email, to them alone, for each
+thing the terms and the privacy notice promise to tell members by email
+(task 5.1): `document-change`, `name-change`, `email-service-change`,
+`retention-change`, `company-takeover`, `pilot-ending`, `restore` (after
+which a deletion could not be repeated) and `breach`. `pnpm --filter
+@app/api members:notify` with no `--kind` lists what each takes;
+`deploy/RUNBOOK.md`, section 22, says when to send each.
+
+- **Wording** is the catalogue's, `@app/i18n/notices`: a neutral first line
+  as in the sign-in emails, the paragraphs of the kind, why the member is
+  sent it, the contact address and reply time. Plain text; the only links
+  are the documents' pages (`DOCUMENT_TERMS_URL`,
+  `DOCUMENT_PRIVACY_NOTICE_URL`). The operator gives typed values: dates,
+  which document, why a change comes sooner (`--sooner safety|law|company-failed`),
+  a new name or a company's name held to the rule for `PRODUCT_NAME`. A
+  breach notice takes two sentences, and a company taking over a postal
+  address, each read from standard input (never the command line) and held
+  to tight rules (`noticeTextProblem`: 20 to 400 characters, letters,
+  digits and `. , ; : ' ( ) -`, ending with a full stop, no `@`, no web
+  address); a refusal never repeats them. A date shorter than the notice
+  the documents promise (14 days for a change, 30 for a company or the end
+  of the pilot) is refused unless `--sooner` says why.
+- **Recipients**: every account, suspended ones included; one email each,
+  never a shared list. No address is printed, logged or put in an error.
+- **Confirmation**: `--dry-run` shows the email and the number of members
+  and sends nothing. Otherwise, at a terminal it shows the email and asks
+  for `SEND`; where it cannot ask, it needs `--confirmed`.
+- **The development sender** would print every address, so a run that would
+  send with it is refused; the dry run works.
+- **Daily allowance**: a run is refused when it and the notice emails of the
+  last 24 hours would be more than `EMAIL_DAILY_ALLOWANCE` (default 100, the
+  email company's free plan). Sign-in codes are not counted.
+- **Record**: each run that sends prints one log line, `member_notice_run`,
+  with the notice's name (its kind, dates and a fingerprint of its words),
+  the kind, the dates, the three configured versions, whether it was the
+  first run, and the counts; never an address, a new name, a company or the
+  breach sentences. On the server the `notifier` container's output goes to
+  the system journal under `pilot-notices`, kept as the API's lines are.
+- **Sending again**: the table `member_notice` holds, for each notice and
+  each member of its first run, when it was handed over and when accepted.
+  The same command run again with the same values and words sends only to
+  members it has not reached, and to nobody who joined since; a row is
+  claimed before its email is handed over, so two runs that overlap never
+  send one member the same notice twice. A refusal by the email company
+  (including "no more for now", which ends the run) is sent again by the
+  next run. An email that got no answer may have arrived: it is sent again
+  only with `--include-uncertain`, with the same idempotency key
+  (`Idempotency-Key`, a hash of the notice and the account identifier),
+  which the email company honours for a day. The rows are kept with the
+  account and deleted with it: the inventory item `account`
+  (`whichNoticesWeEmailedYou`), which the privacy notice lists.
+- Exit status 1 when any member was not reached.
 
 ## Database migrations
 
@@ -1061,7 +1162,8 @@ another only through those exports, never through its tables.
 | `background`           | Running work after a response: failures caught and logged, and a way to wait for it all.                                                                                                                                                               |
 | `retention`            | Purging what is past its time, by calling each module in turn, and the schedule that does it inside the service every six hours, and again five minutes after a run that failed.                                                                       |
 | `shutdown`             | Stopping in order: the purge schedule ended, no new requests, background work finished, database closed.                                                                                                                                               |
-| `operator`             | The operator commands, and reading the one line a command is given on standard input.                                                                                                                                                                  |
+| `operator`             | The operator commands, reading the lines a command is given on standard input, whether an invitation may only be for the founder (`documents-gate.ts`), and `members:notify` (`notify.ts`).                                                            |
+| `member-notices`       | The `member_notice` table, the wording of each notice to every member from `@app/i18n/notices`, and sending one notice to every member once.                                                                                                           |
 
 To add a route: add it to the contract (see the contract's README), write its
 handler in a module, add it to `openRoutes` or `memberRoutes` in `src/app.ts`

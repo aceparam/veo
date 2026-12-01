@@ -119,41 +119,56 @@ ordinary text that every reader sees and a screen reader says; they are also
 given a background and an underline, and a paragraph that rests on such a
 fact a bar beside it.
 
-**Published, or a draft.** The setting `SITE_DOCUMENTS` says how a build
-presents the documents (`src/documents.ts`):
+**A deployment's, or a draft.** The setting `SITE_DOCUMENTS` says how a
+build presents the documents (`src/documents.ts`):
 
-| `SITE_DOCUMENTS`    | Used by                                                                                                                         | What the pages show                                                                                                                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `published`         | A deployment's web image only (`deploy/tools/export-site.mjs`, for an image whose purpose is a deployment: `deploy/README.md`). | The documents as in force: "Version …, in force since …", or, for a version that takes effect later, when it does and which version applies until then. The build **stops** while anything stands in the way (below). |
-| `draft`, or not set | Every other build: a developer's, the tests, CI's container images, the Pages preview.                                          | "Draft, not the published document" above the title, no version, and the change list without labels. The details a build was given, and placeholders for the rest.                                                    |
-| anything else       | Nothing.                                                                                                                        | The build stops, so a typing mistake is never taken for either.                                                                                                                                                       |
+| `SITE_DOCUMENTS`    | Used by                                                                                                                         | What the pages show                                                                                                                                                                                                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployment`        | A deployment's web image only (`deploy/tools/export-site.mjs`, for an image whose purpose is a deployment: `deploy/README.md`). | The real details. While **any** version (terms, privacy notice, age declaration) is a draft: both documents as drafts, as below. When **none** is: both as in force, "Version …, in force since …", or, for a version that takes effect later, when it does and which applies until then. The build **stops** while anything stands in the way (below). |
+| `draft`, or not set | Every other build: a developer's, the tests, CI's container images, the Pages preview.                                          | "Draft, not the published document" above the title, no version, and the change list without labels. The details a build was given, and placeholders for the rest.                                                                                                                                                                                      |
+| anything else       | Nothing.                                                                                                                        | The build stops, so a typing mistake is never taken for either.                                                                                                                                                                                                                                                                                         |
 
-A build that publishes stops, listing every reason and repeating no value,
-while (`publicationProblems` in `@app/i18n/documents`):
+A deployment's build stops, listing every reason and repeating no value
+(`deploymentProblems` in `@app/i18n/documents`), while:
 
 - a detail of the person responsible has no usable setting:
   `RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`, `CONTACT_EMAIL` or
   `CONTACT_REPLY_DAYS`;
-- a fact the text uses is still marked to confirm in
-  `packages/i18n/src/facts/deployment-facts.ts`;
-- a document's version is a draft (its label begins `draft`);
 - `CONTACT_REPLY_DAYS` could be longer than the time for a full answer to a
   complaint: a reply within working days can take seven days for every
-  five, so more than 21 working days against 30 days is refused.
+  five, so more than 21 working days against 30 days is refused;
 
-Today the facts are not all confirmed and both versions are drafts, so a
-build that publishes always stops. To see it:
+and, only when no version is a draft and the documents are published
+(`publicationProblems`), while:
+
+- a fact the text uses is still marked to confirm in
+  `packages/i18n/src/facts/deployment-facts.ts`.
+
+So a version that is not a draft is never shown while a fact it uses is
+unconfirmed. One draft beside an approved version shows both as drafts:
+the documents point to each other, and sign-up records all three versions
+together. This is the founder's decision of 2026-12-01: a deployment may
+show drafts so that the founder can try the service, and invitations are
+what is held back while the documents are drafts (`invite:create` in
+`apps/api/README.md`).
+
+Today every version is a draft, so a deployment's build shows both as
+drafts. To see one:
 
 ```bash
-SITE_DOCUMENTS=published pnpm --filter @app/site build
+SITE_DOCUMENTS=deployment RESPONSIBLE_PERSON_NAME="Asha Example Person" \
+  RESPONSIBLE_PERSON_CITY="Example City" CONTACT_EMAIL=help@example.com \
+  CONTACT_REPLY_DAYS=2 pnpm --filter @app/site build
 ```
 
 `tests/documents.spec.ts` checks both pages at desktop and phone size: every
 section under its own heading in order, the list of sections and its links,
 the draft statement and no version, placeholders shown as text, no sideways
 scrolling at 360 pixels at 100 and 200 percent text size, and the link home
-by keyboard; that the landing page links to both; and, without a build, what
-a build that publishes refuses and how a published version is worded. The
+by keyboard; that the landing page links to both; and, without a build, how
+a deployment's build presents drafts, what it refuses, that it publishes
+with no draft version and every fact confirmed (from a fixture of facts),
+and how a published version is worded. The
 accessibility, privacy and indexing tests cover both pages as they cover the
 others.
 
