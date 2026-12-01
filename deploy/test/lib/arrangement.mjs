@@ -408,10 +408,32 @@ export function onTerminal(command, environment, steps, { timeoutMs = 120_000 } 
   });
 }
 
-/** The container of a service, by its identifier, or '' when there is none. */
+/**
+ * The container of a service, by its identifier, or '' when there is none.
+ *
+ * Asked of Docker by the labels Compose puts on every container it starts,
+ * and not of `docker compose ps`: Compose reads the whole arrangement first,
+ * the files its `env_file` entries name among it, and some versions refuse
+ * to when one of those files does not parse (a stored address with a NUL
+ * byte in it, which a check here writes on purpose to see the scripts
+ * refuse it). The answer would then be no container at all, for a container
+ * that is running. One-off containers (`run`) are left out, as
+ * `docker compose ps` leaves them out.
+ */
 export function containerOf(arrangement, service) {
   return (
-    compose(arrangement, ['ps', '--all', '--quiet', service]).stdout.trim().split('\n')[0] ?? ''
+    must('docker', [
+      'ps',
+      '--all',
+      '--quiet',
+      '--no-trunc',
+      '--filter',
+      `label=com.docker.compose.project=${arrangement.project}`,
+      '--filter',
+      `label=com.docker.compose.service=${service}`,
+      '--filter',
+      'label=com.docker.compose.oneoff=False',
+    ]).split('\n')[0] ?? ''
   );
 }
 
