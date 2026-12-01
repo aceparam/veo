@@ -79,8 +79,10 @@ describe('the version of each thing a person agrees to', () => {
       // given `draft-1`, so the notice's first draft was the second version
       // of the words a person is shown; the text rewritten after its reviews
       // is the third. The fourth adds which notices were emailed to a
-      // member (task 5.1).
-      privacyNotice: 'draft-4',
+      // member (task 5.1). The fifth keeps the address in the list of
+      // requests also when an account is closed or suspended without being
+      // asked (the founder's decision of 2026-12-01).
+      privacyNotice: 'draft-5',
       // Its words have not changed.
       ageDeclaration: 'draft-1',
     });
@@ -111,7 +113,7 @@ describe('the version of each thing a person agrees to', () => {
     });
     expect(documentVersionVariables()).toEqual({
       DOCUMENT_TERMS_VERSION: 'draft-2',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-4',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-5',
       DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
     });
     // The form the deployment's settings accept (deploy/tools/settings.mjs)
@@ -126,9 +128,21 @@ describe('the version of each thing a person agrees to', () => {
       const first = rendered.id === 'terms' ? 'draft-1' : 'draft-2';
       const afterReview = rendered.id === 'terms' ? 'draft-2' : 'draft-3';
       expect(rendered.changeLog).toEqual([
-        // The notice's fourth draft: which notices were emailed to a member.
+        // The notice's fifth draft: the address kept in the list of
+        // requests when an account is closed without being asked; and its
+        // fourth: which notices were emailed to a member.
         ...(rendered.id === 'privacyNotice'
           ? [
+              {
+                version: 'draft-5',
+                isDraft: true,
+                effectiveDate: null,
+                kind: 'change',
+                whatChanged:
+                  'A draft that also keeps your email address in our list of requests when we delete or suspend your account without being asked.',
+                agreedWordingChanged: false,
+                freshAgreementNeeded: false,
+              },
               {
                 version: 'draft-4',
                 isDraft: true,

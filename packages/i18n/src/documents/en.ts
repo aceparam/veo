@@ -190,6 +190,8 @@ export const documentsEn = {
   'site.privacy.changeLog.afterReview': 'A draft, rewritten after it was reviewed.',
   'site.privacy.changeLog.noticesEmailed':
     'A draft that also lists, with your account, which notices we emailed you.',
+  'site.privacy.changeLog.requestListWidened':
+    'A draft that also keeps your email address in our list of requests when we delete or suspend your account without being asked.',
 
   // The sign-up screen's own entries follow each of these, word for word:
   // the sentence a person agrees to, and the declaration of age. The short
@@ -315,7 +317,7 @@ export const documentsEn = {
     'Your email address, your name and your message. Deleted {threadDays} days after the matter is closed.',
   'site.privacy.item.requestList.name': 'the line in our list of requests',
   'site.privacy.item.requestList.holds':
-    'A list of requests and of things that went wrong: the date, what was asked and what was done. When we delete or suspend an account for you, the line also holds your email address for {addressDays} days, so that we can do it again if we ever restore a backup copy. Then we strike the address out. The line itself is deleted after {lineDays} days.',
+    'A list of requests and of things that went wrong: the date, what was asked and what was done. When we delete or suspend your account, whether you asked or not, the line also holds your email address for {addressDays} days, so that we can do it again if we restore a backup copy. Then we strike the address out. The line itself is deleted after {lineDays} days.',
   'site.privacy.item.sessionCookie.name': 'the sign-in cookie',
   'site.privacy.item.sessionCookie.holds':
     'One cookie, set only after you sign in. It holds the secret that keeps you signed in, and stops working when you sign out, after {idleDays} days without use, or {maxDays} days after you signed in.',

@@ -600,7 +600,7 @@ export const deploymentFacts = {
       read: 'decision',
       change: NOTICE,
       decision:
-        'decision 11, as the founder decided on 2026-11-30: when an account is deleted or suspended on request, the line holds the email address for 14 days and the address is then struck out',
+        'decision 11, as the founder decided on 2026-11-30 and widened on 2026-12-01: when an account is deleted or suspended, on request or without being asked, the line holds the email address for 14 days and the address is then struck out',
     },
     checked: DECISIONS_DATE,
     note: 'Longer than the week a backup copy lasts, so that a deletion can be done again after a restore. A rule the founder follows by hand; nothing built enforces it.',

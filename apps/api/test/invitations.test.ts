@@ -394,7 +394,7 @@ describe('invite:create while the documents are drafts or not yet published (tas
     // Each of the three alone turns it on.
     expect(
       reasonsForFounderOnly(
-        { ...dated, privacyNotice: 'draft-4' },
+        { ...dated, privacyNotice: 'draft-5' },
         { history: approved, facts: confirmed },
       ),
     ).toEqual(['configuredDraft']);

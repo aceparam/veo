@@ -542,7 +542,7 @@ describe('the settings command', () => {
       // The example file gives the versions held with the text: both
       // documents were rewritten after the reviews of their first drafts.
       '--build-arg=DOCUMENT_TERMS_VERSION=draft-2',
-      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-4',
+      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-5',
       '--build-arg=DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
     // With every setting given, every setting is a build argument.
@@ -579,7 +579,7 @@ describe('the settings command', () => {
       'MINIMUM_VERSION_IOS=0.1.0',
       'DOCUMENT_TERMS_VERSION=draft-2',
       'DOCUMENT_TERMS_URL=https://example.com/terms',
-      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-4',
+      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-5',
       'DOCUMENT_PRIVACY_NOTICE_URL=https://example.com/privacy',
       'DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);

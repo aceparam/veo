@@ -166,6 +166,19 @@ export const documentHistory = {
       agreedWordingChanged: false,
       freshAgreementNeeded: false,
     },
+    // The line in the list of requests keeps the address for 14 days also
+    // when the founder deletes or suspends an account without being asked
+    // (the founder's decision of 2026-12-01), so that a restore can apply
+    // it again.
+    {
+      version: 'draft-5',
+      effectiveDate: null,
+      fingerprint: '8d051d15340dbf6fc11f2e1083ea05fb396988ffb09db331c3f0209200c83cdb',
+      kind: 'change',
+      whatChanged: 'site.privacy.changeLog.requestListWidened',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+    },
   ],
   ageDeclaration: [
     {

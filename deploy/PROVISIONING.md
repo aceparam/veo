@@ -472,7 +472,7 @@ environment**.
     | `CONTACT_REPLY_DAYS`               | the working days within which you answer, for example `3` |
     | `HSTS_MAX_AGE`                     | `86400`                                                   |
     | `DOCUMENT_TERMS_VERSION`           | `draft-2`                                                 |
-    | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | `draft-4`                                                 |
+    | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | `draft-5`                                                 |
     | `DOCUMENT_AGE_DECLARATION_VERSION` | `draft-1`                                                 |
 
     The three draft values are for your own first sign-up only. Nobody

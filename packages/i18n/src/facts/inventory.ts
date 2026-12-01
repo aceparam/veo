@@ -462,10 +462,13 @@ export const inventory = {
   /**
    * The founder's private list of requests and of things that went wrong:
    * the date, what was asked and what was done, with no content. One
-   * exception: when an account is deleted or suspended on request, the line
-   * holds the email address, so that it can be done again if a backup copy
-   * is restored; the address is then struck out, and the line is kept
-   * longer. Both periods are the founder's decision of 2026-11-30.
+   * exception: when an account is deleted or suspended, whether on request
+   * or by the founder without being asked (ending a membership, an account
+   * of someone under 18, the pilot ending, a suspension), the line holds the
+   * email address, so that it can be done again if a backup copy is
+   * restored; the address is then struck out, and the line is kept longer.
+   * Both periods are the founder's decision of 2026-11-30; that they apply
+   * to an account closed or suspended without being asked, of 2026-12-01.
    */
   requestList: {
     holds: ['dateOfTheRequest', 'whatWasAskedAndDone', 'emailAddressOfADeletedOrSuspendedAccount'],
