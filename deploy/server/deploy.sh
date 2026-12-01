@@ -9,7 +9,8 @@
 # 2. Runs the database migrations in a container of the new API image that is
 #    given the database address and nothing else. If they fail it stops here,
 #    and the version that is running has not been touched.
-# 3. Starts the two containers and waits for the API to say it is ready.
+# 3. Starts the two containers and waits for the API to say it is ready, then
+#    checks each container itself rather than take Docker Compose's word.
 # 4. If it does not, starts the previous version again, and fails.
 # 5. Notes which version is running and which one ran before, and removes the
 #    images of every older version.
@@ -144,12 +145,49 @@ images_are_here() {
 }
 
 # Starts the pair that API_DIGEST and WEB_DIGEST name, with the settings from
-# its own web image, and waits until the API is ready.
+# its own web image, and waits until the API is ready: Docker Compose waits,
+# and then each container is checked here (service_is_ready).
 bring_up() {
   extract_settings || return 2
   mv -f "$SETTINGS_FILE.found" "$SETTINGS_FILE"
   compose up --detach --no-build --pull never --wait --wait-timeout "$READY_TIMEOUT" web api \
-    >> "$LOG_FILE" 2>&1 < /dev/null
+    >> "$LOG_FILE" 2>&1 < /dev/null || return 1
+  # Docker Compose's word that both are ready is not taken on trust: a version
+  # of it has been seen to end its wait without an error while the API was
+  # still starting. So each container is looked at here, and anything less
+  # than ready counts as not ready, as when the wait runs out.
+  service_is_ready api "$API_DIGEST" healthy || return 1
+  service_is_ready web "$WEB_DIGEST" healthy-or-none || return 1
+}
+
+# Whether the one container Docker Compose runs for a service is running, runs
+# the image of the given digest, and is healthy: "healthy" when the service
+# must have a health check (the API), "healthy-or-none" when it has none (the
+# web server) but would have to say healthy if it had one. What is found goes
+# to the deploy log and nowhere else.
+#
+# Docker Compose reads the same files here as for the `up` just before, so a
+# file it could not read would have stopped that already; if it fails here all
+# the same, the service counts as not ready.
+service_is_ready() {
+  local service="$1" digest="$2" wanted="$3" ids status health image
+  ids="$(compose ps --quiet "$service" 2>> "$LOG_FILE" < /dev/null)" || ids=''
+  if [[ -z "$ids" || "$ids" == *$'\n'* ]]; then
+    note "Docker Compose said the version was ready, but there is not exactly one running $service container"
+    return 1
+  fi
+  if ! read -r status health image < <(docker inspect --format \
+    '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.Config.Image}}' \
+    "$ids" 2>> "$LOG_FILE"); then
+    note "Docker Compose said the version was ready, but the $service container could not be looked at"
+    return 1
+  fi
+  if [[ "$status" != running ]] ||
+    [[ "$health" != healthy && ! ("$wanted" == healthy-or-none && "$health" == none) ]] ||
+    [[ "$image" != *"@$digest" ]]; then
+    note "Docker Compose said the version was ready, but the $service container is not: $status, health $health, image ${image##*@}"
+    return 1
+  fi
 }
 
 # Removes the images of versions older than the two on record. Nothing here

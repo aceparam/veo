@@ -2562,6 +2562,80 @@ describe('deploying and going back', () => {
     assert.equal(statSync(path.join(arrangement.state, 'deploy.log')).mode & 0o777, 0o600);
   });
 
+  it('does not take Docker Compose at its word that a version is ready, and puts the previous one back', async () => {
+    // Docker Compose has been seen to end `up --wait` without an error while
+    // the API was still starting. That is made to happen here on purpose: a
+    // `docker` in front of the real one on the PATH leaves `--wait` out of the
+    // first `compose up` it is given, and of nothing else, so that one returns
+    // as soon as the containers have started. The script must still see that
+    // the API is not ready, and put the previous version back as when the
+    // wait runs out.
+    const broken = await publish(
+      buildVariant(
+        'pilot-test-variant/api-broken:latest',
+        `FROM ${API_REPOSITORY}@${first.api}\nCMD ["node", "--eval", "console.log('planted-line-of-a-broken-version'); setInterval(() => {}, 1000)"]\n`,
+      ),
+      API_REPOSITORY,
+    );
+    const shim = path.join(arrangement.directory, 'docker-that-does-not-wait');
+    rmSync(shim, { recursive: true, force: true });
+    mkdirSync(shim, { mode: 0o700 });
+    const once = path.join(shim, 'used');
+    const real = must('bash', ['-c', 'command -v docker'], {
+      env: { PATH: arrangement.environment.PATH },
+    });
+    writeFileSync(
+      path.join(shim, 'docker'),
+      [
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        `if [[ ! -e ${commandLine([once])} && " $* " == *" compose "* && " $* " == *" up "* && " $* " == *" --wait "* ]]; then`,
+        `  : > ${commandLine([once])}`,
+        '  passed=() skip=0',
+        '  for word in "$@"; do',
+        '    if [[ "$skip" -eq 1 ]]; then skip=0; continue; fi',
+        '    case "$word" in',
+        '      --wait) ;;',
+        '      --wait-timeout) skip=1 ;;',
+        '      *) passed+=("$word") ;;',
+        '    esac',
+        '  done',
+        `  exec ${commandLine([real])} "\${passed[@]}"`,
+        'fi',
+        `exec ${commandLine([real])} "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o700 },
+    );
+    try {
+      const result = deploy(broken, first.web, {
+        environment: {
+          ...quick.environment,
+          PATH: `${shim}:${arrangement.environment.PATH}`,
+        },
+      });
+      assert.ok(existsSync(once), 'the deploy never asked Docker Compose to wait');
+      assert.equal(
+        result.output,
+        'deploy: failed (not-ready-previous-restored)\n',
+        readDeployLog(arrangement),
+      );
+      assert.equal(result.status, 1);
+      assert.match(
+        readDeployLog(arrangement),
+        /Docker Compose said the version was ready, but the api container is not: running, health starting, image sha256:/,
+      );
+      assert.ok(!result.output.includes('planted-line-of-a-broken-version'));
+      // The previous version runs, and is the one on record.
+      assert.equal(runningImage('api'), first.api);
+      assert.deepEqual(currentPair(arrangement), first);
+      assert.equal((await request(running, { path: '/v1/health/ready' })).status, 200);
+      assert.equal((await accountWith(person.cookie)).json.email, person.address);
+    } finally {
+      rmSync(shim, { recursive: true, force: true });
+    }
+  });
+
   it('stops before touching the running version when a migration fails', async () => {
     const failing = await publish(
       withMigration(

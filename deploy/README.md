@@ -412,7 +412,10 @@ as root:
    address and nothing else (`migration`). Until here nothing that is
    running has been touched.
 5. Starts the two containers and waits up to two minutes for the API to say
-   it is ready. If it does not, it starts the previous pair again
+   it is ready. Docker Compose does the waiting, and its word is not taken
+   on trust: the script then looks at each container itself, and counts it
+   as not ready unless it is running the new image and the API's health
+   check says healthy. If it is not ready, it starts the previous pair again
    (`not-ready-…`).
 6. Notes the current and the previous pair of digests, and removes the
    images of every older version.
