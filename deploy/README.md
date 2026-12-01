@@ -104,10 +104,11 @@ shows, and nobody types a version. Two checks hold it so:
 
 - A value given all the same under the API's names
   (`DOCUMENT_TERMS_VERSION`, `DOCUMENT_PRIVACY_NOTICE_VERSION`,
-  `DOCUMENT_AGE_DECLARATION_VERSION`: a variable left on GitHub, a copied
-  settings file, a build argument) is compared with the version of the
-  text, and one that differs stops the build, naming the setting and the
-  version of the text, before any image exists.
+  `DOCUMENT_AGE_DECLARATION_VERSION`: a copied settings file or a build
+  argument) is compared with the version of the text, and one that differs
+  stops the build, naming the setting and the version of the text, before
+  any image exists. The deploy workflow no longer reads GitHub variables of
+  these names, so one left in `pilot-settings` does nothing: delete it.
 - `tools/export-site.mjs` refuses a site export whose `terms.html` and
   `privacy.html` do not say, in two `<meta>` elements (`document-id`,
   `document-version`), that they are those documents at the versions the

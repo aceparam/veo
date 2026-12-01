@@ -842,6 +842,19 @@ Raised by the developer who built task 6.1 (2026-12-01):
 - **`.github/workflows/ci.yml`, `deploy.yml` and `deploy/web.Dockerfile`
   changed**: sent to the security review.
 
+Security review of task 6.1 (commit 0e1aab0, 2026-12-01): nothing blocks a
+deploy. No build input can reach the API's settings file or the pages'
+HTML (the written versions come only from the catalogue; a newline-injected
+value is refused with nothing printed); a refused value is never repeated;
+nothing identifying is newly logged or committed; the server's
+`check_settings` is not weakened; and a deployment that always serves its
+documents is accepted for the pilot, since sign-up needs an invitation only
+root can create. Low: the docs said a GitHub variable left under an old
+name is compared, but the workflow no longer reads it; reworded to say it
+does nothing and should be deleted. Noted for the privacy and compliance
+reviews: while drafts are live, the only control on "nobody is invited on a
+draft" is the founder typing `FOUNDER`.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2

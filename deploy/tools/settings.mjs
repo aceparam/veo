@@ -272,8 +272,9 @@ export function readSettings(environment) {
 
   // The versions of the documents: those of the text in this checkout, which
   // the pages are rendered from in the same build. A value given under a
-  // version's old setting name (a variable left on GitHub, a copied
-  // settings file, a build argument) is compared with it and never used: one
+  // version's old setting name (a copied settings file or a build argument;
+  // the deploy workflow no longer reads GitHub variables of these names) is
+  // compared with it and never used: one
   // that differs stops the build, before any image exists, so the API cannot
   // be told a version the pages do not show. The value given is not
   // repeated; the version of the text is public.
