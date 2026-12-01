@@ -13,6 +13,7 @@ text.
 - [ ] 1.4 Confirm each deployment fact the notice depends on from `deploy-invite-only-pilot`'s record of where data lives (its task 6.5) and the founder's tasks there (the host's written reply on backups, the contact mailbox's provider and region, the database server log's period, the email service's terms on its own use of data); and the four facts no founder's task covers (the country of the DNS company, of the code host and of the certificate authority, and that certificate logs are permanent), changing each confirmed fact's value, source and date; verify no entry the notice uses is still marked "to confirm"
 
 - [ ] 1.5 Founder: before the first invitee, check on the ministry's site or in the Gazette whether the start dates of the data protection Act were changed (a proposal to bring them forward was reported in February 2026), and look up how an incident is reported to CERT-In; verify the date read and the reporting route are noted with the documents kept outside the repository
+- [ ] 1.6 Founder: before the first invitee, keep the contact of a lawyer who can be reached at short notice, where the runbook's "call the lawyer" steps (a breach, a demand from an authority, a takeover, ending the pilot) can find it; verify the runbook's section on a demand from an authority says what to do if none can be reached that day
 
 ## 2. Facts as data
 

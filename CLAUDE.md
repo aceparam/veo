@@ -132,13 +132,16 @@ must not make are tested.
 
 Due before 13 May 2027, if the service is still running then (when more of
 India's data protection rules are expected to apply; the founder confirms
-the dates in the Gazette first):
+the dates in the Gazette first, since one source reports 13 March 2027):
 
 - Send the privacy notice again to every existing member.
 - Offer the documents in an Indian language.
 - Settle the log and retention rules, including the one-year log rule.
 - Check the contracts with every vendor that holds members' data.
 - Put the complaint route to the Board in the notice once it applies.
+- Add to the runbook telling the Board of a breach at once and sending its
+  detailed report within 72 hours, and check the breach email against the
+  rules then in force.
 
 Before going beyond the pilot, from the compliance review (each is owed or
 missing today):
