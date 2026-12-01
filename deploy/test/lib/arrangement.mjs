@@ -31,6 +31,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import https from 'node:https';
+import tls from 'node:tls';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -630,6 +631,10 @@ export async function describeRunning(arrangement) {
   ]);
   writeFileSync(authority, `${root}\n`);
   chmodSync(authority, 0o644);
+  // The member app's certificate as the web server first made it, to compare
+  // with the one it keeps and serves after every deploy (a deploy must not
+  // make it ask for another). Recorded once, when the arrangement comes up.
+  const memberCertificate = storedCertificate(arrangement);
   const description = {
     ...saved(arrangement),
     name: arrangement.name,
@@ -647,6 +652,8 @@ export async function describeRunning(arrangement) {
     /** The public keys of that authority, for a browser that is told which keys to accept. */
     webAuthorityKeyHashes: [publicKeyHash(root), publicKeyHash(intermediate)],
     webAddress: addressOf(arrangement, 'web'),
+    /** The SHA-256 fingerprint of the member app's certificate when the arrangement came up. */
+    memberCertificate,
     /** The checks' window into the email stand-in. */
     emailWindow: `http://${addressOf(arrangement, 'email')}:8025`,
   };
@@ -765,6 +772,41 @@ export function request(
     sent.on('timeout', () => sent.destroy(new Error('The request timed out.')));
     sent.on('error', reject);
     sent.end(body);
+  });
+}
+
+/**
+ * The SHA-256 fingerprint of the certificate the web server keeps for a name,
+ * on its volume: the first certificate in the file, which is the server's own.
+ */
+export function storedCertificate(arrangement, name = MEMBER_NAME) {
+  return new X509Certificate(
+    must('docker', [
+      'exec',
+      containerOf(arrangement, 'web'),
+      'cat',
+      `/data/caddy/certificates/local/${name}/${name}.crt`,
+    ]),
+  ).fingerprint256;
+}
+
+/** The SHA-256 fingerprint of the certificate the web server presents for a name. */
+export function servedCertificate(running, name = MEMBER_NAME) {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({
+      host: running.webAddress,
+      port: 443,
+      servername: name,
+      ca: readFileSync(running.webAuthority),
+      timeout: 30_000,
+    });
+    socket.on('secureConnect', () => {
+      const { fingerprint256 } = socket.getPeerCertificate();
+      socket.end();
+      resolve(fingerprint256);
+    });
+    socket.on('timeout', () => socket.destroy(new Error('The connection timed out.')));
+    socket.on('error', reject);
   });
 }
 

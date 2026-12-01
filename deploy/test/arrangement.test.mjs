@@ -81,9 +81,11 @@ import {
   run,
   script,
   scriptOnTerminal,
+  servedCertificate,
   SERVER_SCRIPTS,
   SITE_NAME,
   sleep,
+  storedCertificate,
   takeDown,
   until,
   WEB_REPOSITORY,
@@ -3116,13 +3118,36 @@ describe('deploying and going back', () => {
     });
   });
 
-  it('keeps the certificates across deploys', () => {
+  it('keeps the certificates across deploys', async () => {
+    // The certificate the web server made when the arrangement came up is
+    // still the one it keeps and the one it serves, after every deploy above,
+    // the ones that replaced its container among them.
+    assert.ok(
+      running.memberCertificate,
+      'no certificate was recorded when the arrangement came up',
+    );
     assert.equal(
-      logOf(arrangement, 'web').match(
-        /"certificate obtained successfully","identifier":"app\.localhost"/g,
-      )?.length,
-      1,
+      storedCertificate(arrangement),
+      running.memberCertificate,
       'a deploy asked for a new certificate',
     );
+    running.webAddress = addressOf(arrangement, 'web');
+    assert.equal(
+      await servedCertificate(running),
+      running.memberCertificate,
+      'a deploy asked for a new certificate',
+    );
+    // And where the journal keeps every web server's lines, not one of the
+    // replaced containers asked for a certificate a second time. Without a
+    // journal the lines of a replaced container are gone with it.
+    if (arrangement.journal) {
+      assert.equal(
+        logOf(arrangement, 'web').match(
+          /"certificate obtained successfully","identifier":"app\.localhost"/g,
+        )?.length,
+        1,
+        'a deploy asked for a new certificate',
+      );
+    }
   });
 });
