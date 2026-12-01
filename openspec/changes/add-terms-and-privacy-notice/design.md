@@ -861,6 +861,72 @@ does nothing and should be deleted. Noted for the privacy and compliance
 reviews: while drafts are live, the only control on "nobody is invited on a
 draft" is the founder typing `FOUNDER`.
 
+### The final drafts and the member notices: second review of task 3.6
+
+The legal-counsel, privacy-specialist and compliance-officer personas read
+terms draft-2, privacy notice draft-5 and, for the first time, the wording
+of every `members:notify` email, on 2026-12-01, with the runbook. None of
+this is legal advice. None found anything in the two documents that blocks
+the founder's approval or a draft deployment; all three found the notice
+emails must change before any real notice is sent. Summary of what they
+raised, to be built as one new draft (draft-6 of the notice):
+
+- **Notice emails:** a change email must say what is changing (the version's
+  change-log line), and every change email must say a member can leave; the
+  email-service and retention kinds are folded into `document-change`.
+  "Keeping your account means the new version applies" only for the terms.
+  A retry on a later day is checked against the first run's day, so
+  `--sooner` is never used to get past the check. The date comes from the
+  catalogue. Suspended members are told they can write to have the account
+  deleted. "Nobody else can see your address" becomes "no other member".
+  The breach email's fixed paragraph names everything held, covers loss and
+  change as well as sight, says someone may now know the person is a member,
+  and promises to write again if more is learned; the takeover email says
+  the 180-day record passes too; the restore email drops an absolute.
+- **The notice:** the list of essential messages covers messages about a
+  member's own account (a suspension, a membership ending) and a rename;
+  the account item states it records which notices were sent to show a
+  member was told; small corrections (an email "can include a code").
+  Room is made by cutting a 32-word paragraph repeated word for word.
+- **The runbook:** rules for typed breach and takeover text (what was
+  affected, not who is to blame; no person named; "may" where unconfirmed;
+  no promises); a fallback when the notice command cannot run; `law` as a
+  reason only after a lawyer says so in writing; the CERT-In clock starts
+  when a vendor's email arrives; each run's record kept with the version's
+  saved copies, outside the 180-day lists; a count of exactly one account
+  before the first invitation on approved versions; the delete-all command
+  built before the pilot-ending email is sent; members who joined after a
+  restored copy written to individually.
+- **Facts:** the four facts no founder task covered are confirmed from the
+  vendors' own pages (Cloudflare, GitHub and Let's Encrypt are US
+  companies; certificate logs are public and append-only), with the
+  certificate authority certain only once the founder's CAA records exist.
+- **Compliance:** one secondary source reports the Act's duties starting
+  on 13 March 2027, not 13 May; unconfirmed, and task 1.5 is now more
+  pressing. Telling the Board within 72 hours is added to the dated list.
+- **Founder:** keep a lawyer's contact reachable at short notice before the
+  first invitee.
+
+Decided by the founder on 2026-12-01, where the reviews disagreed or the
+choice was the founder's:
+
+- **A breach notice also goes to former members** whose closed-account
+  record is kept, one email each, built into the command (privacy's
+  position; legal and compliance thought a runbook step enough).
+- **The private request and incident lists live on paper or in a file on
+  the founder's own computer that no service copies**, not in a password
+  manager, so the notice needs no further company.
+
+Added to the questions for a lawyer: whether an email linking to the change
+list gives enough notice and whether a member reached late is bound; what a
+breach email may say about a vendor or a person (defamation, admissions);
+whether former members and unfinished sign-ups must be told of a breach;
+who sends a takeover email and with which company details; whether
+individual emails about a member's own account fall within "essential
+messages"; when a change may be said to be demanded by law; whether
+CERT-In's directions bind an individual; the real start dates; how long
+breach records and proof of notices may be kept.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
