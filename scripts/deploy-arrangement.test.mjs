@@ -612,7 +612,7 @@ describe("the server's scripts", () => {
     assert.doesNotMatch(extract, /\b(mv|cp|cat|install)\b/);
     // And the one place that puts the file in use takes the checked one.
     assert.equal(script.match(/\bmv -f [^\n]*SETTINGS_FILE[^\n]*/g)?.length, 1);
-    assert.match(script, /^ {2}mv -f "\$SETTINGS_FILE\.found" "\$SETTINGS_FILE"$/m);
+    assert.match(script, /^ {2}mv -f "\$SETTINGS_FILE\.found" "\$SETTINGS_FILE" \|\| return 2$/m);
     assert.doesNotMatch(script, /SETTINGS_FILE\.printed" "\$SETTINGS_FILE"/);
   });
 

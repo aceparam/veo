@@ -1026,6 +1026,20 @@ Unresolved, visible until settled:
   script, step 3); the runbook has the founder confirm it. The lists of
   requests and incidents and the step of reporting to CERT-In are in the
   runbook (task 6.4).
+- **Readiness is checked by the deploy script itself (2026-12-01).** On CI,
+  `docker compose up --wait` once returned success at its timeout while the
+  API was still starting, and the deploy recorded a broken version.
+  `deploy.sh` now requires exactly one running container per service on the
+  new image, and a healthy API; otherwise it puts the previous version back,
+  as after a timeout. A test fakes Compose's early success. Security review
+  (commit d09e7f3): nothing blocks a deploy; no injection route, nothing new
+  in the workflow's output, the digest check cannot be met by another image
+  in practice, and every malformed case fails closed. Fixed: the runbook's
+  "not ready" row, and an unchecked move of the settings file. Accepted for
+  now: the check looks once rather than polling, so a repeat of Compose's
+  early return rolls a good version back, or reports the service down if
+  the check itself broke; and it compares the digest, not the repository.
+
 - Nothing else is waiting on a decision. The founder's own tasks in group 1
   are open, and the questions for a lawyer under Open Questions remain
   open, with one added by the privacy check: whether an address left on the

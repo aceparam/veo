@@ -149,7 +149,7 @@ images_are_here() {
 # and then each container is checked here (service_is_ready).
 bring_up() {
   extract_settings || return 2
-  mv -f "$SETTINGS_FILE.found" "$SETTINGS_FILE"
+  mv -f "$SETTINGS_FILE.found" "$SETTINGS_FILE" || return 2
   compose up --detach --no-build --pull never --wait --wait-timeout "$READY_TIMEOUT" web api \
     >> "$LOG_FILE" 2>&1 < /dev/null || return 1
   # Docker Compose's word that both are ready is not taken on trust: a version
