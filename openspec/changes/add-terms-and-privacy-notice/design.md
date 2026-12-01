@@ -764,6 +764,33 @@ the privacy and compliance reviews of group 6: the `member_notice` table and
 the email service keeping each notice's text, and what a breach notice must
 say and when.
 
+Raised by the developer who wrote task 5.3 (2026-12-01). The periods in
+the contract and the documents agree everywhere; the runbook was corrected
+where it disagreed with them (mailbox threads now deleted at the weekly look
+once closed 83 days; the request-list rule of 14 and 180 days; a suspended
+member told as soon as possible and why; requests from another address or
+from non-members; the counts are personal data). Open:
+
+- **The incident list is kept 180 days**, as the notice says, not "as a
+  lawyer says"; keeping it longer means changing the notice first.
+- **The notice keeps a deleted member's address in the request list only
+  for deletions made "for you"**; a restore also needs it for accounts the
+  founder closes (end of membership, under 18, end of the pilot, a
+  suspension). The runbook keeps it and marks the gap.
+- **The runbook tells members of a breach "unless the lawyer says
+  otherwise"**; the notice promises "without delay" with no exception.
+- **Which kind of version a rename is**, and with how much notice, is not
+  decided.
+- **Whether the founder's own account counts towards the ten** is not
+  decided; the runbook counts it.
+- **Ending the pilot needs a command that deletes every account**; none
+  exists. Members are counted meanwhile with a dry run of `members:notify`.
+  Nor is there a command to export one person's data.
+- **A changed document's page says "takes effect on…" until it is built
+  again**, so the runbook deploys again on the day it takes effect.
+- **The founder decides, before the first invitee,** which postal address is
+  given for a formal notice and where the saved copies of each version live.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2

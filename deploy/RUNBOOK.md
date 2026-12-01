@@ -34,33 +34,51 @@ How to read it:
 
 ## Find what you need
 
-| I want to…                                                   | Section |
-| ------------------------------------------------------------ | ------- |
-| Open the server's console                                    | 1       |
-| See how the service is, or collect what to share for help    | 2       |
-| Deploy a new version                                         | 3       |
-| Understand why a deploy failed                               | 3.4     |
-| Change a setting (reply days, document versions, HTTPS-only) | 3.5     |
-| Change the name the pilot runs under                         | 3.6     |
-| Go back to the previous version                              | 4       |
-| Restart the service, or stop it                              | 5       |
-| Bring the server's own files up to a newer commit            | 6       |
-| Check that only I can release (the two GitHub environments)  | 7       |
-| Create, send or revoke an invitation                         | 8       |
-| Suspend, restore, sign out or delete an account              | 9       |
-| Find the log lines of one request                            | 10      |
-| Act on a monitoring issue ("The service is not well")        | 11      |
-| Prepare the database, or restore it from a backup            | 12      |
-| Replace a secret (a key, a password, a token)                | 13      |
-| Rebuild the server                                           | 14      |
-| Raise the base images (every month)                          | 15      |
-| Change the domain                                            | 16      |
-| Do the regular looks (weekly, monthly, after a reboot)       | 17      |
-| Know the rules for handling members' data                    | 18      |
-| Answer a member who asks for a copy or for deletion          | 19      |
-| Act in the first hour of a suspected breach                  | 20      |
-| Find where something is kept                                 | 21      |
-| Tell every member something by email (a change, a breach…)   | 22      |
+| I want to…                                                                | Section |
+| ------------------------------------------------------------------------- | ------- |
+| Open the server's console                                                 | 1       |
+| See how the service is, or collect what to share for help                 | 2       |
+| Deploy a new version                                                      | 3       |
+| Understand why a deploy failed                                            | 3.4     |
+| Change a setting (reply days, document versions, HTTPS-only)              | 3.5     |
+| Change the name the pilot runs under                                      | 3.6     |
+| Go back to the previous version                                           | 4       |
+| Restart the service, or stop it                                           | 5       |
+| Bring the server's own files up to a newer commit                         | 6       |
+| Check that only I can release (the two GitHub environments)               | 7       |
+| Create, send or revoke an invitation                                      | 8       |
+| Suspend, restore, sign out or delete an account                           | 9       |
+| Find the log lines of one request                                         | 10      |
+| Act on a monitoring issue ("The service is not well")                     | 11      |
+| Prepare the database, or restore it from a backup                         | 12      |
+| Replace a secret (a key, a password, a token)                             | 13      |
+| Rebuild the server                                                        | 14      |
+| Raise the base images (every month)                                       | 15      |
+| Change the domain                                                         | 16      |
+| Do the regular looks (weekly, monthly, after a reboot)                    | 17      |
+| Know the rules for handling members' data                                 | 18      |
+| Answer a member who asks for a copy, for deletion, or withdraws agreement | 19      |
+| Act in the first hour of a suspected breach                               | 20      |
+| Find where something is kept                                              | 21      |
+| Tell every member something by email (a change, a breach…)                | 22      |
+| Keep a promise the terms or the privacy notice make                       | 23      |
+| Keep my request list and incident list as the notice says                 | 23.1    |
+| Change the terms or the privacy notice (or the name, my details)          | 23.2    |
+| Save the copies of a published version                                    | 23.3    |
+| Re-check the vendors' facts and the Board at a new version                | 23.4    |
+| Send somebody a past version of a document                                | 23.5    |
+| Do what follows every deletion (the do-not-send list)                     | 23.6    |
+| Answer a member whose address is wrong or has changed                     | 23.7    |
+| Answer somebody who can no longer use their address                       | 23.8    |
+| Give a postal address for a formal notice                                 | 23.9    |
+| Answer a complaint (28 days)                                              | 23.10   |
+| Suspend an account and tell the member, or end a membership               | 23.11   |
+| Close the account of somebody under 18                                    | 23.12   |
+| Act on a demand from the police, a court or an authority                  | 23.13   |
+| Know which email to every member to send, and when                        | 23.14   |
+| Count the members before an invitation (at most ten)                      | 23.15   |
+| End the pilot                                                             | 23.16   |
+| Report an incident to CERT-In (within six hours)                          | 20.4    |
 
 ## Never
 
@@ -102,8 +120,9 @@ These are short on purpose. Each is explained in the section named.
     invitation's label** (section 8).
 15. **Never invite anyone but yourself until the privacy notice that names
     the vendors is published** (section 18).
-16. **Never paste anything about a member to the assistant:** not an address,
-    not a message they wrote, not a line that names them (section 18).
+16. **Never paste anything about a member to the assistant or any other AI
+    tool:** not an address, not a message they wrote, not a line that names
+    them (section 18).
 17. **Never write the real domain, the name the pilot runs under, the
     server's address or the contact address in the repository,** an issue, a
     pull request or a commit message. The repository is public. The name is
@@ -112,6 +131,9 @@ These are short on purpose. Each is explained in the section named.
 18. **Never give the environment `pilot-settings` a reviewer or the deploy
     key, and never put anything in `production` but its three secrets**
     (section 7).
+19. **Never answer a demand from the police, a court or an authority
+    yourself,** and never give it anything: contact the lawyer (section
+    23.13).
 
 ---
 
@@ -144,12 +166,13 @@ Things to know about this console:
   the screen, so type `clear` after anything you would not want read over your
   shoulder.
 - **Every command typed with `sudo` in front is noted in the system's
-  journal for 180 days,** with everything typed after it. That is why an email
-  address, an invitation code or a label is never typed after a command: the
-  `pilot-` commands ask for it instead. Nothing takes one line out of the
-  journal sooner. So **a secret that was typed or pasted after `sudo` counts
-  as seen: replace it now** (section 13). Never leave it for the line to
-  "expire".
+  journal,** with everything typed after it, and the journal deletes the note
+  after 180 days (sooner only if a flood of lines fills the journal, section
+  17.2). That is why an email address, an invitation code or a label is never
+  typed after a command: the `pilot-` commands ask for it instead. You cannot
+  take one line out of the journal yourself. So **a secret that was typed or
+  pasted after `sudo` counts as seen: replace it now** (section 13). Never
+  leave it for the line to "expire".
 - **`sudo` takes no setting typed in front of a command.** Something like
   `sudo NAME=value pilot-diagnose` is answered
   `sudo: sorry, you are not allowed to set the following environment variables: NAME`
@@ -377,6 +400,14 @@ Changing the name is more than a setting once anybody but you has an
 account: section 3.6. Changing the domain is more again: section 16. No
 secret of the running service is ever entered on GitHub: section 13.
 
+**Some settings are part of the terms and the privacy notice:** your name
+and city (`RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`), the contact
+address (`CONTACT_EMAIL`), the reply days (`CONTACT_REPLY_DAYS`) and the
+name (`PRODUCT_NAME`). Once the documents are published, changing one of
+these is a new version of both documents: section 23.2, not this section
+alone. The three `DOCUMENT_` versions are changed only as part of section
+23.2.
+
 ### 3.6 Change the name the pilot runs under
 
 The name is one setting, the secret `PRODUCT_NAME` of `pilot-settings`
@@ -427,11 +458,12 @@ Bad:
 **Once somebody else has an account,** a new name is something they are
 told about first, as with a new domain (section 16, step 1): the sign-in
 emails will arrive from a name they have not seen, and the box they ticked
-at sign-up, and the short notice above it, name the product. The planned
-terms and privacy notice treat a change of name as a notice to members and
-not as a new agreement; until that plan is built, ask before changing the
-name. The name and the domain are meant to be the same word, so they
-normally change together: section 16.
+at sign-up, and the short notice above it, name the product. The terms and
+the privacy notice treat a change of name as something members are told by
+email, not as a new agreement, and a rename is a new version of both
+documents with new saved copies. Do it as section 23.2 says, with the email
+of section 22.2. The name and the domain are meant to be the same word, so
+they normally change together: section 16.
 
 **What the name does not change:** the address of the app, anybody's
 sign-in, the database, any secret. The server learns the name from the web
@@ -533,10 +565,11 @@ Other answers:
 | A line starting `COULD NOT STOP` or `COULD NOT ASK DOCKER`                                                                        | `sudo pilot-diagnose`, and share that. Nothing in this book closes the service another way: say that it must close, and that this command could not. |
 
 **Why never `docker run` or `docker compose` by hand.** On this server,
-whatever a container prints goes to the system's journal and stays 180
-days, unless the arrangement says otherwise. The `pilot-` commands run their
-containers with that switched off. A command typed by hand would not: an
-invitation link it printed would sit in the journal for 180 days, and
+whatever a container prints goes to the system's journal, which deletes it
+after 180 days, unless the arrangement says otherwise. The `pilot-` commands
+run their containers with that switched off. A command typed by hand would
+not: an invitation link it printed would sit in the journal until it is
+deleted, and
 `docker compose config` prints all three secrets on the screen. The one
 `docker` command in this book, `docker login` in section 13.6, is the only
 one you ever type.
@@ -645,7 +678,8 @@ once, within 14 days.
 
 **Before you create one:** invitations go only to people you know, and to
 nobody but yourself until the privacy notice that names the vendors is
-published (section 18).
+published (section 18). **Count first:** the pilot is for at most ten
+members, and section 23.15 says how to count before every invitation.
 
 ### 8.1 Create an invitation
 
@@ -796,9 +830,9 @@ Bad, for all four:
 - `That is not an email address.` Nothing was changed.
 - `Nothing is typed after "account:suspend". You will be asked for what it acts on.`
   You typed the address after the command. Nothing was done with it, but it
-  is now in the journal's note of that command, and stays there for 180
-  days: nothing takes one line out sooner. Type the command by itself. (Had
-  it been a secret: replace it now, section 13.)
+  is now in the journal's note of that command, which the journal deletes
+  after 180 days; you cannot take the line out sooner. Type the command by
+  itself. (Had it been a secret: replace it now, section 13.)
 - A line starting
   `REFUSED: the stored database address is not as "pilot-set-secret" writes it.`
   Nothing was run and nothing was asked. Section 12, the rule about
@@ -806,8 +840,9 @@ Bad, for all four:
 - `The command failed (…).`: `sudo pilot-diagnose`, and share that.
 
 A suspended person is told nothing by the service: they are signed out, and
-codes they ask for do not arrive. Tell them yourself, from the contact
-mailbox, if they should know.
+codes they ask for do not arrive. **The terms promise to tell them that the
+account is suspended, and why, as soon as you can:** do it yourself, from
+the contact mailbox, to them alone (section 23.11).
 
 ### 9.1 Delete an account
 
@@ -850,9 +885,10 @@ more. So never ask a member for a number or a code from their screen.
 
 The API writes one line for every request, with the time, the kind of
 request and how it ended. The lines hold no email address, network address,
-code or secret, so they name nobody. They are kept for 180 days, including
-across deploys: no line is older than that, and a line is not deleted before
-it is about 178 days old.
+code or secret, so they name nobody. They are kept across deploys and
+deleted after 180 days: no line is older than that. Normally a line lasts
+about 178 days or more, but a flood of lines that fills the journal deletes
+the oldest sooner (section 17.2), so an old line you look for may be gone.
 
 Each line also carries a **request identifier**: 36 letters, digits and
 hyphens, such as `3f2a9c1e-7b4d-4e8a-9c55-0d1e2f3a4b5c` (a made-up one),
@@ -1332,8 +1368,9 @@ The rules for typing one, every time:
 - **A secret that landed anywhere else is replaced now,** by this section:
   typed or pasted after a command, at the `$` prompt, or into a
   conversation. It counts as seen. It is never left to "expire": the
-  system's note of a command typed with `sudo` stays in the journal for 180
-  days, and nothing takes one line out sooner.
+  system's note of a command typed with `sudo` is in the journal until the
+  journal deletes it, after 180 days, and you cannot take one line out
+  sooner.
 - A replaced secret takes effect only when the service is restarted:
   `sudo pilot-redeploy current`.
 
@@ -1816,13 +1853,26 @@ Put each in your calendar. Each takes a few minutes.
    removes it**, also after the account is deleted. Sign-in email to that
    person then silently stops. Each week: open the list; for each entry,
    find out from the person (in your usual channel) whether their address is
-   right; remove the entry. **And remove a person's entry whenever their
-   account is deleted** (section 19).
+   right; remove the entry. **And remove a person's entry whenever you
+   delete an account or learn of a deletion** (section 23.6). A member who
+   deletes their own account in the app does not tell you; this weekly look
+   is what removes their entry, so no entry stays more than about a week
+   after it appeared. Open only the settings and this list: the list of
+   sent emails is opened only to fix a delivery problem or to answer a
+   member's request, as the privacy notice says.
 3. **The email service's account** still shows one user (you) and one
    credential, with sending access for your domain only; tracking is off;
    no contact lists, webhooks or inbound mail exist.
 4. On GitHub: **Actions** → **Monitor**. The newest run is green and less
    than an hour old, and no issue "The service is not well" is open.
+5. **The contact mailbox:** delete every thread whose matter closed 83 days
+   ago or more. Done each week, that keeps the privacy notice's promise
+   that a thread is gone 90 days after its matter closed (section 18).
+6. **Your two private lists** (section 23.1): strike out every address in
+   the request list whose line is 14 days old or more, and delete every
+   line, of either list, that is 180 days old or more. The calendar
+   reminders of section 23.1 should already have had you do it; this look
+   catches one that was missed.
 
 ### 17.3 Every month
 
@@ -1830,9 +1880,7 @@ Put each in your calendar. Each takes a few minutes.
 2. The image token: renew it if it ends within a month (section 13.6).
 3. **Monitor still runs on its schedule** (section 11): the newest run is
    less than an hour old.
-4. The contact mailbox: delete every thread whose matter closed more than
-   90 days ago (section 18).
-5. **The journal keeps its lines for 180 days, and no longer.** Nobody has
+4. **The journal deletes its lines after 180 days.** Nobody has
    watched that happen on a server, so once a month look at it by itself.
    The two lines are the ones the weekly look reads, in the output of
    `sudo pilot-diagnose` under "Memory and disk":
@@ -1887,19 +1935,25 @@ that way. They are rules for you; nothing built enforces them.
    channel, and are deleted from your clipboard and notes afterwards
    (section 8.2). A label never names or describes a person.
 3. **The contact mailbox** is used for nothing else, has two-step sign-in
-   and no forwarding. **Delete each thread 90 days after its matter is
-   closed.** Put a reminder in your calendar on the first of every month to
-   do it. Do not copy what members write into other tools.
+   and no forwarding. **A thread is gone 90 days after its matter is
+   closed:** the weekly look deletes every thread closed 83 days ago or
+   more (section 17.2). Do not copy what members write into other tools.
 4. **Backups are used only to restore the whole database** (section 12).
    Never to look at, or bring back, one person's data.
-5. **Nothing about a member is pasted to the assistant:** not an address,
-   not what they wrote, not a screenshot. Describe the problem in your own
-   words. The only thing from the server that is shared is
-   `sudo pilot-diagnose` output.
+5. **Nothing about a member goes into an AI tool:** not the assistant, and
+   not any other, including an assistant built into your mailbox, your
+   phone or your browser that offers to summarise or draft a reply. Not an
+   address, not what they wrote, not a screenshot. The privacy notice says
+   the AI coding tool is given no member's details; this rule is what
+   makes that true. Describe the problem in your own words. The only thing
+   from the server that is shared is `sudo pilot-diagnose` output. If such
+   a feature is switched on in the contact mailbox, switch it off.
 6. **Do not look members up.** There is no command that lists accounts.
    The email service's dashboard shows who was sent an email in the last 30
-   days and what it said, codes included: open it for the weekly look and
-   when something is wrong, not out of curiosity.
+   days and what it said, codes included: the weekly look opens only its
+   settings and its do-not-send list (section 17.2); open the list of sent
+   emails only to fix a delivery problem or to answer a member's request,
+   never out of curiosity.
 7. **An address is typed only at a question** of a `pilot-` command, never
    after one, and `clear` follows.
 8. **Nothing personal goes into the repository,** an issue or a pull
@@ -1926,23 +1980,36 @@ more of the person's data than is needed to answer:
 
 This list is also what a restore of the database is put right from (section
 12.3, step 7), so write every deletion and suspension in it, with the
-address, on the day you do it. A restore can reach back seven days, so each
-of those lines is needed for at least 8 days. How much longer a line should
-be kept, as the record that a request was answered, is a question for the
-lawyer; until it is answered, keep the lines and nothing else about the
-person.
+address, on the day you do it. **The privacy notice states the rule, so
+keep it exactly** (section 23.1 says how):
+
+- the address is struck out of the line **14 days** after it was written
+  (a restore can reach back seven days, so 14 is enough);
+- the line itself, with its dates and no address, is deleted **180 days**
+  after it was written.
+
+Nothing else about the person goes in the list: no name, no message.
 
 ### 19.2 Make sure who is asking
 
-A request counts when it comes **from the account's own email address** to
+A request counts when it comes **from the email address it is about** to
 the contact mailbox. If it comes from another address, answer that address
-with one sentence asking them to write from the account's address, and say
-nothing about whether an account exists. A person who can sign in needs
-nothing from you to delete their account: point them to "Your account" →
-"Delete your account".
+with one sentence asking them to write from the address the request is
+about, and say nothing about whether an account exists. **If they say they
+can no longer use that address,** the privacy notice promises to check it
+is them another way: section 23.8. Never ask for an identity document. A
+person who is not a member can ask the same way. A person who can sign in
+needs nothing from you to delete their account: point them to "Your
+account" → "Delete your account".
 
-Acknowledge within the reply days the service promises (the setting
-`CONTACT_REPLY_DAYS`).
+Two times, both promised in the documents:
+
+1. **Reply** within the reply days (the setting `CONTACT_REPLY_DAYS`,
+   working days), even if only to say you have it.
+2. **Do what was asked, or say why you cannot, within 30 days** of
+   receiving it. Write that date in the line when you write the line, and
+   put a reminder in your calendar a week before it (the reminder says
+   "request list: line of <date>", never a name or an address).
 
 ### 19.3 A copy
 
@@ -1952,35 +2019,48 @@ for you to run. Answer with what can be produced, and describe the rest:
 
 What exists about one person, and where:
 
-| What                                                                                                                                           | Kept                                  | How to give it                                                                                                                                               |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Their email address, the date they joined, and the three things they agreed to with the versions                                               | For as long as the account exists     | The member sees exactly this on the "Your account" screen. Tell them where.                                                                                  |
-| Whether the account is active or suspended                                                                                                     | For as long as the account exists     | You know it if you suspended it; say so.                                                                                                                     |
-| Their sign-ins: for each, the start, the last use, the end, and whether it was a browser or an app. No device, no location, no network address | Until 30 days after a sign-in ended   | No command reads these out. Describe them in words, as here.                                                                                                 |
-| Events on the account (such as "suspended", "sessions ended"), with times                                                                      | 90 days                               | No command reads these out. Say which you know of from your request list.                                                                                    |
-| A code that is waiting to be used, in scrambled form                                                                                           | At most 24 hours                      | Nothing to give.                                                                                                                                             |
-| The invitation they used: its dates and your label, in scrambled form                                                                          | 30 days after it was used             | Say that it exists; the label, if you gave one, names no person.                                                                                             |
-| Counts behind the hourly limits                                                                                                                | At most 24 hours                      | Scrambled under a key that changes daily; they cannot be tied to a person, even by you.                                                                      |
-| Each email the service sent them, with its text                                                                                                | 30 days, at the email service         | They have these in their own mailbox. The dashboard is expected to list them by recipient, if they ask for the list (not yet confirmed on the real service). |
-| An entry on the email service's do-not-send list, if their address bounced                                                                     | Until removed                         | Look in the dashboard; say so, and remove it.                                                                                                                |
-| What they wrote to the contact mailbox                                                                                                         | Until 90 days after the matter closed | It is their own correspondence; send the thread back if asked.                                                                                               |
-| Log lines                                                                                                                                      | 180 days                              | They hold nothing that identifies a person; there is nothing to give.                                                                                        |
-| Copies of all of the above database records in the backups                                                                                     | About a week                          | Not readable one person at a time; say that they exist and for how long.                                                                                     |
+| What                                                                                                                                           | Kept                                  | How to give it                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Their email address, the date they joined, and the three things they agreed to with the versions                                               | For as long as the account exists     | The member sees exactly this on the "Your account" screen. Tell them where.                                                                                                                                                                                                                                                                |
+| Whether the account is active or suspended                                                                                                     | For as long as the account exists     | You know it if you suspended it; say so.                                                                                                                                                                                                                                                                                                   |
+| Their sign-ins: for each, the start, the last use, the end, and whether it was a browser or an app. No device, no location, no network address | Until 30 days after a sign-in ended   | No command reads these out. Describe them in words, as here.                                                                                                                                                                                                                                                                               |
+| Events on the account (such as "suspended", "sessions ended"), with times                                                                      | 90 days                               | No command reads these out. Say which you know of from your request list.                                                                                                                                                                                                                                                                  |
+| A code that is waiting to be used, in scrambled form                                                                                           | At most 24 hours                      | Nothing to give.                                                                                                                                                                                                                                                                                                                           |
+| The invitation they used: its dates and your label, in scrambled form                                                                          | 30 days after it was used             | Say that it exists; the label, if you gave one, names no person.                                                                                                                                                                                                                                                                           |
+| Counts behind the hourly limits                                                                                                                | At most 24 hours                      | A coded form of the address, made with a key that changes daily. It cannot be turned back into the address, but whoever has the day's key could check a guess against it, so it is treated as personal data. No command reads them out, and nothing in them can be looked up by address: say that they exist and are deleted within a day. |
+| Each email the service sent them, with its text                                                                                                | 30 days, at the email service         | They have these in their own mailbox. The dashboard is expected to list them by recipient, if they ask for the list (not yet confirmed on the real service).                                                                                                                                                                               |
+| An entry on the email service's do-not-send list, if their address bounced                                                                     | Until removed                         | Look in the dashboard; say so, and remove it.                                                                                                                                                                                                                                                                                              |
+| What they wrote to the contact mailbox                                                                                                         | Until 90 days after the matter closed | It is their own correspondence; send the thread back if asked.                                                                                                                                                                                                                                                                             |
+| Log lines                                                                                                                                      | Deleted after 180 days                | They hold no member's address, network address or code; there is nothing to give.                                                                                                                                                                                                                                                          |
+| The line in your request list                                                                                                                  | Address 14 days, line 180 days        | Say that it exists and what it holds.                                                                                                                                                                                                                                                                                                      |
+| Copies of all of the above database records in the backups                                                                                     | About a week                          | Not readable one person at a time; say that they exist and for how long.                                                                                                                                                                                                                                                                   |
 
 If a request needs more than this (the exact times of each sign-in, for
 example), say to the assistant that a command for it has to be built, as a
 change of its own, before the answer can be complete; and tell the member
-what you can give now and what will follow.
+what you can give now and what will follow. The answer, complete or not,
+goes within 30 days of the request (section 19.2).
+
+A person who is **not a member** can ask the same way. What there may be
+about them: counts (gone within a day, not readable), a code from a sign-up
+they did not finish (gone within a day), the email the email service sent
+them (30 days), and their thread in the contact mailbox. Say so; there is
+nothing else to give.
 
 ### 19.4 Deletion
+
+A member who writes that they **no longer agree to their email address
+being used** is asking for this: the privacy notice says withdrawing
+agreement is deleting the account. Tell them so, and what remains (step 5),
+before you delete it, unless they have already said to go ahead.
 
 1. If they can sign in: "Your account" → "Delete your account", confirmed
    with a code. Nothing for you to do but steps 3 to 5.
 2. If they cannot (the account is suspended, or they no longer manage):
    `sudo pilot-operator account:delete` (section 9.1), after 19.2.
-3. Remove their address from the email service's do-not-send list, if it is
-   there (section 17.2).
-4. Write the line in your request list.
+3. Do the steps that follow every deletion (section 23.6): the do-not-send
+   list, and the line in your request list with the address.
+4. Write in the line the date you answered.
 5. Answer them, and say plainly what remains and for how long:
 
 | What remains                                                                                  | For how long                             | Can it go sooner?                                                                                                   |
@@ -1991,7 +2071,7 @@ what you can give now and what will follow.
 | The email service's own record of each email it sent them, with its text                      | Up to 30 days after each email was sent  | Only by asking the email service's support to erase them; you cannot do it yourself. Say so if they ask for sooner. |
 | An entry on the email service's do-not-send list                                              | Until you remove it: do so now (step 3)  | Yes                                                                                                                 |
 | The thread in the contact mailbox                                                             | Until 90 days after the matter is closed | Yes, delete it sooner if they ask.                                                                                  |
-| The line in your request list                                                                 | At least 8 days (section 19.1)           | How much longer is a question for the lawyer.                                                                       |
+| The line in your request list                                                                 | The address 14 days, the line 180 days   | No: the address is needed if a backup is restored (section 19.1).                                                   |
 
 The emails themselves also remain in the person's own mailbox, which is
 theirs.
@@ -2024,7 +2104,11 @@ incident list. Four columns, filled in as you go, with times:
 | Time noticed | What was seen | What was done | When |
 | ------------ | ------------- | ------------- | ---- |
 
-Write the first line now. Everything below gets a line. **Do not describe
+Write the first line now, with the time you noticed, **and beside it the
+time six hours later: that is when the report to CERT-In is due** (20.4,
+step 2). Everything below gets a line. Lines hold no member's name or
+address, and each is deleted 180 days after it was written, as the privacy
+notice says (section 23.1). **Do not describe
 the incident in the repository, an issue or a pull request,** and tell the
 assistant only what it needs to help, without anything about a member.
 
@@ -2062,14 +2146,23 @@ Write each thing you did in the incident list, with the time.
 
 1. **Call the lawyer.** Say what you saw, what you did, and when. Ask what
    has to be reported, to whom and by when.
-2. **If no lawyer has been engaged yet, treat the six-hour report as
-   applying.** Indian rules may require an incident to be reported to
-   CERT-In within six hours of noticing it, and may require telling the
-   people affected and the data protection board. Whether these apply to an
-   individual running a small pilot is an open question for a lawyer; until
-   one has answered it, act as if they do. CERT-In's own website says how to
-   report. Look that up **today**, not during an incident, and keep it with
-   the documents of task 1.9.
+2. **Report to CERT-In within six hours of noticing it** (the time you
+   wrote in 20.1), whether or not the lawyer has answered. Indian rules may
+   require an incident to be reported to CERT-In within six hours of
+   noticing it, and may require telling the people affected and the data
+   protection board. Whether these apply to an individual running a small
+   pilot is an open question for a lawyer; until one has answered it, act
+   as if they do: a report costs nothing.
+   - **How to report is not yet known.** Looking it up on CERT-In's own
+     website, and checking whether the data protection Act's start dates
+     changed, is a task of yours still to do (task 1.5 of
+     add-terms-and-privacy-notice), **before the first invitee**, not
+     during an incident. Keep what you find with the documents of task 1.9,
+     never in the repository.
+   - Say what you saw, when you noticed it, what you have done, and that
+     the service is run by one person. No member's name or address.
+   - Write the time you sent it, and any reference you are given, in the
+     incident list.
 3. **The vendors.** If the host's or the email service's systems are
    involved, write to the breach-notice address in the terms you saved in
    task 1.9, from your account's address. If the notice came from them, read
@@ -2090,8 +2183,11 @@ Write each thing you did in the incident list, with the time.
 
 - Do not open the service again until you know how it happened, or have
   rebuilt everything that might have been touched.
-- Keep the incident list and the saved diagnose output; a lawyer says for
-  how long.
+- Keep the incident list and the saved diagnose output. The privacy notice
+  says a line of your lists is deleted 180 days after it was written
+  (section 23.1). If the lawyer says to keep something about an incident
+  longer, the notice must say so first: ask the assistant to change it
+  (section 23.2).
 - Tell the assistant what happened, without members' data, and ask for the
   security-engineer persona's review of what should change.
 
@@ -2152,8 +2248,9 @@ know what a command or a message means.
 The web server's certificates and their keys are in a storage volume that
 Docker keeps (`pilot_caddy-data`), which outlives every deploy and is lost
 only with the server. The log lines are in the system's journal, under the
-names `pilot-api` and `pilot-web`, for 180 days, and the record of each
-notice sent to every member under `pilot-notices` (section 22).
+names `pilot-api` and `pilot-web`, and the record of each notice sent to
+every member under `pilot-notices` (section 22). The journal deletes them
+after 180 days, or sooner if a flood fills it (section 17.2).
 
 ### On GitHub
 
@@ -2176,6 +2273,7 @@ notice sent to every member under `pilot-notices` (section 22).
 | The email service's dashboard  | The sending domain, one sending key, the emails of the last 30 days, the do-not-send list.                                                                   |
 | The contact mailbox            | What members wrote. Threads deleted 90 days after the matter closed.                                                                                         |
 | Your password manager or paper | The table of the checklist, the server's root password, your request list, your incident list, the vendors' terms and breach-notice addresses (task 1.9).    |
+| With the documents of task 1.9 | The saved copies of each published version of the terms and the privacy notice and of the sign-up screen, and CERT-In's reporting route (section 23.3).      |
 | Nowhere in the repository      | The real domain, the name the pilot runs under, the server's address, the contact address, any secret, anything about a member.                              |
 
 ## 22. Telling every member by email
@@ -2206,8 +2304,10 @@ What it does, whatever the kind:
 - At the end it says `Sent: N. Not sent: N. No answer, so not known: N.`
   and writes one line that records the run: the kind, the dates, the three
   document versions, the counts and the time, with no address and no name.
-  The system journal keeps it for 180 days:
-  `sudo journalctl -t pilot-notices`.
+  Read it with `sudo journalctl -t pilot-notices`. The system journal
+  deletes it after 180 days, or sooner if a flood fills it (section 17.2),
+  so also write the date and the three counts in your notes (section
+  23.14).
 - **If not everybody was reached**, run exactly the same command again,
   with the same values and, for a breach, the same words. It sends only to
   those it did not reach, and never twice to anyone. A member who joined
@@ -2325,3 +2425,512 @@ Bad:
 | `Nothing to send: every member this notice is for has been sent it.`            | It had already reached everybody. Nothing more to do.                                                                                            |
 | `Sent: … Not sent: 1 …` or `No answer, so not known: 1`                         | Run the same command again later (above). If it keeps failing, look at the email service's dashboard: an address may be on its do-not-send list. |
 | `This notice points to a document, and the service has no document addresses …` | The document settings are not set (section 3.5): nobody can sign up either. Set them first.                                                      |
+
+## 23. What the documents promise, and how you keep each promise
+
+The terms and the privacy notice promise things that nothing built does for
+you. This section has a procedure for each one that is done by hand.
+Section 22 has the emails to every member, and sections 19 and 20 the copy,
+the deletion and the breach; this section points to them rather than
+repeating them.
+
+**This section is not legal advice.** It says what the documents promise
+and how to keep it. Where a step depends on what the law asks, it says to
+ask the lawyer.
+
+The times the documents promise, which every procedure below keeps:
+
+| What                                                            | Time                                                                     | Where it comes from                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| A first reply to anyone who writes                              | Within the reply days: the setting `CONTACT_REPLY_DAYS`, in working days | Both documents                                                        |
+| Doing what a person asks about their details, or saying why not | Within 30 days of receiving it                                           | The privacy notice, "Your choices"                                    |
+| A full answer to a complaint                                    | Within 30 days of receiving it. **Your own deadline: 28 days**           | The privacy notice, "Complaints"                                      |
+| Telling members before a document changes                       | At least 14 days before it takes effect                                  | Both documents                                                        |
+| Ending one membership for no breach                             | 14 days' notice                                                          | The terms, "Suspending an account"                                    |
+| A company taking over, or the pilot ending                      | At least 30 days' notice (the pilot: "where we can")                     | Both documents                                                        |
+| Telling a suspended member                                      | As soon as you can                                                       | The terms, "Suspending an account"                                    |
+| Telling members their details were exposed                      | Without delay                                                            | The privacy notice, "If something goes wrong"                         |
+| An address in your request list                                 | Struck out 14 days after the line was written                            | The privacy notice, "The full list"                                   |
+| A line in your request list or incident list                    | Deleted 180 days after it was written                                    | The privacy notice, "The full list"                                   |
+| A thread in the contact mailbox                                 | Deleted 90 days after its matter closed                                  | The privacy notice                                                    |
+| Reporting an incident to CERT-In                                | Within six hours of noticing it                                          | Section 20.4: treated as applying until a lawyer says whether it does |
+
+"Write to them" below always means: from the contact mailbox, to that one
+person alone, never with anyone else in the To, Cc or Bcc lines.
+
+### 23.1 Your two private lists
+
+You keep two lists, outside the repository, on paper or in your password
+manager's notes, as sections 19.1 and 20.1 say: **the request list** and
+**the incident list**. The privacy notice describes them to members, so
+keep them exactly as it says.
+
+1. **One line per request or event**: the date, what was asked or seen,
+   and what was done and when. No name, no message, nothing else about a
+   person.
+2. **An email address goes in a line only** when you delete or suspend an
+   account (on request, or for one of the reasons in 23.11 and 23.12), so
+   that it can be done again if a backup is restored (section 12.3).
+3. **When you write a line,** put reminders in your calendar for the day
+   14 days later ("request list: strike the address of the line of
+   <date>") if the line holds an address, and for the day 180 days later
+   ("request list: delete the line of <date>"). A reminder never holds a
+   name or an address: the calendar is another company's service.
+4. **On the 14th day,** strike the address out so that it cannot be read
+   (on paper, black it out; in a note, delete it). Keep the rest of the
+   line.
+5. **On the 180th day,** delete the line.
+6. The weekly look (section 17.2) catches a reminder you missed.
+
+### 23.2 Change a document
+
+For any change to the terms or the privacy notice once they are published,
+and also for: a new name (`PRODUCT_NAME`), a change of your name or city,
+the contact address or the reply days, a new email service, a period that
+changes, a company that takes over. Each of these is a new version of the
+document, or of both, with new saved copies. Allow a working day for
+steps 1 to 7, then 14 days of waiting, then one more deploy.
+
+1. **Decide what kind of change it is** (5 minutes):
+   - **A correction of spelling or layout:** a new version, and no email.
+     Skip steps 8 and 9.
+   - **An ordinary change:** members are told by email at least 14 days
+     before it takes effect.
+   - **An urgent change**, needed at once for safety, because a law
+     demands it, or because a company the service depends on failed: it may
+     take effect sooner, and the email says why.
+   - **A charge, a new use of members' details, a new kind of detail, or
+     rights over what members post:** **stop.** The documents promise that
+     this is never done by an email alone; members must agree in the app
+     first, and nothing for that is built yet. Ask the assistant.
+   - If the words people tick at sign-up change (the consent sentence, the
+     age declaration or "I accept the terms"), ask the assistant to have
+     the privacy-specialist and legal-counsel personas say whether members
+     must agree again before you go on.
+2. **Ask the assistant to make the change** in the repository, in your own
+   words and without anything about a member. It changes the text, adds a
+   new version at the end of the document's list in
+   `packages/i18n/src/documents/versions.ts`, labelled with **the date you
+   will publish it** (step 6) and taking effect **at least 14 days later**
+   for an ordinary change, with a line for the page's list of what changed.
+   The tests refuse a text changed without a new version, and an ordinary
+   change that takes effect sooner than 14 days after its label. A change
+   to a setting such as your name is not seen by the tests: say that it is
+   a new version all the same. Changing what the service does goes through
+   an OpenSpec change first.
+3. **Re-check the facts** the privacy notice states (section 23.4), at
+   every new version. 30 to 60 minutes.
+4. **Read the new version in full on your phone**, in the build the
+   assistant tells you to open, with your real details in it. Then
+   **approve it from your own GitHub account**, on an issue that names the
+   version and the fingerprint of each document that changed, as for the
+   first approval (task 6.2 of add-terms-and-privacy-notice). Nobody else,
+   the assistant included, writes that approval. 30 minutes.
+5. **Set the versions on GitHub:** **Settings** → **Environments** →
+   `pilot-settings` → **Environment variables**: `DOCUMENT_TERMS_VERSION`,
+   `DOCUMENT_PRIVACY_NOTICE_VERSION` and `DOCUMENT_AGE_DECLARATION_VERSION`
+   to the new labels, exactly as in the approval. Change a setting the
+   change is about (such as `PRODUCT_NAME`, section 3.6) at the same time,
+   but for a new name send the email of section 22.2 **first**. **Nothing
+   checks yet that these versions match the published text** (task 6.1 of
+   the change is still to be built), so read each one twice. 5 minutes.
+6. **Deploy on the date in the label** (sections 3.1 to 3.3). Then, on your
+   phone, open `https://<domain>/terms` and `https://<domain>/privacy`:
+   each shows the new version, the day it was published and the day it
+   takes effect. About 30 minutes.
+7. **Save the copies** of the new version (section 23.3), the same day. 15
+   minutes.
+8. **Tell members, the same day** (section 22.1):
+
+   ```bash
+   sudo pilot-operator members:notify --kind document-change --document terms --date <the day it takes effect>
+   ```
+
+   `--document privacy-notice` for the notice; if both changed, run it once
+   for each. For a new email service or a changed period, use the kind of
+   section 22.3 or 22.4 instead; for a new name, section 22.2; for a
+   company, 22.5. An urgent change adds `--sooner safety`, `--sooner law`
+   or `--sooner company-failed`. 10 minutes, and run it again later if not
+   everybody was reached.
+
+9. **Wait until the day it takes effect.** A member who does not agree may
+   delete their account meanwhile; answer any question within the reply
+   days. Nothing else to do.
+10. **On the day it takes effect, or the day after, deploy again**
+    (sections 3.1 to 3.3), even if nothing changed on `main`. The pages are
+    built once, at the deploy, and go on saying "takes effect on …" until
+    they are built again. Good: each page says
+    `Version <label>, in force since <date>.` 30 minutes.
+
+### 23.3 Save the copies of a published version
+
+The privacy notice and the terms can only be sent as they were if you keep
+a copy: they cannot be rebuilt from the repository, which does not hold
+your name, the name or the addresses. On the day each version is published
+(23.2, step 7, and task 6.3 of add-terms-and-privacy-notice for the
+first). On a computer; 15 minutes.
+
+1. Open `https://<domain>/terms` in the browser. Save it: **File** → **Save
+   Page As** → "Web Page, Complete" or "Single File", or **Print** →
+   **Save as PDF**. Name it `terms-<version>-saved-<today's date>`.
+2. The same for `https://<domain>/privacy`: `privacy-<version>-saved-<date>`.
+3. **The sign-up screen** is reached only with an invitation. Create one
+   for yourself (section 8.1, with the label `copy-<date>`), open its link
+   on your phone, and take a screenshot of the whole sign-up screen,
+   scrolling if needed, **without signing up**. Name it
+   `sign-up-<privacy notice version>-saved-<date>`. Then revoke the
+   invitation at once (section 8.3): you have its link.
+4. Put the files **with the documents of task 1.9**, outside the
+   repository, never in it.
+5. **Record a fingerprint of each saved file** with the approval of that
+   version. On the computer, in a terminal, in the folder of the files:
+
+   ```bash
+   sha256sum <file>
+   ```
+
+   (On a Mac, `shasum -a 256 <file>`; on Windows,
+   `certutil -hashfile <file> SHA256`.) Add each file's name and the long
+   number it prints as a comment on the approval issue of 23.2, step 4.
+   The number shows the file was not changed later and gives nothing of
+   its contents away.
+
+### 23.4 Re-check the facts at each new version
+
+The privacy notice states facts about the companies involved, each with the
+date it was last checked, and what is known of the Data Protection Board.
+They are checked again at every new version of the notice, before it is
+approved. 30 to 60 minutes.
+
+1. Ask the assistant: "List every fact the privacy notice uses, with its
+   source and the date it was checked." (They are in
+   `packages/i18n/src/facts/deployment-facts.ts`.)
+2. For each company, open the page or document its source names (the
+   host's, the email service's, the contact mailbox's provider's, the DNS
+   company's, the code host's) and read whether what it says still holds:
+   where data is kept, for how long, which other companies it uses.
+3. **The Data Protection Board:** look on the ministry's site, or in the
+   news, for whether it now takes complaints and how to reach it. **The
+   data protection Act's start dates:** check on the ministry's site or in
+   the Gazette whether they changed (task 1.5 of the change asks for this
+   before the first invitee; it is still to be done).
+4. Tell the assistant, in your own words, what each source says now. It
+   changes each fact's value and its date together; a fact that changed is
+   a change to the notice (23.2).
+5. Keep a dated copy of any vendor page you relied on with the documents
+   of task 1.9.
+
+### 23.5 Send a past version
+
+When anyone, member or not, writes to the contact mailbox for an earlier
+version of the terms or the privacy notice. The documents promise it is
+sent; reply within the reply days. 15 minutes.
+
+1. **Write the line** in your request list: the date, "a past version of
+   the terms" (or of the privacy notice). No address: this is not a
+   deletion.
+2. **Find out which version.** If they did not say, the page's list "What
+   changed" names each version with its dates, and a member's account
+   screen shows the version they agreed to: ask them for it, or for the
+   date they joined. Never look them up.
+3. **Find the saved copy** with the documents of task 1.9 (23.3): the file
+   named with that document and version.
+4. On a computer, **check it is the file you saved**: run `sha256sum
+<file>` (23.3, step 5) and compare the number with the one on that
+   version's approval issue. Equal: go on. Different: do not send it; write
+   it in your incident list and ask the assistant what to do.
+5. **Write to them**, with the file attached: which document, which
+   version, and the days it was in force (from the list "What changed").
+   Attach the copy of the sign-up screen too if they ask what they were
+   shown at sign-up.
+6. **Write in the line** the date you answered, and set the 180-day
+   reminder (23.1).
+
+If no copy of that version exists, say so in your reply and in the
+incident list, and ask the assistant how it can be rebuilt from the
+version's tagged commit. Do not send a page rebuilt from today's
+repository as if it were the old one.
+
+### 23.6 After every deletion
+
+Whoever deleted the account (the member in the app, you on their request,
+you for one of the reasons below), the service deletes what it holds. Two
+things are yours, on the same day. 5 minutes.
+
+1. **The email service's do-not-send list:** open its dashboard and remove
+   the person's address if it is there (section 17.2). The privacy notice
+   promises the address is taken off when they ask; a deletion counts as
+   asking. A deletion you do not hear of, made in the app, is caught by
+   the weekly look.
+2. **The request list** (23.1): one line with the date, "account deleted"
+   and why in a word (request, address, under 18, membership ended, pilot
+   ended), and the address, with the 14-day and 180-day reminders.
+
+Then `clear` the console. **A restore** that reaches back past the deletion
+is put right from that line (section 12.3, step 7).
+
+**Not yet in the privacy notice:** the notice says the address is kept in
+the line when an account is deleted or suspended _for the member_. Keeping
+it also for an account you close for another reason (23.11, 23.12, 23.16)
+is needed for a restore, and the notice should say so before it is
+published.
+
+### 23.7 A wrong or changed address
+
+The privacy notice says that during the pilot an account's address cannot
+be changed: the account is deleted and a new invitation sent. Within the
+reply days, and done within 30 days.
+
+1. **Make sure it is them** (section 19.2): the request comes from the
+   address of the account. If it comes from the new address only, check as
+   in 23.8.
+2. **Tell them what happens** before you do it: the account is deleted,
+   one record of it is kept for 180 days as after any deletion, and they
+   join again with a new invitation and the right address. Wait for their
+   yes.
+3. **Delete the account:**
+
+   ```bash
+   sudo pilot-operator account:delete
+   ```
+
+   Type the **old** address at the question, then `DELETE` (section 9.1).
+   Then `clear`.
+
+4. Do the steps after every deletion (23.6).
+5. **Create a new invitation** (section 8.1; count first, 23.15, but the
+   deleted account no longer counts) and send the link to them alone in
+   your usual private channel (section 8.2). They sign up with the right
+   address.
+6. Write in the line the date you answered.
+
+### 23.8 Somebody who can no longer use their address
+
+The privacy notice promises: write from another address, and we check it
+is you in another way, never with an identity document.
+
+1. **Reply to the new address** within the reply days with one sentence:
+   that you will check another way, and nothing about whether an account
+   exists.
+2. **Check through the channel you already share with the person you
+   invited** (section 8.2: the private channel you sent the invitation
+   in). You know each member personally: ask them there whether they
+   wrote. Never ask for a document, a code or a photo.
+3. Not confirmed there: answer the new address that you could not check
+   it, and do nothing to any account. Write it in the request list.
+4. Confirmed: carry out what they asked (a deletion, 19.4; a new address,
+   23.7; a copy, 19.3), answering at the new address only what they asked
+   for.
+5. Someone who is not a member asks the same way; if there is no channel
+   you share, say you cannot check it and do nothing.
+
+### 23.9 A postal address for a formal notice
+
+The documents publish no postal address and say: write and ask for one.
+
+1. **Decide once, before the first invitee,** which postal address you give
+   for this, and keep it in your password manager's notes, never in the
+   repository. Give the same one every time.
+2. Reply within the reply days with that address, to them alone.
+3. Write the line in the request list (no address of theirs).
+4. **If a formal notice then arrives** by post or email, treat it as a
+   legal matter: do not answer its substance yourself, contact the lawyer,
+   and write it in the incident list.
+
+### 23.10 A complaint
+
+The privacy notice: write to the contact address and say it is a
+complaint; you reply within the reply days and give a full answer within
+30 days of receiving it. Work to **28 days**, because some months are
+shorter than 30 days and a weekend may fall at the end.
+
+1. **On the day it arrives,** write the line in the request list:
+   the date received, "complaint", and the date 28 days later. Put a
+   calendar reminder for 21 days after receipt ("request list: complaint
+   of <date>, 7 days left").
+2. **Reply within the reply days:** that you have it, that it is handled
+   by you, and the date by which they will have a full answer (the 28th
+   day).
+3. **If it suggests their details were exposed,** start section 20 now.
+   **If it mentions a lawyer, a court, the police or an authority,** read
+   23.13 before answering.
+4. **Work it out.** Ask the assistant for help with what the service did,
+   in your own words, without their name, address or message.
+5. **Give the full answer by the 28th day:** what happened, what you have
+   done, and, if they are not satisfied, that nothing stops them going to a
+   court or another authority (the privacy notice says so, and says what
+   is known of the Data Protection Board).
+6. Write in the line the date you answered.
+
+### 23.11 Suspend an account, or end one membership
+
+**Suspending** (the terms: if a member breaks the terms, or to protect
+them, another member or the service):
+
+1. `sudo pilot-operator account:suspend` (section 9), then `clear`.
+2. Write the line in the request list, with the address (23.1).
+3. **Write to them as soon as you can, the same day if possible:** that the
+   account is suspended, why, that they cannot sign in meanwhile, and that
+   they can write to ask about it or to have the account deleted. The terms
+   promise this.
+4. Lifting it: `sudo pilot-operator account:restore`, and tell them.
+
+**Ending one membership** (the terms: at once for a serious breach, or
+when the member no longer meets the conditions for joining, for example
+they no longer live in India; otherwise with 14 days' notice; the account
+is then deleted):
+
+1. **Write the line** in the request list: the date, "membership ended",
+   and why in a word.
+2. **Write to them:** that their membership ends, why, and on which day:
+   today if for a serious breach or because they no longer meet the
+   conditions, otherwise a day at least 14 days ahead. Say that they can
+   delete the account themselves before then, and that the privacy notice
+   says what is kept afterwards.
+3. **With 14 days' notice:** put the day in your calendar ("request list:
+   line of <date>, end membership") and suspend nothing meanwhile unless
+   one of the reasons for suspending applies.
+4. **On the day,** delete the account:
+
+   ```bash
+   sudo pilot-operator account:delete
+   ```
+
+   Type their address at the question, then `DELETE`; then `clear`.
+
+5. Do the steps after every deletion (23.6), and write the date in the
+   line.
+
+If you are not sure that what happened is a serious breach, ask the lawyer
+before ending it at once.
+
+### 23.12 An account of someone under 18
+
+The terms and the privacy notice: the service is for people aged 18 or
+over, declared by ticking a box; if you learn an account belongs to someone
+younger, it is deleted.
+
+1. **Do not ask for proof of age or any document.** What you learned is
+   enough to act on; if you are not sure, ask the person through the channel
+   you share (section 8.2).
+2. **Delete the account at once:**
+
+   ```bash
+   sudo pilot-operator account:delete
+   ```
+
+   Type the address, then `DELETE`; then `clear`.
+
+3. Do the steps after every deletion (23.6).
+4. **Write to them** that the account is deleted because the service is for
+   people aged 18 or over, and what remains (section 19.4's table).
+5. **Write it in the incident list** too. The deletion keeps one
+   closed-account record for 180 days, as for every account. Whether that
+   record may be kept for someone under 18 is one of the questions listed
+   for the lawyer in the change's design: ask at the next opportunity, and
+   do not delete the record by hand (no command does).
+
+### 23.13 A demand from the police, a court or an authority
+
+A letter, an email, a phone call or a visit that asks for anything about a
+member or the service: an address, whether someone is a member, records.
+The privacy notice says details are given to a court or an authority only
+when the law makes you. Whether it does is for the lawyer.
+
+1. **Do not answer it,** and give nothing, not even whether someone is a
+   member. If someone is in front of you or on the phone, say only that
+   you will reply after taking advice, and ask for the demand in writing
+   with a way to reach them.
+2. **Contact the lawyer** the same day. Send them the demand.
+3. **Write it in the incident list:** the date and time it arrived, who it
+   is from in a word ("police", "court"), and when you contacted the
+   lawyer. Keep the demand itself with the documents of task 1.9, not in
+   the list.
+4. **Change nothing because of it:** do not delete, suspend or look up
+   anything about the person it concerns until the lawyer has said what to
+   do, and do not tell the member about it unless the lawyer says you may.
+5. Do what the lawyer says, and write each step in the incident list.
+
+### 23.14 Which email to every member, and when
+
+Each email is sent with `sudo pilot-operator members:notify`; section 22
+gives each command.
+
+| When                                                                           | Kind                   | Sent                                                             | Section |
+| ------------------------------------------------------------------------------ | ---------------------- | ---------------------------------------------------------------- | ------- |
+| A new version of the terms or the privacy notice, other than a correction      | `document-change`      | The day it is published, at least 14 days before it takes effect | 22.1    |
+| The name changes                                                               | `name-change`          | Before `PRODUCT_NAME` is changed                                 | 22.2    |
+| Another company will deliver the emails                                        | `email-service-change` | With the new notice published, at least 14 days ahead            | 22.3    |
+| A period something is kept for changes                                         | `retention-change`     | With the new notice published, at least 14 days ahead            | 22.4    |
+| A company takes over                                                           | `company-takeover`     | At least 30 days ahead, after speaking to the lawyer             | 22.5    |
+| A restore, after which a deletion may not have been done again                 | `restore`              | Before the service is opened again                               | 22.6    |
+| Members' details were, or may have been, lost, changed or seen by someone else | `breach`               | Without delay, within the first hour where possible              | 22.7    |
+| The pilot ends                                                                 | `pilot-ending`         | 30 days ahead where possible                                     | 22.8    |
+
+A correction of spelling or layout is sent to nobody. After each run,
+write in your notes the date, the kind and the three counts it printed
+(`Sent`, `Not sent`, `No answer`): the journal's record of the run is
+deleted after 180 days.
+
+### 23.15 Count the members before each invitation
+
+The pilot is for **at most ten members** (decision 1 of the change). There
+is no command that counts accounts or lists invitations, so count before
+every invitation. 5 minutes.
+
+1. **The accounts.** A dry run of a notice that was never sent counts every
+   account, suspended ones and your own included, and sends nothing:
+
+   ```bash
+   sudo pilot-operator members:notify --kind document-change --document terms --date 2099-12-31 --dry-run
+   ```
+
+   Read only the line `A new notice. It goes to every member: <N>, suspended ones included.`
+   **Ignore the email shown under it**: nothing is sent, and no question is
+   asked. It needs the document settings; before they are set, nobody but
+   you can have an account.
+
+2. **The invitations not yet used.** From your table (section 8.2): every
+   invitation created in the last 14 days that you did not revoke. One
+   that was used is counted twice (once as an account); that errs on the
+   safe side.
+3. **Accounts plus open invitations, plus the one you are about to create,
+   must be 10 or fewer.** If not, do not create it.
+
+Whether your own account counts as one of the ten is not settled; until it
+is, count it.
+
+### 23.16 End the pilot
+
+The terms: you tell members by email, 30 days before where you can; on the
+day, every account is deleted, and what is kept afterwards is deleted when
+its time is up.
+
+1. **Choose the day** at least 30 days ahead, and speak to the lawyer.
+2. **Stop inviting.** Create no invitation from now on; revoke any you
+   still have the link of (section 8.3). Those you cannot revoke expire 14
+   days after they were made.
+3. **Tell members** (section 22.8):
+
+   ```bash
+   sudo pilot-operator members:notify --kind pilot-ending --date <the day>
+   ```
+
+4. **On the day, delete every account.** **There is no command that
+   deletes every account at once, and none that lists them.** Ask the
+   assistant for one as soon as you choose the day (a change of its own;
+   it must leave each account the same closed-account record as a deletion
+   in the app). Until it exists, the only way is
+   `sudo pilot-operator account:delete` once per address you know, and an
+   account whose address you do not know cannot be deleted. Then the count
+   of 23.15, step 1, must say 0.
+5. Do the steps after every deletion (23.6) for each.
+6. **What is kept runs out by itself** only while the service purges: the
+   closed-account records (180 days), the email service's records (30
+   days), the mailbox threads (90 days after closing), your lists (180
+   days), the journal (180 days). If you close the service
+   (`sudo pilot-stop all`), run `sudo pilot-operator data:purge` on the
+   first of every month until 180 days after the last deletion, and keep
+   the weekly look of the mailbox and your lists. What to do with the
+   server and the database after that is not yet planned: ask the
+   assistant.
