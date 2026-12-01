@@ -2689,8 +2689,8 @@ is put right from that line (section 12.3, step 7).
 
 The privacy notice says the same: when you delete or suspend an account,
 whether the member asked or not (23.11, 23.12, 23.16 as much as a
-request), the line holds the address for 14 days so that a restore can
-apply it again, and is deleted after 180 days (19.1).
+request), the line holds the address for 14 days, so that a restore can
+apply it again, and the line itself is deleted after 180 days (19.1).
 
 ### 23.7 A wrong or changed address
 

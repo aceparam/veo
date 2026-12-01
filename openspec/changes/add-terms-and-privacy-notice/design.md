@@ -798,7 +798,9 @@ Decided by the founder on 2026-12-01, on the points the runbook raised:
 - **The notice is widened**: the address stays 14 days in the request list
   (the line 180) also for accounts the founder closes or suspends (end of a
   membership, under 18, the pilot ending, a suspension), so that a restore
-  can apply them again. A new draft version.
+  can apply them again. Built as `draft-5`: one sentence of the full list
+  changed; the whole notice, with a build's details, is now exactly at its
+  3,700-word limit, so the next addition needs a cut elsewhere.
 - **Members are told of a breach without delay, with no lawyer exception**;
   the runbook's exception is removed. The lawyer may advise on wording.
 - **The founder's own account does not count towards the ten**: ten members

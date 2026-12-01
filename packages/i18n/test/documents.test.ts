@@ -714,10 +714,10 @@ describe('the privacy notice', () => {
       ]);
     });
 
-    it('lists the founder’s own list of requests, with its two periods', () => {
+    it('lists the founder’s own list of requests, with its two periods, whether or not the member asked for the deletion or suspension', () => {
       expect(records).toContain("\nIn Asha Example Person's own notes\n");
       expect(records).toContain(
-        'A list of requests and of things that went wrong: the date, what was asked and what was done. When we delete or suspend an account for you, the line also holds your email address for 14 days, so that we can do it again if we ever restore a backup copy. Then we strike the address out. The line itself is deleted after 180 days. Why: to answer you; to recover from a failure.',
+        'A list of requests and of things that went wrong: the date, what was asked and what was done. When we delete or suspend your account, whether you asked or not, the line also holds your email address for 14 days, so that we can do it again if we restore a backup copy. Then we strike the address out. The line itself is deleted after 180 days. Why: to answer you; to recover from a failure.',
       );
       expect(deploymentFacts['requestList.addressRetention'].value).toEqual({
         amount: 14,
