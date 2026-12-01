@@ -736,6 +736,34 @@ Raised by the developer who built task group 5 (2026-12-01), each kept:
   company's free plan, and is not a deployment setting.
 - **A breach notice goes to every member**; telling only some is not built.
 
+Security review of task group 5 (commit ce397ad, 2026-12-01): nothing
+blocks a deploy. No option or typed line reaches a shell, a compose
+argument, SQL, an email header or the journal; the TTY path keeps the code
+off the journal; the founder-only gate is not bypassed by the wrapper; no
+member can see another's address; giving `notifier` `api.env` is accepted
+for the pilot, since the loader needs the signing key and root can read both
+anyway (a notice-only loader could split the file later). Resend's
+documentation, read by the reviewer, confirms the `Idempotency-Key` header,
+its 24-hour window and its 409 answers. Raised and being fixed before the
+first real notice:
+
+- **Low: a 409 or 5xx answer counted as refused**, so a later run could send
+  an email that had in fact gone. To be treated as "not known whether it
+  arrived".
+- **Low: any change of wording or settings between runs makes a new
+  notice** that goes to everyone again. The dry run and the wrapper are to
+  say so and ask for a separate confirmation.
+- **Comment:** the dry-run container holds the database address; the
+  comments saying it holds no secret are to be corrected.
+
+Accepted as they are: a pasted multi-line answer at the breach prompts (it
+fails safe and the dry run shows the text), a new name or company in root's
+shell history on the server (meant to become public), and a run that stops
+at the email service's rate limit (the next run reaches the rest). Passed to
+the privacy and compliance reviews of group 6: the `member_notice` table and
+the email service keeping each notice's text, and what a breach notice must
+say and when.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
