@@ -141,7 +141,10 @@ list of sections with links, the version and date under the title, and a
 link home. The privacy notice is one page in two parts. It opens with "In
 short", a summary that is honest on its own; then a main part of at most
 1,500 words; then "The full list", the item-by-item detail rendered from
-the inventory. The terms are at most 900 words. Each limit is tested. (The
+the inventory. The summary is at most 160 words and the terms at most
+1,000; the whole notice is held to its measured size, rounded up to the
+next hundred (3,700). No sentence is over 60 words, and none in the terms
+over 35. Each limit is tested. (The
 first plan capped the whole notice at 1,300 words; listing every item with
 its purpose and period does not fit in that, and the founder chose this
 shape on 2026-11-30.)
@@ -581,7 +584,9 @@ Where they disagreed, and what the founder decided on 2026-11-30:
 - **The summary.** Compliance asked for at most 60 words; privacy listed
   eight lines without which the summary misleads on its own. Decided here,
   not by the founder: privacy's eight lines, tested to hold what
-  compliance listed, with a limit of 130 words.
+  compliance listed, with a limit of 130 words. With every fix in, the
+  summary measured 158 words and the terms 971 against 900; on 2026-11-30
+  the founder chose to raise the limits to 160 and 1,000 rather than cut.
 - **How long the founder's request list keeps a deleted member's address.**
   Privacy: 14 days, then struck out. Compliance: 90 days. **Decided: 14
   days; the dated line without the address is kept 180 days.**
@@ -633,6 +638,29 @@ consent given to a product's name; whether the notice may describe the
 Act's complaint route before it starts; how long the request list and the
 proof of a notice may be kept; whether logs in one copy that a flood can
 push out meet the 180-day direction, if it applies.
+
+Raised by the developer who applied these fixes, with what was decided:
+
+- **The complaint to an outside body** (the Act and the Board) sits in the
+  full list; the main part keeps the complaint to us, its 30 days, the
+  sentence that nothing limits going to a court, and a pointer.
+- **The terms' handover sentence ends "what happens to what we keep about
+  you"** rather than legal's "your details", so that only "Your data"
+  speaks of data and the test needs no exception.
+- **A draft marks each unconfirmed sentence "[to be confirmed]"**, and each
+  block lists the facts it waits for.
+- **Unused codes and limit counts are deleted once 12 hours old**, two
+  turns of the six-hourly purge, so none is kept a day unless purges fail
+  for six hours on end. A count is only read for one hour and a code works
+  for ten minutes, so nothing that works is deleted; the API refuses to
+  start with numbers under which it would be.
+- **Nine decided sentences of the notice are over 35 words**, the longest
+  56, mostly lists rendered from the inventory. They are pinned by a test.
+- **The member app no longer carries the documents' text**: its first-load
+  script went from 429,231 to 425,437 bytes compressed, and a build check
+  refuses an export holding any sentence of either document.
+- **The notice relies on 34 facts, 13 still to confirm**, all by the founder
+  in the deployment's account tasks.
 
 Unresolved, visible until settled:
 

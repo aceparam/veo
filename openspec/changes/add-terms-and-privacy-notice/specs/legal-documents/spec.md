@@ -296,7 +296,7 @@ members post SHALL NOT be made by notice alone.
 Surface: web. Both documents SHALL be written in plain English. The privacy
 notice SHALL be one page in two parts: a short summary and a main part of
 no more than 1,500 words, then the full item-by-item list; the terms SHALL
-be no longer than 900 words. Neither SHALL say that the service complies with a law, that
+be no longer than 1,000 words. Neither SHALL say that the service complies with a law, that
 something is required by law, or that a lawyer has reviewed it, unless a
 qualified lawyer has confirmed that sentence. Neither SHALL describe the
 founder as a company or a team.
