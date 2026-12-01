@@ -2539,9 +2539,13 @@ describe('deploying and going back', () => {
     assert.notEqual(broken, first.api);
 
     const result = deploy(broken, first.web, quick);
-    assert.equal(result.status, 1);
+    assert.equal(result.status, 1, readDeployLog(arrangement));
     // One line, and nothing of what the broken version wrote.
-    assert.equal(result.output, 'deploy: failed (not-ready-previous-restored)\n');
+    assert.equal(
+      result.output,
+      'deploy: failed (not-ready-previous-restored)\n',
+      readDeployLog(arrangement),
+    );
 
     // The previous version is the one running, and the one on record.
     assert.equal(runningImage('api'), first.api);
