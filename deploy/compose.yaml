@@ -167,7 +167,9 @@ services:
   # record of each run, kept as the API's lines are. Find it with
   # `journalctl -t pilot-notices`. The wrapper shows the email and asks
   # before it starts this container; the showing is done by `operator`,
-  # whose output is stored nowhere.
+  # whose output is stored nowhere. That dry run is not free of secrets: like
+  # every `operator` run it holds the database address, though not the
+  # signing key or the sending credential.
   notifier:
     image: ghcr.io/aceparam/pilot-api@${API_DIGEST:?The digest of the API image is not set. Use deploy/server/deploy.sh.}
     profiles:

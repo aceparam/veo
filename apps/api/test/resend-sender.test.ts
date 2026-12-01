@@ -14,6 +14,7 @@ import {
   createResendEmailSender,
   EMAIL_SEND_TIMEOUT_MS,
   EmailDeliveryError,
+  emailAnswerClasses,
   emailFailureKinds,
   EmailRecipientError,
   EmailSenderLineError,
@@ -198,29 +199,55 @@ describe('a send that the delivery service accepts', () => {
 });
 
 describe('a send that fails', () => {
+  // The kind is what sign-in acts on and logs, and stays as it was for every
+  // answer. The class of the answer is what a notice acts on: after a 409 or
+  // a 5xx the email may have been accepted all the same (a 409 is what the
+  // service answers to a key it is still working on or has seen), so a
+  // notice counts it as not known, where a 4xx it counts as not sent.
   it.each([
-    [400, 'validation_error', 'refused'],
-    [401, 'missing_api_key', 'refused'],
-    [403, 'validation_error', 'refused'],
-    [422, 'missing_required_field', 'refused'],
-    [500, 'application_error', 'refused'],
-    [503, 'service_unavailable', 'refused'],
-    [429, 'daily_quota_exceeded', 'quota_exhausted'],
-    [429, 'monthly_quota_exceeded', 'quota_exhausted'],
-    [429, 'rate_limit_exceeded', 'quota_exhausted'],
+    [400, 'validation_error', 'refused', 'client_error'],
+    [401, 'missing_api_key', 'refused', 'client_error'],
+    [403, 'validation_error', 'refused', 'client_error'],
+    [422, 'missing_required_field', 'refused', 'client_error'],
+    [409, 'invalid_idempotent_request', 'refused', 'conflict'],
+    [409, 'concurrent_idempotent_requests', 'refused', 'conflict'],
+    [500, 'application_error', 'refused', 'server_error'],
+    [503, 'service_unavailable', 'refused', 'server_error'],
+    [429, 'daily_quota_exceeded', 'quota_exhausted', 'rate_limited'],
+    [429, 'monthly_quota_exceeded', 'quota_exhausted', 'rate_limited'],
+    [429, 'rate_limit_exceeded', 'quota_exhausted', 'rate_limited'],
   ] as const)(
-    'when the service answers %i %s, fails as "%s", and is not tried again',
-    async (status, name, kind) => {
+    'when the service answers %i %s, fails as "%s" with an answer of class "%s", and is not tried again',
+    async (status, name, kind, answered) => {
       stub.answer({ kind: 'refuse', status, name });
       const error = await failureOf(
         createResendEmailSender(settings, stub.transport).send(message),
       );
 
       expect(error).toBeInstanceOf(EmailDeliveryError);
-      expect(error).toMatchObject({ name: 'EmailDeliveryError', kind, code: `email_${kind}` });
+      expect(error).toMatchObject({
+        name: 'EmailDeliveryError',
+        kind,
+        code: `email_${kind}`,
+        answered,
+      });
       expect(stub.requests).toHaveLength(1);
     },
   );
+
+  it('names every class of answer, and none where there was no answer', async () => {
+    expect([...emailAnswerClasses].sort()).toEqual([
+      'client_error',
+      'conflict',
+      'rate_limited',
+      'server_error',
+    ]);
+    stub.answer({ kind: 'hang' });
+    const error = await failureOf(
+      createResendEmailSender(settings, stub.transport).send(message, AbortSignal.timeout(50)),
+    );
+    expect(error).toMatchObject({ kind: 'timeout', answered: null });
+  });
 
   it('when the service does not answer in the time allowed, fails as "timeout" and gives up the connection', async () => {
     stub.answer({ kind: 'hang' });
@@ -282,7 +309,7 @@ describe('a send that fails', () => {
     ]);
   });
 
-  it('carries the kind and nothing else: not the answer, the address, the code or the credential', async () => {
+  it('carries the kind and the class of the answer and nothing else: not the answer, the address, the code or the credential', async () => {
     const failures: unknown[] = [];
     const sender = createResendEmailSender(settings, stub.transport);
     stub.answer({ kind: 'refuse', status: 422, name: 'validation_error' });
@@ -314,7 +341,9 @@ describe('a send that fails', () => {
         expect(text, `the error holds ${secret}`).not.toContain(secret);
       }
       expect((failure as Error).cause).toBeUndefined();
-      expect(Object.keys(failure as object).sort()).toEqual(['code', 'kind', 'name']);
+      // The class of the status answered, when there was one: never the answer itself.
+      expect(Object.keys(failure as object).sort()).toEqual(['answered', 'code', 'kind', 'name']);
+      expect([null, ...emailAnswerClasses]).toContain((failure as EmailDeliveryError).answered);
     }
   });
 });
@@ -840,6 +869,16 @@ describe('the service sending through the real sender', () => {
       'has no allowance left',
       { kind: 'refuse', status: 429, name: 'daily_quota_exceeded' },
       'email_quota_exhausted',
+    ],
+    [
+      'answers that it is still working on the same email',
+      { kind: 'refuse', status: 409, name: 'concurrent_idempotent_requests' },
+      'email_refused',
+    ],
+    [
+      'fails on its side',
+      { kind: 'refuse', status: 503, name: 'service_unavailable' },
+      'email_refused',
     ],
     ['does not answer in time', { kind: 'hang' }, 'email_timeout'],
   ] as const)(

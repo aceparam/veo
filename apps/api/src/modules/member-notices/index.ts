@@ -25,6 +25,7 @@ export {
   NOTICE_SENTENCE_MAX,
   NOTICE_SENTENCE_MIN,
   noticeDocuments,
+  noticeFamily,
   noticeKinds,
   noticeName,
   noticeTextProblem,
@@ -108,6 +109,51 @@ export async function noticeStanding(
   return { ...standing, attemptedToday };
 }
 
+/** Notices about the same thing as another, run before in other words. */
+export interface EarlierWordings {
+  /** How many such notices there are: 0 when there are none. */
+  readonly notices: number;
+  /** Members at least one of them was sent to, and the delivery service accepted it. */
+  readonly reached: number;
+  /** Members none of them was accepted for, and at least one may have arrived. */
+  readonly uncertain: number;
+}
+
+/**
+ * The notices of the same family (`noticeFamily`: kind, document, date) as
+ * `notice`, under any other name: the same thing announced in other words,
+ * because a catalogue string, a setting or a typed sentence changed between
+ * runs. A run of `notice` would go to every member again, those these
+ * reached included. Counts only.
+ */
+export async function earlierWordings(
+  db: Executor,
+  notice: string,
+  family: string,
+): Promise<EarlierWordings> {
+  const result = await db.execute<{ notices: string; reached: string; uncertain: string }>(sql`
+    select
+      (select count(distinct ${memberNotice.notice}) from ${memberNotice}
+        where starts_with(${memberNotice.notice}, ${`${family} `}) and ${memberNotice.notice} <> ${notice}) as notices,
+      count(*) filter (where reached) as reached,
+      count(*) filter (where not reached and maybe) as uncertain
+    from (
+      select
+        bool_or(${memberNotice.sentAt} is not null) as reached,
+        bool_or(${memberNotice.sentAt} is null and ${memberNotice.attemptedAt} is not null) as maybe
+      from ${memberNotice}
+      where starts_with(${memberNotice.notice}, ${`${family} `}) and ${memberNotice.notice} <> ${notice}
+      group by ${memberNotice.memberId}
+    ) as earlier
+  `);
+  const [row] = result.rows;
+  return {
+    notices: Number(row?.notices ?? 0),
+    reached: Number(row?.reached ?? 0),
+    uncertain: Number(row?.uncertain ?? 0),
+  };
+}
+
 /** What one run of a notice did, by count only. */
 export interface NoticeRunResult {
   /** Accepted by the delivery service in this run. */
@@ -141,6 +187,20 @@ function idempotencyKeyFor(notice: string, memberId: string): string {
 }
 
 /**
+ * Whether a failed send certainly did not hand the email over: the delivery
+ * service answered with a 4xx other than 409 (`refused`), or with 429
+ * (`quota_exhausted`). A 409 is its answer to an idempotency key it is still
+ * working on or has seen, and a 5xx a failure on its side, possibly after it
+ * took the email: after either, as after no answer at all, it is not known.
+ */
+function notTaken(error: unknown): error is EmailDeliveryError {
+  return (
+    error instanceof EmailDeliveryError &&
+    (error.answered === 'client_error' || error.answered === 'rate_limited')
+  );
+}
+
+/**
  * Sends one notice to every member it has not reached, each in an email of
  * their own, and records for each whether it was accepted.
  *
@@ -151,11 +211,12 @@ function idempotencyKeyFor(notice: string, memberId: string): string {
  *   only if no other run has done so; it is marked sent once accepted. So a
  *   member is never sent the same notice twice by this command, even when
  *   two runs overlap.
- * - An email the delivery service refused is marked as not attempted again,
- *   so the next run sends it. When the service says it accepts no more for
- *   now, the run stops, and the rest wait for the next run.
- * - An email that got no answer in time, or whose connection failed, may
- *   have arrived. It is not sent again unless `includeUncertain` is given,
+ * - An email the delivery service refused with a 4xx is marked as not
+ *   attempted again, so the next run sends it. When the service says it
+ *   accepts no more for now (429), the run stops, and the rest wait for the
+ *   next run.
+ * - An email that got no answer in time, whose connection failed, or that
+ *   was answered with a 409 or a 5xx, may have arrived. It is not sent again unless `includeUncertain` is given,
  *   and then with the same idempotency key, which the delivery service
  *   honours for a day.
  *
@@ -239,16 +300,13 @@ export async function sendNotice(options: SendNoticeOptions): Promise<NoticeRunR
       await db.update(memberNotice).set({ sentAt: clock() }).where(mine);
       sent += 1;
     } catch (error) {
-      if (
-        error instanceof EmailDeliveryError &&
-        (error.kind === 'refused' || error.kind === 'quota_exhausted')
-      ) {
+      if (notTaken(error)) {
         // Not accepted: the next run sends it.
         await db.update(memberNotice).set({ attemptedAt: null }).where(mine);
         failed += 1;
         if (error.kind === 'quota_exhausted') stopped = true;
       } else {
-        // No answer, or no connection: it may have arrived.
+        // No answer, no connection, a 409 or a 5xx: it may have arrived.
         uncertain += 1;
       }
     }

@@ -13,7 +13,9 @@ import type {
 } from '../member-notices/index.ts';
 import {
   documentAddressNeeded,
+  earlierWordings,
   noticeDocuments,
+  noticeFamily,
   noticeKinds,
   noticeName,
   noticeStanding,
@@ -71,13 +73,29 @@ export class NotifyUsageError extends Error {}
 /** The word the operator types to send. */
 export const SEND_WORD = 'SEND';
 
+/**
+ * The second word the operator types, after SEND, to send a notice about
+ * something members were already sent a notice about in other words.
+ */
+export const AGAIN_WORD = 'AGAIN';
+
+/**
+ * The exit status of a dry run that found the same notice run before in
+ * other words: a real run needs `AGAIN_WORD`, or `--new-wording`. The
+ * server's wrapper reads it.
+ */
+export const REWORDED_EXIT_CODE = 3;
+
 export const NOTIFY_USAGE = [
-  '  members:notify --kind K [options] [--dry-run] [--confirmed] [--include-uncertain]',
+  '  members:notify --kind K [options] [--dry-run] [--confirmed] [--include-uncertain] [--new-wording]',
   '                                        Send every member one email, to them alone, worded from the',
   '                                        catalogue. --dry-run shows it and the number of members and',
   `                                        sends nothing. Otherwise it is shown and you type ${SEND_WORD}, or,`,
   '                                        where nobody can be asked, --confirmed. Run it again with the',
-  '                                        same values to send only to those it has not reached.',
+  '                                        same values to send only to those it has not reached. When',
+  '                                        a notice of the same kind, document and date went out before',
+  `                                        in other words, you type ${AGAIN_WORD} after ${SEND_WORD}, or, where nobody`,
+  '                                        can be asked, add --new-wording: it goes to every member again.',
   '      --kind document-change --document terms|privacy-notice --date D [--sooner R]',
   '      --kind name-change --new-name N --date D',
   '      --kind email-service-change --date D [--sooner R]',
@@ -160,6 +178,7 @@ async function requestFrom(
   dryRun: boolean;
   confirmed: boolean;
   includeUncertain: boolean;
+  newWording: boolean;
 }> {
   let values: Record<string, string | boolean | undefined>;
   try {
@@ -176,6 +195,7 @@ async function requestFrom(
         'dry-run': { type: 'boolean' },
         confirmed: { type: 'boolean' },
         'include-uncertain': { type: 'boolean' },
+        'new-wording': { type: 'boolean' },
       },
       allowPositionals: false,
       strict: true,
@@ -190,7 +210,7 @@ async function requestFrom(
   }
   const noticeKind = kind as NoticeKind;
   const given = Object.keys(values).filter(
-    (name) => !['kind', 'dry-run', 'confirmed', 'include-uncertain'].includes(name),
+    (name) => !['kind', 'dry-run', 'confirmed', 'include-uncertain', 'new-wording'].includes(name),
   );
   const stray = given.filter((name) => !optionsOfKind[noticeKind].includes(name));
   if (stray.length > 0) {
@@ -320,10 +340,15 @@ async function requestFrom(
     dryRun: values['dry-run'] === true,
     confirmed: values.confirmed === true,
     includeUncertain: values['include-uncertain'] === true,
+    newWording: values['new-wording'] === true,
   };
 }
 
-/** Runs `members:notify`. Returns the exit code: 1 when any member was not reached. */
+/**
+ * Runs `members:notify`. Returns the exit code: 1 when any member was not
+ * reached; for a dry run, `REWORDED_EXIT_CODE` when a real run would need
+ * the second confirmation.
+ */
 export async function notifyMembers(
   rest: readonly string[],
   dependencies: NotifyDependencies,
@@ -332,7 +357,10 @@ export async function notifyMembers(
   if (notices === null) {
     throw new NotifyUsageError('members:notify was not given its settings. Nothing was sent.');
   }
-  const { request, dryRun, confirmed, includeUncertain } = await requestFrom(rest, dependencies);
+  const { request, dryRun, confirmed, includeUncertain, newWording } = await requestFrom(
+    rest,
+    dependencies,
+  );
   const needed = documentAddressNeeded(request);
   if (needed !== null && notices.context.documentAddresses === null) {
     throw new NotifyUsageError(
@@ -355,6 +383,22 @@ export async function notifyMembers(
       `This run sends only to ${String(toSend)} member${toSend === 1 ? '' : 's'}${includeUncertain ? ', those whose earlier attempt had no answer included' : ''}.`,
     );
   }
+  // The same thing announced before in other words. Only a notice not yet
+  // run is asked about: once its new words have been confirmed and run, a
+  // run again reaches only those it has not.
+  const earlier =
+    standing.startedAt === null
+      ? await earlierWordings(db, notice, noticeFamily(request))
+      : { notices: 0, reached: 0, uncertain: 0 };
+  const reworded = earlier.notices > 0;
+  if (reworded) {
+    print(
+      `WARNING: a notice of this kind for the same date was already run in other words. It reached ${String(earlier.reached)} member${earlier.reached === 1 ? '' : 's'}; for ${String(earlier.uncertain)} it is not known whether it arrived.`,
+    );
+    print(
+      `Its words differ from these: a message, a setting or a typed sentence changed since. This one is a new notice and goes to every member again, those included. To finish the earlier one instead, run it with exactly what it was run with. To send this one, type ${AGAIN_WORD} after ${SEND_WORD}, or, where nobody can be asked, add --new-wording.`,
+    );
+  }
   const overAllowance = standing.attemptedToday + toSend > notices.dailyAllowance;
 
   if (dryRun) {
@@ -369,7 +413,7 @@ export async function notifyMembers(
         `A real run would be refused today: ${String(standing.attemptedToday)} notice emails were sent in the last 24 hours, and the allowance is ${String(notices.dailyAllowance)} a day.`,
       );
     }
-    return 0;
+    return reworded ? REWORDED_EXIT_CODE : 0;
   }
 
   if (toSend === 0) {
@@ -391,6 +435,12 @@ export async function notifyMembers(
       'This service sends no real email (EMAIL_SENDER is "development", which would print every address). Nothing was sent. Use --dry-run to see the email.',
     );
   }
+  const againNeeded = reworded && !newWording;
+  if (againNeeded && (confirmed || !dependencies.interactive)) {
+    throw new NotifyUsageError(
+      `Refused: a notice of this kind for the same date was already run in other words, and this one would go to every member again. Nothing was sent. If that is meant, add --new-wording.`,
+    );
+  }
   if (!confirmed) {
     if (!dependencies.interactive) {
       throw new NotifyUsageError(
@@ -407,6 +457,12 @@ export async function notifyMembers(
       `Type ${SEND_WORD} in capital letters to send it to ${String(toSend)} member${toSend === 1 ? '' : 's'}, or anything else to stop: `,
     );
     if (answer?.trim() !== SEND_WORD) throw new NotifyUsageError('Stopped. Nothing was sent.');
+    if (againNeeded) {
+      const again = await ask(
+        `Type ${AGAIN_WORD} in capital letters to send it to every member again, those the earlier wording reached included, or anything else to stop: `,
+      );
+      if (again?.trim() !== AGAIN_WORD) throw new NotifyUsageError('Stopped. Nothing was sent.');
+    }
   }
 
   print(`Sending to ${String(toSend)} member${toSend === 1 ? '' : 's'}, one email each.`);
@@ -434,6 +490,7 @@ export async function notifyMembers(
     ageDeclarationVersion: notices.versions?.ageDeclaration ?? null,
     firstRun: standing.startedAt === null,
     includeUncertain,
+    newWording: reworded,
     recipients: toSend,
     sent: result.sent,
     failed: result.failed,

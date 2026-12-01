@@ -1363,6 +1363,31 @@ describe("the operator's tools", () => {
     );
     for (const address of members) assert.equal((await withSubject(address)).length, 1);
 
+    // The same notice in other words (here a reason for coming sooner, as a
+    // changed message or setting would): the dry run says so, and the wrapper
+    // refuses to send it where nobody can be asked, unless told --new-wording.
+    const reworded = [...args, '--sooner', 'law'];
+    const shown = script(arrangement, 'operator', [...reworded, '--dry-run'], { input: '' });
+    assert.equal(shown.status, 0, shown.output);
+    assert.match(
+      shown.output,
+      new RegExp(
+        `already run in other words\\. It reached ${String(members.length)} members; for 0 it is not known`,
+      ),
+    );
+    const refused = script(arrangement, 'operator', reworded, { input: 'SEND\n' });
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.output, /Refused: the same notice went out before in other words/);
+    for (const address of members) assert.equal((await withSubject(address)).length, 1);
+    const resent = script(arrangement, 'operator', [...reworded, '--new-wording'], {
+      input: 'SEND\n',
+    });
+    assert.equal(resent.status, 0, resent.output);
+    for (const address of members) {
+      assert.equal((await withSubject(address)).length, 2);
+      assert.ok(![shown, refused, resent].some((result) => result.output.includes(address)));
+    }
+
     // The record of the run is in the system journal, with no address.
     if (!arrangement.journal) {
       withoutAJournal(

@@ -5,7 +5,7 @@
 #   pilot-operator invite:revoke
 #   pilot-operator account:suspend | account:restore | account:end-sessions | account:delete
 #   pilot-operator data:purge
-#   pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain]
+#   pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
 #
 # What each command does is in apps/api/README.md, under "Operator commands".
 #
@@ -45,6 +45,10 @@
 # the word SEND; and only then starts the one container that can send
 # (`notifier`), which prints counts and the line that records the run, and
 # whose output the system journal keeps. `--dry-run` stops after showing.
+# When the dry run finds a notice of the same kind, document and date sent
+# before in other words (it exits 3), this one would go to every member
+# again: on a terminal this script then asks for the word AGAIN after SEND;
+# where nobody can be asked, it needs `--new-wording`.
 #
 # NOTHING IS RUN, and nothing is asked for, while the file of the stored
 # database address is not what `pilot-set-secret` writes: a file edited by
@@ -65,7 +69,7 @@ Usage:
   pilot-operator account:end-sessions
   pilot-operator account:delete
   pilot-operator data:purge
-  pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain]
+  pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
       --kind document-change --document terms|privacy-notice --date D [--sooner R]
       --kind name-change --new-name N --date D
       --kind email-service-change --date D [--sooner R]
@@ -80,7 +84,8 @@ An email address, an invitation code or an invitation's label is never
 typed after the command: you are asked for it. `--label` takes nothing after
 it. While the documents are drafts, invite:create makes one invitation, for
 the founder alone, and asks you to type FOUNDER. members:notify shows the
-email and asks you to type SEND before it sends anything; a breach notice's
+email and asks you to type SEND before it sends anything, and AGAIN as well
+when the same notice went out before in other words; a breach notice's
 sentences and a company's address are asked for.
 USAGE
   exit 2
@@ -124,6 +129,7 @@ wants_label=0
 founder_only=0
 notice_lines=()
 notice_dry_run=0
+notice_new_wording=0
 case "$command" in
   invite:create)
     # Neither option is followed by anything that could name a person: a
@@ -196,6 +202,10 @@ case "$command" in
           ;;
         --dry-run)
           notice_dry_run=1
+          shift
+          ;;
+        --new-wording)
+          notice_new_wording=1
           shift
           ;;
         *) usage ;;
@@ -277,10 +287,17 @@ if [[ "$command" == members:notify ]]; then
     if [[ ${#notice_lines[@]} -gt 0 ]]; then printf '%s\n' "${notice_lines[@]}"; fi
   }
   # First the email and the number of members, from a container whose
-  # output is stored nowhere and which holds no secret.
-  if ! given | run members:notify "${options[@]}" --dry-run; then
-    exit 1
-  fi
+  # output is stored nowhere. It holds the database address, as every
+  # `operator` container does, and neither the signing key nor the sending
+  # credential. Exit status 3: the same notice went out before in other
+  # words, and this one would go to every member again.
+  shown=0
+  given | run members:notify "${options[@]}" --dry-run || shown=$?
+  case "$shown" in
+    0) reworded=0 ;;
+    3) reworded=1 ;;
+    *) exit 1 ;;
+  esac
   if [[ "$notice_dry_run" -eq 1 ]]; then
     exit 0
   fi
@@ -289,8 +306,22 @@ if [[ "$command" == members:notify ]]; then
     echo "Stopped. Nothing was sent." >&2
     exit 1
   fi
+  confirmations=(--confirmed)
+  if [[ "$reworded" -eq 1 ]]; then
+    if [[ -t 0 ]]; then
+      ask 'This goes to EVERY member again, those the earlier wording reached included. Type AGAIN in capital letters to send it, or anything else to stop: '
+      if [[ "$REPLY_LINE" != AGAIN ]]; then
+        echo "Stopped. Nothing was sent." >&2
+        exit 1
+      fi
+    elif [[ "$notice_new_wording" -ne 1 ]]; then
+      echo "Refused: the same notice went out before in other words, and this one would go to every member again. Nothing was sent. If that is meant, add --new-wording." >&2
+      exit 1
+    fi
+    confirmations+=(--new-wording)
+  fi
   # Stops here, with the command's own status, when a member was not reached.
-  given | notify "${options[@]}" --confirmed
+  given | notify "${options[@]}" "${confirmations[@]}"
   exit 0
 fi
 

@@ -235,21 +235,32 @@ export function renderNotice(request: NoticeRequest, context: NoticeContext): No
 }
 
 /**
- * The name a notice is stored under for every member it is sent to: its
- * kind, its dates, and the first 16 hexadecimal digits of the SHA-256 of
- * its words. The same request worded the same way has the same name, so a
- * run of it again sends only to those it has not reached; anything that
- * changes a word is another notice. Nothing in it names a person, a company
- * or the product.
+ * What a notice is about, whatever its words: its kind, its document where
+ * it has one, and its date, as the start of its name. Two notices with the
+ * same start announce the same thing; when their words differ, the second
+ * would go to every member again, so `members:notify` asks before it sends
+ * it (`earlierWordings`).
+ */
+export function noticeFamily(request: NoticeRequest): string {
+  const document = request.kind === 'document-change' ? [request.document] : [];
+  return [request.kind, ...document, request.date].join(' ');
+}
+
+/**
+ * The name a notice is stored under for every member it is sent to: what
+ * it is about (`noticeFamily`), the day of the copy for a restore, and the
+ * first 16 hexadecimal digits of the SHA-256 of its words. The same request
+ * worded the same way has the same name, so a run of it again sends only to
+ * those it has not reached; anything that changes a word is another notice.
+ * Nothing in it names a person, a company or the product.
  */
 export function noticeName(request: NoticeRequest, message: NoticeMessage): string {
   const fingerprint = createHash('sha256')
     .update(`${message.subject}\n\n${message.text}`)
     .digest('hex')
     .slice(0, 16);
-  const dates = [request.date, ...(request.kind === 'restore' ? [request.since] : [])];
-  const document = request.kind === 'document-change' ? [request.document] : [];
-  return [request.kind, ...document, ...dates, fingerprint].join(' ');
+  const since = request.kind === 'restore' ? [request.since] : [];
+  return [noticeFamily(request), ...since, fingerprint].join(' ');
 }
 
 /**

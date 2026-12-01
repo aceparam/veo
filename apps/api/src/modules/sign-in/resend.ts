@@ -19,7 +19,9 @@ const USER_AGENT = 'app-api/1.0';
 /**
  * The ways handing over an email can fail:
  *
- * - `refused`: the delivery service answered, and did not accept the email;
+ * - `refused`: the delivery service answered, and did not say it accepted
+ *   the email (the error's `answered` says whether it may have all the
+ *   same);
  * - `quota_exhausted`: it answered that no more may be sent for now (status
  *   429, which it gives when the day's or month's allowance is spent and when
  *   requests come too fast);
@@ -37,19 +39,61 @@ const failureMessages: Record<EmailFailureKind, string> = {
 };
 
 /**
- * An email was not handed over. It carries the kind of failure and nothing
- * else: not what the delivery service answered, which can repeat the
- * address, and not the error underneath. `code` is what the log shows.
+ * The class of the status the delivery service answered with, when it
+ * answered. It is taken from the status alone; the answer's body is never
+ * read.
+ *
+ * - `client_error`: a 4xx other than 409 and 429. The email was not taken.
+ * - `conflict`: 409. The service gives it for an idempotency key it is
+ *   still working on, or has seen with another email: the email may have
+ *   been taken all the same.
+ * - `rate_limited`: 429.
+ * - `server_error`: a 5xx, or any other answer that is not a success. The
+ *   service failed on its side, possibly after taking the email.
+ *
+ * Sign-in does not look at it: every answer but 429 is `refused` there, as
+ * before. A notice does (`sendNotice`): after a `conflict` or a
+ * `server_error` it does not know whether the email arrived.
+ */
+export const emailAnswerClasses = [
+  'client_error',
+  'conflict',
+  'rate_limited',
+  'server_error',
+] as const;
+export type EmailAnswerClass = (typeof emailAnswerClasses)[number];
+
+function answerClassOf(status: number): EmailAnswerClass {
+  if (status === 409) return 'conflict';
+  if (status === 429) return 'rate_limited';
+  if (status >= 400 && status < 500) return 'client_error';
+  return 'server_error';
+}
+
+/**
+ * An email was not handed over. It carries the kind of failure and, when
+ * the delivery service answered, the class of its status, and nothing else:
+ * not what the delivery service answered, which can repeat the address, and
+ * not the error underneath. `code` is what the log shows.
  */
 export class EmailDeliveryError extends Error {
   readonly kind: EmailFailureKind;
   readonly code: `email_${EmailFailureKind}`;
+  /** The class of the status answered; `null` when there was no answer. */
+  readonly answered: EmailAnswerClass | null;
 
-  constructor(kind: EmailFailureKind) {
+  /**
+   * Without `answered`, a `refused` counts as a plain 4xx and a
+   * `quota_exhausted` as a 429.
+   */
+  constructor(kind: EmailFailureKind, answered?: EmailAnswerClass) {
     super(failureMessages[kind]);
     this.name = 'EmailDeliveryError';
     this.kind = kind;
     this.code = `email_${kind}`;
+    this.answered =
+      answered ??
+      (kind === 'refused' ? 'client_error' : kind === 'quota_exhausted' ? 'rate_limited' : null);
   }
 }
 
@@ -147,7 +191,8 @@ export interface ResendSenderSettings {
  *   carries an idempotency key is sent with it, so that the delivery
  *   service accepts it once even when it is handed over again.
  * - The answer's body is not read. It can repeat the address, so it must not
- *   reach a log line or an error; only the status is looked at.
+ *   reach a log line or an error; only the status is looked at, and only
+ *   its class goes on in the error.
  *
  * `transport` is how the request is made. The service never passes it, so it
  * is Node's own `fetch`; a test passes one that leads to a stub. It is an
@@ -196,7 +241,11 @@ export function createResendEmailSender(
       // Let go of the answer without reading it.
       await response.body?.cancel().catch(() => undefined);
       if (response.ok) return;
-      throw new EmailDeliveryError(response.status === 429 ? 'quota_exhausted' : 'refused');
+      const answered = answerClassOf(response.status);
+      throw new EmailDeliveryError(
+        answered === 'rate_limited' ? 'quota_exhausted' : 'refused',
+        answered,
+      );
     },
   };
 }

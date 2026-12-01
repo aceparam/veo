@@ -788,7 +788,8 @@ command; `account:delete` asks for the word `DELETE` before it runs;
 `invite:create` refuses to run unless its output is a terminal, and gives
 the command a terminal of its own to ask `FOUNDER` on; and `members:notify`
 asks its own questions, shows the email with `--dry-run` in that container,
-asks for `SEND`, and only then runs the command with `--confirmed` in the
+asks for `SEND` (and `AGAIN` when the notice went out before in other
+words), and only then runs the command with `--confirmed` in the
 one container that holds the sending credential (`notifier` in
 `deploy/compose.yaml`), whose output the system journal keeps as the
 record of the run.
@@ -832,7 +833,8 @@ supplies on a development machine. No command but `members:notify` reads
 anything else: not the signing key, not the sending credential, not the
 sender. So a command can run in a place that holds no other secret.
 `members:notify` sends email through the service's own sender, so a run that
-sends reads what the service reads; its dry run reads no secret.
+sends reads what the service reads; its dry run reads, of the secrets, only
+the database address, as every other command does.
 
 | Command                                                                                         | Needs                                                                                                              |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -937,6 +939,19 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
 - **Confirmation**: `--dry-run` shows the email and the number of members
   and sends nothing. Otherwise, at a terminal it shows the email and asks
   for `SEND`; where it cannot ask, it needs `--confirmed`.
+- **The same notice in other words**: a notice's name holds a fingerprint
+  of its words, so a changed catalogue message, a changed setting (the
+  product name, the contact address, a document's address) or a breach
+  sentence typed differently between two runs makes a new notice, which
+  would go to every member again. So when a notice of the same kind (and
+  document, for `document-change`) and the same date has been run under
+  another name, and this one has not, the dry run says so plainly, with
+  how many members the earlier one reached and for how many it is not
+  known, and exits with status 3; a real run then asks for `AGAIN` after
+  `SEND` at a terminal, and where it cannot ask, it is refused unless
+  `--new-wording` is given. Nothing printed names a member or repeats the
+  typed sentences. To finish the earlier notice instead, run it with exactly
+  what it was run with. The record of the run says `newWording: true`.
 - **The development sender** would print every address, so a run that would
   send with it is refused; the dry run works.
 - **Daily allowance**: a run is refused when it and the notice emails of the
@@ -953,15 +968,23 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   The same command run again with the same values and words sends only to
   members it has not reached, and to nobody who joined since; a row is
   claimed before its email is handed over, so two runs that overlap never
-  send one member the same notice twice. A refusal by the email company
-  (including "no more for now", which ends the run) is sent again by the
-  next run. An email that got no answer may have arrived: it is sent again
+  send one member the same notice twice. A refusal by the email company,
+  that is a 4xx answer (including 429, "no more for now", which ends the
+  run), is sent again by the next run. An email that got no answer, or a
+  409 (the email company's answer to an idempotency key it is still working
+  on or has seen) or a 5xx, may have arrived: it is sent again
   only with `--include-uncertain`, with the same idempotency key
   (`Idempotency-Key`, a hash of the notice and the account identifier),
   which the email company honours for a day. The rows are kept with the
   account and deleted with it: the inventory item `account`
   (`whichNoticesWeEmailedYou`), which the privacy notice lists.
-- Exit status 1 when any member was not reached.
+- Exit status 1 when any member was not reached; 3 from a dry run that
+  found the same notice run before in other words.
+- The sender tells these answers apart by the status alone
+  (`EmailDeliveryError.answered`: `client_error`, `conflict`,
+  `rate_limited`, `server_error`, or none when there was no answer); the
+  answer's body is never read. Sign-in does not look at it: a code whose
+  email got any answer but 429 is `email_refused` there, as before.
 
 ## Database migrations
 

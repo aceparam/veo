@@ -24,10 +24,11 @@ export {
   createEmailWording,
   DEVELOPMENT_EMAIL_EVENT,
 } from './email.ts';
-export type { EmailFailureKind, ResendSenderSettings } from './resend.ts';
+export type { EmailAnswerClass, EmailFailureKind, ResendSenderSettings } from './resend.ts';
 export {
   createResendEmailSender,
   EmailDeliveryError,
+  emailAnswerClasses,
   emailFailureKinds,
   EmailRecipientError,
   EmailSenderLineError,

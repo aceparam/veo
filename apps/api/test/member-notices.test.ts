@@ -200,6 +200,64 @@ describe('members:notify', () => {
     expect(sender.sent).toHaveLength(1);
   });
 
+  it.each([
+    ['a 409', 'conflict'],
+    ['a 5xx', 'server_error'],
+  ] as const)(
+    'counts %s answer as not known whether it arrived: not sent again unless told to, and then with the same key',
+    async (_name, answered) => {
+      const testApp = createTestApp();
+      await members(testApp, 1);
+      const failing = createTestEmailSender();
+      failing.failWith(new EmailDeliveryError('refused', answered));
+      const keys: (string | undefined)[] = [];
+      const recording = {
+        ...failing,
+        send: (...args: Parameters<TestEmailSender['send']>) => {
+          keys.push(args[0].idempotencyKey);
+          return failing.send(...args);
+        },
+      };
+
+      const first = await notify(testApp, recording, [...CHANGE, '--confirmed']);
+      expect(first.exitCode).toBe(1);
+      expect(first.printed).toContain('Sent: 0. Not sent: 0. No answer, so not known: 1.');
+      // The claim is kept.
+      const [row] = await rows();
+      expect(row?.attempted_at).not.toBeNull();
+      expect(row?.sent_at).toBeNull();
+      expect(keys).toHaveLength(1);
+
+      const sender = createTestEmailSender();
+      const plain = await notify(testApp, sender, [...CHANGE, '--confirmed']);
+      expect(plain.printed.join('\n')).toContain('add --include-uncertain');
+      expect(sender.sent).toEqual([]);
+
+      const included = await notify(testApp, sender, [
+        ...CHANGE,
+        '--confirmed',
+        '--include-uncertain',
+      ]);
+      expect(included.exitCode).toBe(0);
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.idempotencyKey).toBe(keys[0]);
+    },
+  );
+
+  it('counts any other 4xx answer as refused: the next run sends it', async () => {
+    const testApp = createTestApp();
+    await members(testApp, 1);
+    const refusing = createTestEmailSender();
+    refusing.failWith(new EmailDeliveryError('refused', 'client_error'));
+    const first = await notify(testApp, refusing, [...CHANGE, '--confirmed']);
+    expect(first.printed).toContain('Sent: 0. Not sent: 1. No answer, so not known: 0.');
+    expect((await rows())[0]?.attempted_at).toBeNull();
+
+    const sender = createTestEmailSender();
+    await notify(testApp, sender, [...CHANGE, '--confirmed']);
+    expect(sender.sent).toHaveLength(1);
+  });
+
   it('stops at once when the email service accepts no more, and the rest wait for the next run', async () => {
     const testApp = createTestApp();
     await members(testApp, 3);
@@ -306,6 +364,130 @@ describe('members:notify', () => {
       'Type SEND in capital letters to send it to 1 member, or anything else to stop: ',
     ]);
     expect(sender.sent).toHaveLength(1);
+  });
+
+  describe('a notice of the same kind and date, worded differently from one already run', () => {
+    const BREACH = ['--kind', 'breach', '--date', '2026-12-01'];
+    const FIRST_WORDS = [
+      'a copy of the database was left where others could read it.',
+      'We have removed it and are finding out who opened it.',
+    ].join('\n');
+    const RETYPED = [
+      'a copy of the database was left where others could see it.',
+      'We have removed it and are finding out who opened it.',
+    ].join('\n');
+
+    async function sentOnce(testApp: TestApp, sender: TestEmailSender) {
+      const first = await notify(testApp, sender, [...BREACH, '--confirmed'], FIRST_WORDS);
+      expect(first.exitCode).toBe(0);
+    }
+
+    it('is told of plainly in a dry run: how many members the earlier one reached', async () => {
+      const testApp = createTestApp();
+      await members(testApp, 3);
+      const sender = createTestEmailSender();
+      await sentOnce(testApp, sender);
+
+      const dry = await notify(testApp, sender, [...BREACH, '--dry-run'], RETYPED);
+
+      // Exit status 3: a real run needs the second confirmation.
+      expect(dry.exitCode).toBe(3);
+      expect(dry.printed).toContain(
+        'WARNING: a notice of this kind for the same date was already run in other words. It reached 3 members; for 0 it is not known whether it arrived.',
+      );
+      expect(dry.printed.join('\n')).toContain('--new-wording');
+      expect(sender.sent).toHaveLength(3);
+    });
+
+    it('is refused where nobody can be asked, unless --new-wording is given, and nothing printed repeats the words or names a member', async () => {
+      const testApp = createTestApp();
+      const addresses = await members(testApp, 2);
+      const sender = createTestEmailSender();
+      await sentOnce(testApp, sender);
+
+      const refused = await notify(testApp, sender, [...BREACH, '--confirmed'], RETYPED);
+      expect(refused.exitCode).toBe(1);
+      expect(refused.complaints.join('\n')).toContain('--new-wording');
+      expect(refused.complaints.join('\n')).toContain('Nothing was sent.');
+      expect(sender.sent).toHaveLength(2);
+      expect((await rows()).length).toBe(2);
+
+      const allowed = await notify(
+        testApp,
+        sender,
+        [...BREACH, '--confirmed', '--new-wording'],
+        RETYPED,
+      );
+      expect(allowed.exitCode).toBe(0);
+      expect(sender.sent).toHaveLength(4);
+
+      const printed = [...refused.printed, ...refused.complaints, ...allowed.printed].join('\n');
+      expect(printed).not.toContain('could see it');
+      expect(printed).not.toContain('could read it');
+      for (const address of addresses) expect(printed).not.toContain(address);
+
+      // Once the new wording has been run, running it again to reach the rest needs nothing more.
+      const resumed = await notify(testApp, sender, [...BREACH, '--confirmed'], RETYPED);
+      expect(resumed.exitCode).toBe(0);
+      expect(resumed.printed).toContain(
+        'Nothing to send: every member this notice is for has been sent it.',
+      );
+    });
+
+    it('asks a person at a terminal to type AGAIN after SEND', async () => {
+      const testApp = createTestApp();
+      await members(testApp, 1);
+      const sender = createTestEmailSender();
+      await sentOnce(testApp, sender);
+
+      const stopped = await notify(testApp, sender, BREACH, `${RETYPED}\nSEND\nyes`, {
+        interactive: true,
+      });
+      expect(stopped.exitCode).toBe(1);
+      expect(stopped.complaints).toEqual(['Stopped. Nothing was sent.']);
+      expect(stopped.asked.at(-1)).toMatch(/^Type AGAIN in capital letters/);
+      expect(sender.sent).toHaveLength(1);
+
+      const sent = await notify(testApp, sender, BREACH, `${RETYPED}\nSEND\nAGAIN`, {
+        interactive: true,
+      });
+      expect(sent.exitCode).toBe(0);
+      expect(sender.sent).toHaveLength(2);
+    });
+
+    it('is not asked about for a different date, or a different document', async () => {
+      const testApp = createTestApp();
+      await members(testApp, 1);
+      const sender = createTestEmailSender();
+      await notify(testApp, sender, [...CHANGE, '--confirmed']);
+
+      const otherDocument = await notify(testApp, sender, [
+        '--kind',
+        'document-change',
+        '--document',
+        'privacy-notice',
+        '--date',
+        '2026-12-20',
+        '--dry-run',
+      ]);
+      expect(otherDocument.exitCode).toBe(0);
+      expect(otherDocument.printed.join('\n')).not.toContain('WARNING');
+
+      const otherDate = await notify(testApp, sender, [
+        '--kind',
+        'document-change',
+        '--document',
+        'terms',
+        '--date',
+        '2026-12-21',
+        '--dry-run',
+      ]);
+      expect(otherDate.exitCode).toBe(0);
+      expect(otherDate.printed.join('\n')).not.toContain('WARNING');
+
+      const sooner = await notify(testApp, sender, [...CHANGE, '--sooner', 'law', '--dry-run']);
+      expect(sooner.exitCode).toBe(3);
+    });
   });
 
   it('sends nothing through a service whose sender would print the addresses', async () => {
