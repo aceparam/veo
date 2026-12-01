@@ -806,9 +806,15 @@ Decided by the founder on 2026-12-01, on the points the runbook raised:
 - **The founder's own account does not count towards the ten**: ten members
   besides the founder. Decision 1 and the runbook say so.
 
-Still undecided and not asked yet: which kind of version a rename is and
-with how much notice; a command to delete every account at the pilot's end
-and one to export a person's data.
+Decided by the founder on 2026-12-01, asked afterwards:
+
+- **A rename is an ordinary change**: members are emailed at least 14 days
+  before the new name takes effect, sooner only for safety, the law or a
+  failed company.
+- **A command to count members and open invitations is built**, for the
+  limit of ten. Not built for now, by the founder's choice: a command that
+  prints one member's data for a copy (the runbook keeps its procedure by
+  hand) and one that closes every account when the pilot ends.
 
 Security re-review of the fixes (commit e3a8f53, 2026-12-01): nothing
 blocks a deploy. The dry run's exit status cannot be read as success when it
