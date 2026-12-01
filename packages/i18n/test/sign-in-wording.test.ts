@@ -49,6 +49,7 @@ const screens = {
     'member.signUp.title',
     'member.signUp.intro',
     'member.signUp.notice.title',
+    'member.signUp.notice.who',
     'member.signUp.notice.collected',
     'member.signUp.notice.use',
     'member.signUp.notice.delivery',
@@ -360,18 +361,34 @@ describe('what the screens must say', () => {
     expect(`${collected} ${use}`.toLowerCase()).not.toMatch(/anonym/);
   });
 
-  it('says which country the company that delivers the emails is in, and how long it keeps each one', () => {
+  it('says who runs the service before anything else, by a name the build supplies', () => {
+    // The sentence a person agrees to names a product, not a person; the
+    // privacy review of 2026-11-30 asked that the notice open with who it
+    // is. The name is a setting of the build and is written nowhere here.
+    expect(en['member.signUp.notice.who']).toBe(
+      '{productName} is run by one person, {responsibleName}.',
+    );
+    expect(t('member.signUp.notice.who', { responsibleName: 'Asha Example Person' })).toBe(
+      `${en['product.name']} is run by one person, Asha Example Person.`,
+    );
+    // It is the first entry of the notice after its title.
+    const notice = keys.filter((key) => key.startsWith('member.signUp.notice.'));
+    expect(notice.slice(0, 2)).toEqual(['member.signUp.notice.title', 'member.signUp.notice.who']);
+  });
+
+  it('says which country the company that delivers the emails is in, what it receives, and how long it keeps each one', () => {
     // The fact an invited person would least expect (the founder's decision
-    // of 2026-11-30). Neither the country nor the number is written in the
+    // of 2026-11-30), with what the company is given (the privacy review of
+    // the text). Neither the country nor the number is written in the
     // entry: the screen passes both, from the contract.
     expect(en['member.signUp.notice.delivery']).toBe(
-      'A company in {emailCountry} delivers our emails and keeps each one for up to {emailDays} days.',
+      'A company in {emailCountry} delivers our emails. It receives your email address and keeps each email for up to {emailDays} days.',
     );
     expect(en['member.signUp.notice.delivery']).not.toMatch(/\d/);
     expect(
       t('member.signUp.notice.delivery', { emailCountry: t('country.US'), emailDays: 30 }),
     ).toBe(
-      'A company in the United States delivers our emails and keeps each one for up to 30 days.',
+      'A company in the United States delivers our emails. It receives your email address and keeps each email for up to 30 days.',
     );
     // The company is not named here: which one it is belongs to the full notice.
     expect(en['member.signUp.notice.delivery'].toLowerCase()).not.toContain('resend');

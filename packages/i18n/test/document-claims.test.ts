@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DocumentSources, RenderedDocument } from '../src/documents/index.ts';
+import type {
+  DocumentCatalogues,
+  DocumentMessageKey,
+  DocumentSources,
+  RenderedDocument,
+} from '../src/documents/index.ts';
 import {
   claimsIn,
+  documentCatalogues,
   documentEntryKeys,
   documentLines,
   forbiddenClaims,
   renderPrivacyNotice,
   renderTerms,
 } from '../src/documents/index.ts';
-import type { Catalogues, MessageKey } from '../src/index.ts';
-import { en } from '../src/index.ts';
+
+/** Every entry a document can be made of: the product's and the documents' own. */
+const en = documentCatalogues.en;
 
 // Neither document says that the service complies with a law, that anything
 // is required by law, that a lawyer has read it, or that the founder is a
@@ -28,7 +35,7 @@ const settings = {
 const textOf = (document: RenderedDocument) => documentLines(document).join('\n');
 
 const documents = [
-  ['the privacy notice', renderPrivacyNotice, 'site.privacy.inShort.email'],
+  ['the privacy notice', renderPrivacyNotice, 'site.privacy.inShort.kept'],
   ['the terms', renderTerms, 'site.terms.feedback.use'],
 ] as const;
 
@@ -71,16 +78,19 @@ describe('the claims neither document may make', () => {
   });
 
   // Each phrase, written once into each document, is found and named.
-  describe.each(documents)('are found when written into %s', (_name, render, key: MessageKey) => {
-    it.each(forbiddenClaims.map(({ phrase }) => phrase))('"%s"', (phrase) => {
-      const planted = {
-        catalogues: {
-          en: { ...en, [key]: `${en[key]} We say ${phrase} here.` },
-        } satisfies Catalogues,
-      } satisfies Partial<DocumentSources>;
-      expect(claimsIn(textOf(render({ settings, sources: planted })))).toEqual([phrase]);
-    });
-  });
+  describe.each(documents)(
+    'are found when written into %s',
+    (_name, render, key: DocumentMessageKey) => {
+      it.each(forbiddenClaims.map(({ phrase }) => phrase))('"%s"', (phrase) => {
+        const planted = {
+          catalogues: {
+            en: { ...en, [key]: `${en[key]} We say ${phrase} here.` },
+          } satisfies DocumentCatalogues,
+        } satisfies Partial<DocumentSources>;
+        expect(claimsIn(textOf(render({ settings, sources: planted })))).toEqual([phrase]);
+      });
+    },
+  );
 
   it('are found as whole words, in any letter case, and in their other forms', () => {
     const found = (text: string) => claimsIn(text);

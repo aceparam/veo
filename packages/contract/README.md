@@ -142,8 +142,8 @@ privacy notice states the number the service works by.
 | Constant                        | Value | What it is                                                                       | In               |
 | ------------------------------- | ----- | -------------------------------------------------------------------------------- | ---------------- |
 | `SIGN_IN_CODE_LIFETIME_MINUTES` | 10    | A code sent by email can be used for this long.                                  | `src/sign-in.ts` |
-| `PENDING_CODE_RETENTION_HOURS`  | 24    | A code that was never used stays stored for this long at the most.               | `src/periods.ts` |
-| `LIMIT_COUNT_RETENTION_HOURS`   | 24    | A count kept to limit requests stays stored for this long at the most.           | `src/periods.ts` |
+| `PENDING_CODE_RETENTION_HOURS`  | 24    | A code that was never used is gone within this long: the purge takes it sooner.  | `src/periods.ts` |
+| `LIMIT_COUNT_RETENTION_HOURS`   | 24    | A count kept to limit requests is gone within this long, in the same way.        | `src/periods.ts` |
 | `SESSION_IDLE_DAYS`             | 90    | A session ends when it has not been used for this long.                          | `src/periods.ts` |
 | `SESSION_MAX_DAYS`              | 180   | A session ends this long after it began, however recently it was used.           | `src/periods.ts` |
 | `ENDED_SESSION_RETENTION_DAYS`  | 30    | The record of a session is kept this long after it ended or expired.             | `src/periods.ts` |

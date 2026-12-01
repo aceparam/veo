@@ -22,8 +22,17 @@ export type {
   Purpose,
   StoragePlace,
   Subject,
+  SummaryGroup,
 } from './inventory.ts';
-export { deletionOutcomes, inventory, purposes, storagePlaces, subjects } from './inventory.ts';
+export {
+  deletionOutcomes,
+  inventory,
+  placesWithoutACompany,
+  purposes,
+  storagePlaces,
+  subjects,
+  summaryGroups,
+} from './inventory.ts';
 export type { ContractPeriodName, PeriodRef } from './periods.ts';
 export { contractPeriods, resolvePeriod, settingPeriod } from './periods.ts';
 export type {
@@ -33,11 +42,13 @@ export type {
   Fact,
   FactSource,
   IsoDate,
+  NotStated,
   OpenEnded,
   Period,
   PeriodUnit,
   Place,
   SettingPeriod,
   ToConfirm,
+  UseOfData,
 } from './types.ts';
 export { changeNames, countryCodes, periodUnits } from './types.ts';

@@ -1,4 +1,5 @@
-import type { MessageKey } from '../catalogues.ts';
+import type { DocumentMessageKey } from './catalogues.ts';
+import { statedNumbers } from './stated-numbers.ts';
 
 /**
  * The version of each thing a person is shown and agrees to at sign-up, held
@@ -17,8 +18,8 @@ import type { MessageKey } from '../catalogues.ts';
  *
  * The service is told these versions in its settings
  * (`documentVersionSettings` names them), serves them to the app, and
- * records them with each agreement. Nothing in this file imports anything
- * that runs, so a tool can read it wherever it is.
+ * records them with each agreement. This file imports nothing but the
+ * numbers the documents promise, so a tool can read it wherever it is.
  *
  * WHEN THE TEXT CHANGES, THE VERSION IS RAISED. Each entry below carries a
  * fingerprint of everything its text is made of: the entries of the message
@@ -45,6 +46,20 @@ import type { MessageKey } from '../catalogues.ts';
  * date-based label such as `2026-12-05` and the date it takes effect, and
  * the draft entries before it are removed: a draft was never published. An
  * entry of an approved version is never changed or removed.
+ *
+ * The order when a text is approved, because the label is part of what is
+ * fingerprinted: give the entry its dated label, store the fingerprint the
+ * test then gives, have the founder read that build, and only then record
+ * the approval, naming that version and that fingerprint.
+ *
+ * THE DATE IN A LABEL IS THE DAY THE VERSION IS PUBLISHED, and members are
+ * told of a change that day. So a version of the kind `change` takes effect
+ * at least `changeNoticeDays` after the date it is named for; the check
+ * below refuses one that would not. The first version, a correction of
+ * spelling or layout and a change that had to come sooner are not held to
+ * that. Until the day it takes effect, a page shows the new text and says
+ * when it takes effect and which version applies until then
+ * (`RenderedVersion` in `rendering.ts`).
  */
 
 /** A calendar date, such as `2026-12-05`. */
@@ -79,7 +94,7 @@ export interface DocumentVersion {
    * What changed, as an entry of the message catalogue, for the list the
    * page shows. `null` for the age declaration, which no page lists.
    */
-  readonly whatChanged: MessageKey | null;
+  readonly whatChanged: DocumentMessageKey | null;
   /** Whether the words a person agrees to at sign-up changed. */
   readonly agreedWordingChanged: boolean;
   /** Whether members had to agree again in the app before the change reached them. */
@@ -92,6 +107,9 @@ export type DocumentHistory = Readonly<
 >;
 
 export const documentHistory = {
+  // `draft-2` is the text as it was rewritten after the reviews of the
+  // first draft (2026-11-30). Its predecessor's fingerprint stands for words
+  // that are no longer written anywhere but in the history of this file.
   terms: [
     {
       version: 'draft-1',
@@ -99,6 +117,15 @@ export const documentHistory = {
       fingerprint: '414c213fab0a3ddcf934362755b3e428a678415f445bcacb8b341683d9cc30f5',
       kind: 'first',
       whatChanged: 'site.terms.changeLog.first',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+    },
+    {
+      version: 'draft-2',
+      effectiveDate: null,
+      fingerprint: '94fc4b0117b197b32ea9aea00c43a74f9640fb0ca068f3ed79864f2be6b69373',
+      kind: 'change',
+      whatChanged: 'site.terms.changeLog.afterReview',
       agreedWordingChanged: false,
       freshAgreementNeeded: false,
     },
@@ -113,6 +140,18 @@ export const documentHistory = {
       fingerprint: 'c60e69c113f0898596c3663852472a4905cec309f232530f178abc3babe58814',
       kind: 'first',
       whatChanged: 'site.privacy.changeLog.first',
+      agreedWordingChanged: true,
+      freshAgreementNeeded: false,
+    },
+    // After the reviews of the first draft: the notice in two parts, and the
+    // short notice of the sign-up screen saying who runs the service and
+    // what the email company receives.
+    {
+      version: 'draft-3',
+      effectiveDate: null,
+      fingerprint: '9c732343a3f55040c0c7a16b3b33a7443b59fb6e941156b2323111928a4832cb',
+      kind: 'change',
+      whatChanged: 'site.privacy.changeLog.afterReview',
       agreedWordingChanged: true,
       freshAgreementNeeded: false,
     },
@@ -186,14 +225,47 @@ const DATED_LABEL = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const FINGERPRINT = /^[0-9a-f]{64}$/;
 
 /**
+ * The day a version was published: the date its label is. `null` for a
+ * draft, which never is, and for a label that is not a date.
+ */
+export function publishedDateOf(version: Pick<DocumentVersion, 'version'>): DocumentDate | null {
+  return DATED_LABEL.test(version.version) ? (version.version as DocumentDate) : null;
+}
+
+/** A date a number of days after another, or `null` when the first is not a real date. */
+function daysAfter(date: string, days: number): string | null {
+  const start = new Date(`${date}T00:00:00.000Z`);
+  if (Number.isNaN(start.getTime()) || !start.toISOString().startsWith(date)) return null;
+  return new Date(start.getTime() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * How a version stands on a given day: a draft, which is never in force; in
+ * force; or approved and published but not yet in force, which is when a
+ * page says "takes effect on" and names the version that applies until then.
+ */
+export function versionStanding(
+  version: { readonly isDraft: boolean; readonly effectiveDate: DocumentDate | null },
+  today: DocumentDate,
+): 'draft' | 'inForce' | 'notYetInForce' {
+  if (version.isDraft || version.effectiveDate === null) return 'draft';
+  return version.effectiveDate <= today ? 'inForce' : 'notYetInForce';
+}
+
+/**
  * What is wrong with the lists of versions, one sentence for each problem;
  * empty when nothing is. A label is `draft-` and a number or a date; no
  * label is used twice; a draft has no date on which it took effect and
- * every other version has one, not before the date it is named for; and
- * every version but one that is being raised, which is the last, has a
- * fingerprint.
+ * every other version has one, not before the date it is named for; an
+ * approved version that changes something takes effect at least
+ * `noticeDays` after the date it is named for, because members are told
+ * that day and are promised that long; and every version but one that is
+ * being raised, which is the last, has a fingerprint.
  */
-export function versionHistoryProblems(history: DocumentHistory = documentHistory): string[] {
+export function versionHistoryProblems(
+  history: DocumentHistory = documentHistory,
+  noticeDays: number = statedNumbers.changeNoticeDays,
+): string[] {
   const problems: string[] = [];
   for (const document of versionedDocuments) {
     const versions = history[document];
@@ -219,6 +291,17 @@ export function versionHistoryProblems(history: DocumentHistory = documentHistor
         problems.push(
           `${name}: an approved version has the date it takes effect, which is not before the date it is named for`,
         );
+      }
+      // An ordinary change: told on the day in the label, in force no
+      // sooner than the promised days later. Not the first version, not a
+      // correction, and not a change that had to come sooner.
+      if (!draft && entry.kind === 'change' && effective !== null) {
+        const earliest = daysAfter(entry.version, noticeDays);
+        if (earliest !== null && effective < earliest) {
+          problems.push(
+            `${name}: it changes something, so it takes effect at least ${String(noticeDays)} days after the date it is named for, which is ${earliest} or later`,
+          );
+        }
       }
       const last = index === versions.length - 1;
       if (entry.fingerprint === '' ? !last : !FINGERPRINT.test(entry.fingerprint)) {

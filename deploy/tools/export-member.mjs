@@ -3,24 +3,31 @@
 //
 //   node deploy/tools/export-member.mjs <output directory>
 //
-// The settings (DOMAIN, PRODUCT_NAME, CONTACT_EMAIL, CONTACT_REPLY_DAYS) are
-// read from the environment and checked by settings.mjs. From them come the
-// variables the app is built with, the same ones a developer sets in
-// apps/member/.env, and the product's name, which apps/member/app.config.ts
-// reads. The export is then checked: it must hold the configured API
-// address, show the configured name and not the message catalogue's own, and
-// hold no address of a development machine.
+// The settings (DOMAIN, PRODUCT_NAME, RESPONSIBLE_PERSON_NAME,
+// RESPONSIBLE_PERSON_CITY, CONTACT_EMAIL, CONTACT_REPLY_DAYS) are read from
+// the environment and checked by settings.mjs. From them come the variables
+// the app is built with, the same ones a developer sets in apps/member/.env,
+// and the product's name and the name of the person who runs the service,
+// which apps/member/app.config.ts reads. The export is then checked: it must
+// hold the configured API address, show the configured name and not the
+// message catalogue's own, hold the name of the person responsible, which
+// its sign-up screen says, hold no sentence of the terms or the privacy
+// notice, and hold no address of a development machine.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { documentsEn } from '../../packages/i18n/src/documents/en.ts';
 import { en } from '../../packages/i18n/src/en.ts';
+import { RESPONSIBLE_PERSON_NAME_SETTING } from '../../packages/i18n/src/responsible-person.ts';
 import {
   ExportError,
   filesContaining,
   requireNoDevelopmentAddress,
+  requireNoDocumentWording,
   requireProductName,
+  requireSettingReached,
 } from './check-export.mjs';
 import {
   memberBuildVariables,
@@ -81,9 +88,16 @@ function main() {
     );
   }
   requireProductName(directory, settings.productName, en['product.name']);
+  requireSettingReached(
+    directory,
+    RESPONSIBLE_PERSON_NAME_SETTING,
+    settings.responsibleName,
+    'Its sign-up screen would show a placeholder where it says who runs the service.',
+  );
+  requireNoDocumentWording(directory, documentsEn, en);
   requireNoDevelopmentAddress(directory);
   console.log(
-    `The member export is in ${directory}, built for the configured domain and under the configured name.`,
+    `The member export is in ${directory}, built for the configured domain, under the configured name and with the name of the person who runs the service.`,
   );
   return 0;
 }

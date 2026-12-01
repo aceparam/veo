@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 
 import type { StubApi } from './api';
 import { answers, correctCode, invitationCode, memberAccount, stubApi } from './api';
-import { t } from './wording';
+import { responsibleName, t } from './wording';
 
 /**
  * One state of the web app: a screen as it first appears, or as it looks
@@ -111,6 +111,7 @@ const signUpText = (withErrors: boolean) => [
   ...emailFieldText,
   ...(withErrors ? [t('member.email.invalid')] : []),
   t('member.signUp.notice.title'),
+  t('member.signUp.notice.who', { responsibleName }),
   t('member.signUp.notice.collected'),
   t('member.signUp.notice.use'),
   t('member.signUp.notice.delivery', { emailCountry: t('country.US'), emailDays: 30 }),

@@ -5,10 +5,12 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { recordAccountEvent } from '../src/modules/account-events/index.ts';
 import { createMember } from '../src/modules/accounts/index.ts';
 import { createLogger } from '../src/modules/logging/index.ts';
+import { createRateLimiter, defaultLimitSizes } from '../src/modules/rate-limits/index.ts';
 import type { PurgeResult, Timers } from '../src/modules/retention/index.ts';
 import {
   createPurgeSchedule,
   PURGE_FIRST_RUN_DELAY_MS,
+  PURGE_HEADROOM_MS,
   PURGE_INTERVAL_MS,
   PURGE_RETRY_DELAY_MS,
   purgeStaleData,
@@ -20,10 +22,11 @@ import {
   createTestApp,
   createTestClock,
   TEST_START_TIME,
+  testNetworkOrigin,
   UNREACHABLE_DATABASE_URL,
 } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema, testDatabaseUrl } from './support/database.ts';
-import { serviceEnvironment } from './support/environment.ts';
+import { serviceEnvironment, TEST_SIGN_IN_CODE_KEY } from './support/environment.ts';
 import { startService } from './support/process.ts';
 
 // Task 2.4 of deploy-invite-only-pilot. Scenarios from specs/service-hosting,
@@ -131,6 +134,212 @@ function scheduleWith(purge: (now: Date) => Promise<PurgeResult>) {
 
 const after = (milliseconds: number) => new Date(TEST_START_TIME.getTime() + milliseconds);
 
+// What people are told of an unused code and of a limit count: gone within
+// 24 hours (specs/member-sign-in "Counts expire" and "Sign-up never
+// finished"; the sign-up notice's "for up to a day"; the privacy notice's
+// "within a day"). The purge runs every six hours, so it deletes each of
+// them two turns ahead (`PURGE_HEADROOM_MS`). These tests watch the oldest
+// row of each kind through days in which nobody asks for a code, so that
+// only the schedule purges, with rows arriving all the time.
+describe('an unused code and a limit count on a quiet day', () => {
+  const STEP = 10 * MINUTE;
+  const DAY_LIMIT = 24 * HOUR;
+  /**
+   * The oldest a row gets when every purge is on time: written a
+   * millisecond after the latest moment at which one purge would have taken
+   * it, it waits for the next one, six hours on.
+   */
+  const ORDINARY_OLDEST = DAY_LIMIT - PURGE_HEADROOM_MS + PURGE_INTERVAL_MS - 1;
+
+  /**
+   * The schedule, purging the real tables, with rows of both kinds written
+   * every ten minutes as if by requests from people who never came back,
+   * and one more a millisecond after each moment a purge on time looks back
+   * to, which is the row that waits longest.
+   * `fails(run, now)` says whether a purge is made to fail. The age of the
+   * oldest row of each kind is noted at the two moments when it is highest:
+   * just before each purge, and at each step.
+   */
+  function quietDays(fails: (run: number, now: Date) => boolean) {
+    let run = 0;
+    const oldest = { signInCode: 0, rateLimit: 0 };
+    const failedAt: Date[] = [];
+    const ages = async (now: Date) => {
+      const result = await db.execute<{ code: string | null; count: string | null }>(
+        sql`select (select min(created_at) from sign_in_code) as code,
+                   (select min(window_start) from rate_limit) as count`,
+      );
+      const row = result.rows[0];
+      const age = (since: string | null | undefined) =>
+        since ? now.getTime() - new Date(since).getTime() : 0;
+      return { signInCode: age(row?.code), rateLimit: age(row?.count) };
+    };
+    const note = async (now: Date) => {
+      const seen = await ages(now);
+      oldest.signInCode = Math.max(oldest.signInCode, seen.signInCode);
+      oldest.rateLimit = Math.max(oldest.rateLimit, seen.rateLimit);
+      return seen;
+    };
+    const test = scheduleWith(async (now) => {
+      run += 1;
+      await note(now);
+      if (fails(run, now)) {
+        failedAt.push(now);
+        throw Object.assign(new Error('the database is away'), { code: '57P01' });
+      }
+      return purgeStaleData(db, now);
+    });
+    const limiter = createRateLimiter({
+      db,
+      clock: test.clock.now,
+      sizes: defaultLimitSizes,
+      networkOrigin: testNetworkOrigin,
+      key: TEST_SIGN_IN_CODE_KEY,
+    });
+    let written = 0;
+    /** One code and one count, for an address nobody uses again. */
+    const write = async () => {
+      written += 1;
+      const email = `never-came-back-${String(written)}@example.com`;
+      await storeCode(db, {
+        email,
+        purpose: 'sign_in',
+        codeHmac: 'a'.repeat(64),
+        now: test.clock.now(),
+      });
+      await limiter.countCode('sign_in', email);
+    };
+    return {
+      ...test,
+      oldest,
+      failedAt,
+      /** Lets time pass in steps of ten minutes, writing rows and noting ages at each. */
+      async pass(duration: number) {
+        // Purges on time run five seconds past each six hours, and look
+        // back a whole number of hours from there.
+        const justTooLate = PURGE_FIRST_RUN_DELAY_MS + 1;
+        for (let passed = 0; passed < duration; passed += STEP) {
+          await write();
+          if (passed % PURGE_INTERVAL_MS === 0) {
+            await test.advance(justTooLate);
+            await write();
+            await note(test.clock.now());
+            await test.advance(STEP - justTooLate);
+          } else {
+            await test.advance(STEP);
+          }
+          await note(test.clock.now());
+        }
+      },
+      /** How many rows of each kind the purges that succeeded removed, from what they logged. */
+      purged() {
+        const total = { signInCodes: 0, rateLimits: 0 };
+        for (const entry of test.logEntries()) {
+          if (entry.event !== 'purge_finished') continue;
+          total.signInCodes += Number(entry.signInCodes);
+          total.rateLimits += Number(entry.rateLimits);
+        }
+        return total;
+      },
+    };
+  }
+
+  it('are never stored for 24 hours: the oldest of each is under 18 hours when a purge on time takes it', async () => {
+    const days = quietDays(() => false);
+    days.schedule.start();
+    await days.pass(3 * DAY);
+
+    // Rows were written and purged throughout, by the schedule alone: four
+    // runs a day, the first five seconds after the start.
+    expect(days.failedAt).toEqual([]);
+    expect(days.runs.length).toBe(3 * 4);
+    expect(days.purged().signInCodes).toBeGreaterThan(300);
+    expect(days.purged().rateLimits).toBeGreaterThan(300);
+    for (const kind of ['signInCode', 'rateLimit'] as const) {
+      // The oldest any row got: under the 24 hours people are told, and
+      // under 18, which is 12 hours and one turn of the schedule.
+      expect(days.oldest[kind], kind).toBeLessThan(DAY_LIMIT);
+      expect(days.oldest[kind], kind).toBeLessThan(
+        DAY_LIMIT - PURGE_HEADROOM_MS + PURGE_INTERVAL_MS,
+      );
+      // To the millisecond: a row written just too late for one purge is
+      // found by the next, six hours on. So this watched the worst moment.
+      expect(days.oldest[kind], kind).toBe(ORDINARY_OLDEST);
+      expect(ORDINARY_OLDEST).toBe(18 * HOUR - 1);
+    }
+  });
+
+  it('are still never stored for 24 hours when a purge fails and is tried again five minutes later', async () => {
+    // The fifth run fails: a day in, with rows of every age up to 18 hours waiting.
+    const days = quietDays((run) => run === 5);
+    days.schedule.start();
+    await days.pass(3 * DAY);
+
+    expect(days.failedAt).toEqual([after(5 * SECOND + DAY)]);
+    // The run after the failed one is its retry, five minutes later.
+    const failed = days.runs.findIndex((at) => at.getTime() === days.failedAt[0]?.getTime());
+    expect((days.runs[failed + 1]?.getTime() ?? 0) - (days.runs[failed]?.getTime() ?? 0)).toBe(
+      PURGE_RETRY_DELAY_MS,
+    );
+    for (const kind of ['signInCode', 'rateLimit'] as const) {
+      expect(days.oldest[kind], kind).toBeLessThan(DAY_LIMIT);
+      // Five minutes more than on an ordinary day, and no more: with one
+      // turn of headroom instead of two this would be five minutes past 24 hours.
+      expect(days.oldest[kind], kind).toBe(ORDINARY_OLDEST + PURGE_RETRY_DELAY_MS);
+    }
+  });
+
+  it('are still never stored for 24 hours when every purge fails for most of six hours', async () => {
+    // From the fifth run on, every attempt fails for five hours and fifty
+    // minutes: seventy retries. The one after that succeeds.
+    const from = after(5 * SECOND + DAY);
+    const until = new Date(from.getTime() + 5 * HOUR + 50 * MINUTE);
+    const days = quietDays((_run, now) => now >= from && now < until);
+    days.schedule.start();
+    await days.pass(3 * DAY);
+
+    expect(days.failedAt.length).toBe(70);
+    for (const kind of ['signInCode', 'rateLimit'] as const) {
+      // Close to the limit, and still under it: this is what two turns of
+      // headroom are for.
+      expect(days.oldest[kind], kind).toBeLessThan(DAY_LIMIT);
+      expect(days.oldest[kind], kind).toBe(ORDINARY_OLDEST + 5 * HOUR + 50 * MINUTE);
+    }
+    // The purge that succeeded took them all: nothing as old is left.
+    const left = await db.execute<{ since: string }>(
+      sql`select min(created_at) as since from sign_in_code`,
+    );
+    expect(days.clock.now().getTime() - new Date(left.rows[0]?.since ?? 0).getTime()).toBeLessThan(
+      18 * HOUR,
+    );
+  });
+
+  it('would be stored for nearly 30 hours by a purge that waited until they were 24 hours old', async () => {
+    // What the schedule did before: the same days, with each kind deleted
+    // only once its 24 hours were over. This is the fault the headroom mends.
+    const late = scheduleWith((now) =>
+      purgeStaleData(db, new Date(now.getTime() - PURGE_HEADROOM_MS)),
+    );
+    late.schedule.start();
+    let oldest = 0;
+    for (let passed = 0; passed < 2 * DAY; passed += STEP) {
+      await storeCode(db, {
+        email: `never-came-back-${String(passed)}@example.com`,
+        purpose: 'sign_in',
+        codeHmac: 'a'.repeat(64),
+        now: late.clock.now(),
+      });
+      await late.advance(STEP);
+      const result = await db.execute<{ since: string | null }>(
+        sql`select min(created_at) as since from sign_in_code`,
+      );
+      const since = result.rows[0]?.since;
+      if (since) oldest = Math.max(oldest, late.clock.now().getTime() - new Date(since).getTime());
+    }
+    expect(oldest).toBeGreaterThan(29 * HOUR);
+  });
+});
+
 describe('the purge schedule', () => {
   it('runs first five seconds after the service has started, and not before', async () => {
     expect(PURGE_FIRST_RUN_DELAY_MS).toBe(5 * SECOND);
@@ -196,8 +405,9 @@ describe('the purge schedule', () => {
           )
         ).rows[0]?.count,
       );
-    // A code that will be a day old tomorrow, and an account event that will
-    // be 90 days old in three days.
+    // A code that will be 12 hours old tonight, which is when the purge
+    // takes it so that it is never stored for 24, and an account event that
+    // will be 90 days old in three days.
     await storeCode(db, {
       email: 'asha@example.com',
       purpose: 'sign_in',
@@ -216,10 +426,11 @@ describe('the purge schedule', () => {
     });
     test.schedule.start();
 
-    await test.advance(23 * HOUR);
+    await test.advance(12 * HOUR);
     expect(await count('sign_in_code')).toBe(1);
-    // Within six hours of its 24 hours running out, with no request made.
-    await test.advance(7 * HOUR);
+    // By the next run, five seconds on, with no request made: long before
+    // its 24 hours run out.
+    await test.advance(5 * SECOND);
     expect(await count('sign_in_code')).toBe(0);
     expect(await count('account_event')).toBe(1);
 

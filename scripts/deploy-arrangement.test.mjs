@@ -16,6 +16,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { apiVariables, readSettings } from '../deploy/tools/settings.mjs';
+import { documentVersionVariables } from '../packages/i18n/src/documents/versions.ts';
 import { en } from '../packages/i18n/src/en.ts';
 import { productNameProblem } from '../packages/i18n/src/product-name.ts';
 
@@ -125,6 +126,8 @@ describe('the container arrangement the server runs', () => {
       readSettings({
         DOMAIN: 'example.com',
         PRODUCT_NAME: 'Example Name',
+        RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+        RESPONSIBLE_PERSON_CITY: 'Example City',
         CONTACT_EMAIL: 'help@example.com',
         CONTACT_REPLY_DAYS: '3',
       }),
@@ -382,6 +385,8 @@ describe("the server's scripts", () => {
       readSettings({
         DOMAIN: 'example.com',
         PRODUCT_NAME: 'Example Name',
+        RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+        RESPONSIBLE_PERSON_CITY: 'Example City',
         CONTACT_EMAIL: 'help@example.com',
         CONTACT_REPLY_DAYS: '3',
         DOCUMENT_TERMS_VERSION: '1',
@@ -403,6 +408,13 @@ describe("the server's scripts", () => {
       /for name in "\$\{API_SETTING_NAMES\[@\]\}"; do/,
     );
     assert.ok(names.includes('PRODUCT_NAME'), 'the server does not know the setting PRODUCT_NAME');
+    // The name and city of the person who runs the service are compiled into
+    // the pages and are not the API's to know: the server is never handed
+    // either, so a line that named one would be a setting it does not know.
+    for (const name of ['RESPONSIBLE_PERSON_NAME', 'RESPONSIBLE_PERSON_CITY']) {
+      assert.ok(!names.includes(name), `the server is told ${name}`);
+      assert.doesNotMatch(readFileSync(path.join(directory, 'lib.sh'), 'utf8'), new RegExp(name));
+    }
   });
 
   it('the deploy script takes the product name a web image hands over as words and nothing else, by the rule the build and the API use', () => {
@@ -1229,7 +1241,13 @@ describe('the workflows', () => {
         {
           name: 'build',
           environment: 'pilot-settings',
-          secrets: ['CONTACT_EMAIL', 'DOMAIN', 'PRODUCT_NAME'],
+          secrets: [
+            'CONTACT_EMAIL',
+            'DOMAIN',
+            'PRODUCT_NAME',
+            'RESPONSIBLE_PERSON_CITY',
+            'RESPONSIBLE_PERSON_NAME',
+          ],
         },
         {
           name: 'deploy',
@@ -1422,12 +1440,112 @@ describe('the workflows', () => {
       readSettings({
         DOMAIN: 'localhost',
         PRODUCT_NAME: 'Pilot Name',
+        RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+        RESPONSIBLE_PERSON_CITY: 'Example City',
         CONTACT_EMAIL: 'help@example.com',
         CONTACT_REPLY_DAYS: '2',
       }).productName,
       'Pilot Name',
     );
     assert.doesNotMatch('Pilot Name', new RegExp(en['product.name'], 'i'));
+  });
+
+  // The name and city of the person who runs the service are written nowhere
+  // in the repository either, and must not reach a public log. They are
+  // handled exactly as the product's name is: secrets of the settings
+  // environment, read by the one job that builds the images, handed on by
+  // name. Unlike the product's name they go no further than the build: the
+  // API, the server and the monitoring check are never told.
+  it('hand the name and city of the person responsible to the job that builds the images, from secrets, by name, and to nothing else', () => {
+    const workflows = readdirSync(path.join(root, '.github', 'workflows')).map((file) => ({
+      file,
+      text: read(`.github/workflows/${file}`),
+    }));
+    assert.ok(workflows.length >= 4);
+    const build = jobOf(deploy, 'build');
+    const step = build.slice(build.indexOf('- name: Build the web image'));
+
+    for (const name of ['RESPONSIBLE_PERSON_NAME', 'RESPONSIBLE_PERSON_CITY']) {
+      // Read from `secrets`, once, in the `build` job of the deploy workflow.
+      const readers = workflows.flatMap(({ file, text }) =>
+        jobsOf(text)
+          .filter((job) => new RegExp(`(secrets|vars)\\.${name}\\b`).test(job.text))
+          .map((job) => `${file}: ${job.name}`),
+      );
+      assert.deepEqual(readers, ['deploy.yml: build'], name);
+      for (const { file, text } of workflows) {
+        assert.doesNotMatch(
+          text,
+          new RegExp(`vars\\.${name}`),
+          `${file} reads ${name} from a variable`,
+        );
+      }
+      assert.equal(deploy.match(new RegExp(`\\$\\{\\{ secrets\\.${name} \\}\\}`, 'g'))?.length, 1);
+
+      // In that job it is the environment of the one step that builds the
+      // web image, and a build argument given by name: never a value on a
+      // command line, never printed.
+      const uses = build
+        .split('\n')
+        .filter((line) => line.includes(name) && !line.trim().startsWith('#'))
+        .map((line) => line.trim());
+      assert.deepEqual(uses, [`${name}: \${{ secrets.${name} }}`, `--build-arg ${name}`], name);
+      assert.match(step, new RegExp(`^ {10}${name}: \\$\\{\\{ secrets\\.${name} \\}\\}$`, 'm'));
+      assert.ok(
+        step.indexOf(`${name}: \${{`) < step.indexOf('- name: Publish the images'),
+        `${name} is not in the environment of the step that builds the web image`,
+      );
+      assert.doesNotMatch(build, new RegExp(`\\$\\{?${name}|echo[^\\n]*RESPONSIBLE`));
+      // The other jobs of that workflow, and the monitoring workflow, never see it.
+      for (const job of ['gate', 'deploy']) {
+        assert.doesNotMatch(jobOf(deploy, job), new RegExp(name), `${job} names ${name}`);
+      }
+      assert.doesNotMatch(monitor, new RegExp(name));
+      assert.doesNotMatch(read('deploy/monitor/check.mjs'), /RESPONSIBLE_PERSON|responsibleName/);
+      // The web image is told it by a build argument of that name.
+      assert.match(read('deploy/web.Dockerfile'), new RegExp(`^ARG ${name}$`, 'm'));
+    }
+
+    // Everywhere else each is either absent, which means a placeholder in
+    // square brackets, or the made-up value the checks' images are built with.
+    const madeUp = {
+      RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+      RESPONSIBLE_PERSON_CITY: 'Example City',
+    };
+    for (const { file, text } of workflows) {
+      if (file === 'deploy.yml') continue;
+      const mentions = text
+        .split('\n')
+        .filter((line) => /RESPONSIBLE_PERSON/.test(line) && !line.trim().startsWith('#'))
+        .map((line) => line.trim());
+      assert.deepEqual(
+        mentions,
+        file === 'ci.yml'
+          ? Object.entries(madeUp).map(([name, value]) => `--build-arg "${name}=${value}"`)
+          : [],
+        file,
+      );
+    }
+    // The made-up name is the one the arrangement's tests look for on the
+    // sign-up screen, and both are values a build accepts.
+    assert.match(
+      read('deploy/test/lib/arrangement.mjs'),
+      /^export const RESPONSIBLE_PERSON_NAME = 'Asha Example Person';$/m,
+    );
+    const settings = readSettings({
+      DOMAIN: 'localhost',
+      PRODUCT_NAME: 'Pilot Name',
+      ...madeUp,
+      CONTACT_EMAIL: 'help@example.com',
+      CONTACT_REPLY_DAYS: '2',
+    });
+    assert.equal(settings.responsibleName, madeUp.RESPONSIBLE_PERSON_NAME);
+    assert.equal(settings.responsibleCity, madeUp.RESPONSIBLE_PERSON_CITY);
+    // Neither is among what the API is told.
+    assert.deepEqual(
+      Object.keys(apiVariables(settings)).filter((name) => /RESPONSIBLE/.test(name)),
+      [],
+    );
   });
 
   it('publish the images where the server arrangement looks for them', () => {
@@ -1699,6 +1817,8 @@ describe("the founder's provisioning checklist", () => {
       'DOMAIN',
       'HSTS_MAX_AGE',
       'PRODUCT_NAME',
+      'RESPONSIBLE_PERSON_CITY',
+      'RESPONSIBLE_PERSON_NAME',
       'SERVER_ADDRESS',
     ]);
     // The name is a secret there, not a variable: GitHub shows a variable's
@@ -1712,6 +1832,25 @@ describe("the founder's provisioning checklist", () => {
       settings.slice(settings.indexOf('**Environment variables**')),
       /PRODUCT_NAME/,
     );
+    // So are the founder's own name and city, for the same reason; and the
+    // checklist asks for no home address anywhere.
+    for (const name of ['RESPONSIBLE_PERSON_NAME', 'RESPONSIBLE_PERSON_CITY']) {
+      assert.match(secrets, new RegExp(`^ {4}\\| \`${name}\` +\\|`, 'm'), name);
+      assert.doesNotMatch(
+        settings.slice(settings.indexOf('**Environment variables**')),
+        new RegExp(name),
+      );
+    }
+    assert.match(settings, /\*\*each is typed here and nowhere else\*\*/);
+    assert.match(settings, /No home address is entered\s+anywhere/);
+    // The versions it has the founder enter are the ones held with the text.
+    for (const [name, version] of Object.entries(documentVersionVariables())) {
+      assert.match(
+        settings,
+        new RegExp(`^ {4}\\| \`${name}\` +\\| \`${version}\` +\\|$`, 'm'),
+        name,
+      );
+    }
     assert.match(settings, /typed here and\s+nowhere\s+else/);
     assert.match(settings, /rule `main`\. \*\*No\*\* required reviewers/);
     // Monitoring needs the server's address too, and is told where it lives.
@@ -1819,7 +1958,7 @@ describe("the founder's provisioning checklist", () => {
     }
     for (const [number, opening] of Object.entries({
       7: "In the server's console type `sudo pilot-new-deploy-key`",
-      10: 'Four **environment secrets**:',
+      10: 'Six **environment secrets**:',
       11: 'Under **Environment variables** (not secrets)',
     })) {
       assert.ok(section.includes(`\n${number}. ${opening}`), `step G.${number}`);
@@ -1857,6 +1996,8 @@ describe("the founder's provisioning checklist", () => {
     }
     assert.ok(wanted.size >= 12, [...wanted].join(' '));
     assert.ok(wanted.has('PRODUCT_NAME'));
+    assert.ok(wanted.has('RESPONSIBLE_PERSON_NAME'));
+    assert.ok(wanted.has('RESPONSIBLE_PERSON_CITY'));
     for (const name of wanted) assert.match(checklist, new RegExp(`\`${name}\``), name);
   });
 

@@ -1,11 +1,14 @@
 // Tests of the two images as built (tasks 3.1 to 3.4 of
 // deploy-invite-only-pilot). They start real containers, so they need a
-// container daemon and the two images, built for the domain "localhost" and
-// under a made-up product name, which these tests look for:
+// container daemon and the two images, built for the domain "localhost",
+// under a made-up product name and with a made-up name and city for the
+// person who runs the service, which these tests look for:
 //
 //   docker build --file deploy/api.Dockerfile --tag app-api:ci .
 //   docker build --file deploy/web.Dockerfile --tag app-web:ci \
 //     --build-arg DOMAIN=localhost --build-arg "PRODUCT_NAME=Pilot Name" \
+//     --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person" \
+//     --build-arg "RESPONSIBLE_PERSON_CITY=Example City" \
 //     --build-arg CONTACT_EMAIL=help@example.com --build-arg CONTACT_REPLY_DAYS=2 .
 //   pnpm test:images          (or: node --test deploy/test/images.test.mjs)
 //
@@ -30,6 +33,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import tls from 'node:tls';
 
+import { documentsEn } from '../../packages/i18n/src/documents/en.ts';
 import { en } from '../../packages/i18n/src/en.ts';
 import { readableTextOf } from '../tools/check-export.mjs';
 import { makeAuthorityAndCertificate } from './lib/certificates.mjs';
@@ -50,6 +54,12 @@ const WWW = 'www.localhost';
  * deployment's real name is written nowhere in the repository.
  */
 const PRODUCT_NAME = 'Pilot Name';
+/**
+ * The name and city of the person who runs the service, which the web image
+ * under test is built with. Made up, as every name here is.
+ */
+const RESPONSIBLE_PERSON_NAME = 'Asha Example Person';
+const RESPONSIBLE_PERSON_CITY = 'Example City';
 /** The name in the message catalogue: a codename, which no deployed page or email may show. */
 const CATALOGUE_NAME = en['product.name'];
 const theCatalogueName = new RegExp(`(?<![A-Za-z0-9])${CATALOGUE_NAME}(?![A-Za-z0-9])`, 'i');
@@ -807,6 +817,54 @@ describe('the web image', () => {
       // The name is not in the image's own description, which a registry shows.
       const described = docker('image', 'inspect', '--format', '{{json .Config}}', WEB_IMAGE);
       assert.ok(!described.includes(PRODUCT_NAME), "the image's description holds the name");
+    });
+
+    it('is built with the name of the person who runs the service, which the member app holds and the API is not handed', () => {
+      const count = (command) => Number(docker('exec', web, 'sh', '-c', `${command} | wc -l`));
+      // Compiled into the member app's scripts, where the sign-up screen reads it.
+      assert.ok(
+        count(`grep -rlF '${RESPONSIBLE_PERSON_NAME}' /srv/member/_expo`) >= 1,
+        'this test needs an image built with --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person"',
+      );
+      // Not among what the image hands the API: neither the name nor the city.
+      const handed = dockerRun(
+        '--entrypoint',
+        'cat',
+        WEB_IMAGE,
+        '/etc/deployment/api-settings.env',
+      ).output;
+      assert.doesNotMatch(handed, /RESPONSIBLE_PERSON/);
+      assert.ok(!handed.includes(RESPONSIBLE_PERSON_NAME));
+      assert.ok(!handed.includes(RESPONSIBLE_PERSON_CITY));
+      // And in the image's own description, which a registry shows, there is neither.
+      const described = docker('image', 'inspect', '--format', '{{json .Config}}', WEB_IMAGE);
+      assert.ok(!described.includes(RESPONSIBLE_PERSON_NAME));
+      assert.ok(!described.includes(RESPONSIBLE_PERSON_CITY));
+      const history = docker(
+        'image',
+        'history',
+        '--no-trunc',
+        '--format',
+        '{{.CreatedBy}}',
+        WEB_IMAGE,
+      );
+      assert.ok(!history.includes(RESPONSIBLE_PERSON_NAME), "the image's history holds the name");
+      assert.ok(!history.includes(RESPONSIBLE_PERSON_CITY), "the image's history holds the city");
+    });
+
+    // The member app links to the terms and the privacy notice and does not
+    // carry their text: the export step refuses one that does. Seen here on
+    // the image itself, with one sentence of each document.
+    it('holds no sentence of the terms or of the privacy notice in the member app', () => {
+      const count = (command) => Number(docker('exec', web, 'sh', '-c', `${command} | wc -l`));
+      for (const key of ['site.privacy.inShort.kept', 'site.terms.promises.plain']) {
+        const sentence = documentsEn[key].split('. ')[0];
+        assert.ok(sentence.length > 30 && !/['"{]/.test(sentence), key);
+        assert.equal(count(`grep -rlF '${sentence}' /srv/member`), 0, key);
+      }
+      // A sentence the app does show is found the same way, so the search works.
+      const shown = en['member.signUp.notice.collected'].split('. ')[0];
+      assert.ok(count(`grep -rlF '${shown}' /srv/member`) >= 1);
     });
 
     it('holds no address of a development machine, no robots.txt and no hidden surprise', () => {

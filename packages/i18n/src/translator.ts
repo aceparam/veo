@@ -4,14 +4,18 @@ import { catalogues as shippedCatalogues, fallbackLocale } from './catalogues.ts
 /** Values for the `{name}` placeholders of a message. */
 export type MessageParams = Readonly<Record<string, string | number>>;
 
-export interface Translator<L extends string = string> {
+export interface Translator<L extends string = string, Key extends string = MessageKey> {
   /**
    * The locale whose catalogue is used, after matching the requested one
    * against what is supported. Use it for the declared page language.
    */
   readonly locale: L;
-  /** The wording for a key, with placeholders filled in. */
-  readonly t: (key: MessageKey, params?: MessageParams) => string;
+  /**
+   * The wording for a key, with placeholders filled in. The keys are those
+   * of the English catalogue the lookup was created with: the product's
+   * own, unless it was given catalogues that hold more.
+   */
+  readonly t: (key: Key, params?: MessageParams) => string;
 }
 
 /** A locale request: one language tag, a list in order of preference, or nothing. */
@@ -87,7 +91,7 @@ export function createTranslator<C extends Catalogues>(
   requested: LocaleRequest,
   all: C,
   settings?: TranslatorSettings,
-): Translator<Extract<keyof C, string>>;
+): Translator<Extract<keyof C, string>, Extract<keyof C['en'], string>>;
 export function createTranslator(
   requested?: LocaleRequest,
   all?: undefined,

@@ -3,13 +3,16 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import type {
+  DocumentCatalogues,
   DocumentHistory,
+  DocumentMessageKey,
   DocumentSources,
   DocumentVersion,
   VersionedDocument,
 } from '../src/documents/index.ts';
 import {
   currentVersion,
+  documentCatalogues,
   documentEntryKeys,
   documentFingerprintInput,
   documentHistory,
@@ -17,17 +20,20 @@ import {
   documentVersionSettings,
   documentVersionVariables,
   isDraftVersion,
+  publishedDateOf,
   realSources,
   renderPrivacyNotice,
   renderTerms,
   versionedDocuments,
   versionHistoryProblems,
   versionProblem,
+  versionStanding,
 } from '../src/documents/index.ts';
 import type { Fact, FactId } from '../src/facts/index.ts';
 import { deploymentFacts } from '../src/facts/index.ts';
-import type { Catalogues, MessageKey } from '../src/index.ts';
-import { en } from '../src/index.ts';
+
+/** Every entry a document can be made of: the product's and the documents' own. */
+const en = documentCatalogues.en;
 
 // Each document's version, held with its text, and the fingerprint that
 // fails when the text changes and the version does not (task 3.4 of
@@ -43,8 +49,8 @@ const fingerprintOf = (document: VersionedDocument, replaced: Partial<DocumentSo
 const problemWith = (document: VersionedDocument, replaced: Partial<DocumentSources>) =>
   versionProblem(document, fingerprintOf(document, replaced));
 
-const withEntry = (key: MessageKey, text: string): Partial<DocumentSources> => ({
-  catalogues: { en: { ...en, [key]: text } } satisfies Catalogues,
+const withEntry = (key: DocumentMessageKey, text: string): Partial<DocumentSources> => ({
+  catalogues: { en: { ...en, [key]: text } } satisfies DocumentCatalogues,
 });
 const withFact = (id: FactId, value: unknown): Partial<DocumentSources> => ({
   facts: { ...deploymentFacts, [id]: { ...deploymentFacts[id], value } as Fact },
@@ -67,11 +73,14 @@ describe('the version of each thing a person agrees to', () => {
     expect(Object.keys(documentHistory)).toEqual([...versionedDocuments]);
     expect(versionHistoryProblems()).toEqual([]);
     expect(documentVersions()).toEqual({
-      terms: 'draft-1',
+      // Rewritten after the reviews of the first draft.
+      terms: 'draft-2',
       // The short notice gained a sentence after the settings were first
-      // given `draft-1`, so the notice's first draft is the second version
-      // of the words a person is shown.
-      privacyNotice: 'draft-2',
+      // given `draft-1`, so the notice's first draft was the second version
+      // of the words a person is shown; the text rewritten after its reviews
+      // is the third.
+      privacyNotice: 'draft-3',
+      // Its words have not changed.
       ageDeclaration: 'draft-1',
     });
   });
@@ -100,8 +109,8 @@ describe('the version of each thing a person agrees to', () => {
       ageDeclaration: 'DOCUMENT_AGE_DECLARATION_VERSION',
     });
     expect(documentVersionVariables()).toEqual({
-      DOCUMENT_TERMS_VERSION: 'draft-1',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-2',
+      DOCUMENT_TERMS_VERSION: 'draft-2',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-3',
       DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
     });
     // The form the deployment's settings accept (deploy/tools/settings.mjs)
@@ -113,9 +122,19 @@ describe('the version of each thing a person agrees to', () => {
 
   it('is shown with what changed in it, newest first', () => {
     for (const rendered of [renderTerms(), renderPrivacyNotice()]) {
+      const first = rendered.id === 'terms' ? 'draft-1' : 'draft-2';
       expect(rendered.changeLog).toEqual([
         {
           version: rendered.version.label,
+          isDraft: true,
+          effectiveDate: null,
+          kind: 'change',
+          whatChanged: 'A draft, rewritten after it was reviewed.',
+          agreedWordingChanged: rendered.id === 'privacyNotice',
+          freshAgreementNeeded: false,
+        },
+        {
+          version: first,
           isDraft: true,
           effectiveDate: null,
           kind: 'first',
@@ -145,6 +164,115 @@ describe('the version of each thing a person agrees to', () => {
       label: '2027-01-10',
       isDraft: false,
       effectiveDate: '2027-01-24',
+    });
+  });
+
+  // The compliance review of the drafted text: for an approved version that
+  // is not yet in force, a page shows the new text and says "Version
+  // [label]. Takes effect on [date]. Until then version [previous] applies
+  // to people who joined before [publication date] ... People who join from
+  // today agree to this version." Everything in square brackets is here.
+  it('says when an approved version takes effect later than it was published, and which version applies until then', () => {
+    const first = { ...documentHistory.terms[0], version: '2026-12-05' } as const;
+    const later: DocumentHistory = {
+      ...documentHistory,
+      terms: [
+        { ...first, effectiveDate: '2026-12-05' },
+        { ...first, version: '2027-01-10', effectiveDate: '2027-01-24', kind: 'change' },
+      ],
+    };
+    const { version } = renderTerms({ sources: { history: later } });
+    expect(version).toEqual({
+      label: '2027-01-10',
+      isDraft: false,
+      publishedDate: '2027-01-10',
+      effectiveDate: '2027-01-24',
+      takesEffectLater: true,
+      previous: { label: '2026-12-05', effectiveDate: '2026-12-05' },
+      fingerprint: first.fingerprint,
+    });
+    // On which side of that day a page stands is for the page to say.
+    expect(versionStanding(version, '2027-01-10')).toBe('notYetInForce');
+    expect(versionStanding(version, '2027-01-23')).toBe('notYetInForce');
+    expect(versionStanding(version, '2027-01-24')).toBe('inForce');
+    expect(versionStanding(version, '2027-03-01')).toBe('inForce');
+
+    // The first approved version takes effect the day it is published, and has none before it.
+    const only = renderTerms({
+      sources: {
+        history: { ...documentHistory, terms: [{ ...first, effectiveDate: '2026-12-05' }] },
+      },
+    }).version;
+    expect(only).toMatchObject({
+      publishedDate: '2026-12-05',
+      takesEffectLater: false,
+      previous: null,
+    });
+    expect(versionStanding(only, '2026-12-05')).toBe('inForce');
+
+    // A draft was never published and never takes effect; the drafts before
+    // an approved version are not what applied before it.
+    const draft = renderTerms().version;
+    expect(draft).toMatchObject({
+      isDraft: true,
+      publishedDate: null,
+      effectiveDate: null,
+      takesEffectLater: false,
+      previous: null,
+    });
+    expect(versionStanding(draft, '2027-01-01')).toBe('draft');
+    expect(publishedDateOf({ version: 'draft-3' })).toBeNull();
+    expect(publishedDateOf({ version: '2026-12-05' })).toBe('2026-12-05');
+  });
+
+  describe('that changes something takes effect at least 14 days after the date it is named for', () => {
+    const first: DocumentVersion = {
+      ...documentHistory.terms[0],
+      version: '2026-12-05',
+      effectiveDate: '2026-12-05',
+    };
+    const next = (
+      kind: DocumentVersion['kind'],
+      effectiveDate: DocumentVersion['effectiveDate'],
+      version = '2027-01-10',
+    ): DocumentHistory => ({
+      ...documentHistory,
+      terms: [first, { ...first, version, effectiveDate, kind }],
+    });
+    const TOO_SOON =
+      'terms 2027-01-10: it changes something, so it takes effect at least 14 days after the date it is named for, which is 2027-01-24 or later';
+
+    it('is refused a day short, and on the day it is published', () => {
+      expect(versionHistoryProblems(next('change', '2027-01-23'))).toEqual([TOO_SOON]);
+      expect(versionHistoryProblems(next('change', '2027-01-10'))).toEqual([TOO_SOON]);
+    });
+
+    it('is accepted on the fourteenth day and after, across the end of a month and of a year', () => {
+      expect(versionHistoryProblems(next('change', '2027-01-24'))).toEqual([]);
+      expect(versionHistoryProblems(next('change', '2027-06-01'))).toEqual([]);
+      expect(versionHistoryProblems(next('change', '2027-01-07', '2026-12-24'))).toEqual([]);
+      expect(versionHistoryProblems(next('change', '2027-01-06', '2026-12-24'))).toEqual([
+        'terms 2026-12-24: it changes something, so it takes effect at least 14 days after the date it is named for, which is 2027-01-07 or later',
+      ]);
+      // February of a year that is not a leap year.
+      expect(versionHistoryProblems(next('change', '2027-03-06', '2027-02-20'))).toEqual([]);
+      expect(versionHistoryProblems(next('change', '2027-03-05', '2027-02-20'))).toHaveLength(1);
+    });
+
+    it('does not hold the first version, a correction, an urgent change or a draft to that', () => {
+      expect(versionHistoryProblems({ ...documentHistory, terms: [first] })).toEqual([]);
+      expect(versionHistoryProblems(next('correction', '2027-01-10'))).toEqual([]);
+      expect(versionHistoryProblems(next('urgentChange', '2027-01-11'))).toEqual([]);
+      // The real lists hold drafts of the kind `change`, with no date at all.
+      expect(documentHistory.terms[1]).toMatchObject({ version: 'draft-2', kind: 'change' });
+      expect(versionHistoryProblems()).toEqual([]);
+    });
+
+    it('is the number of days the documents promise, and follows it', () => {
+      expect(versionHistoryProblems(next('change', '2027-01-24'), 28)).toEqual([
+        'terms 2027-01-10: it changes something, so it takes effect at least 28 days after the date it is named for, which is 2027-02-07 or later',
+      ]);
+      expect(realSources.statedNumbers.changeNoticeDays).toBe(14);
     });
   });
 
@@ -201,7 +329,7 @@ describe('the version of each thing a person agrees to', () => {
         'terms 2026-12-05: the label is used twice',
         'terms 2026-12-05: the first version of the list, and only that one, is the first',
       ]);
-      const next = { ...approved, version: '2027-01-10', effectiveDate: '2027-01-10' } as const;
+      const next = { ...approved, version: '2027-01-10', effectiveDate: '2027-01-24' } as const;
       expect(
         versionHistoryProblems(
           withTerms({ ...approved, fingerprint: '' }, { ...next, kind: 'change' }),
@@ -225,8 +353,8 @@ describe('the fingerprint of a document', () => {
   describe('changes, and asks for a new version', () => {
     it('when one word of the privacy notice changes', () => {
       const changed = withEntry(
-        'site.privacy.inShort.email',
-        'The only thing we ask you for is your email address, truly.',
+        'site.privacy.inShort.age',
+        '{productName} is for people aged {minimumAge} or over, truly.',
       );
       expect(problemWith('privacyNotice', changed)).toContain(RAISE);
       // And of nothing else: the terms and the age declaration were not touched.
@@ -293,7 +421,7 @@ describe('the fingerprint of a document', () => {
       } satisfies Partial<DocumentSources>;
       expect(problemWith('privacyNotice', changed)).toContain(RAISE);
       expect(problemWith('terms', changed)).toContain(RAISE);
-      // The notice says nothing of the pilot ending; the terms do.
+      // The notice gives no number of days for the pilot ending; the terms do.
       const ending = {
         statedNumbers: { ...realSources.statedNumbers, pilotEndNoticeDays: 60 },
       } satisfies Partial<DocumentSources>;
@@ -308,7 +436,7 @@ describe('the fingerprint of a document', () => {
       );
       expect(message).toContain('packages/i18n/src/documents/versions.ts');
       expect(message).toContain("fingerprint: ''");
-      expect(message).toContain('Do not change the entry of draft-1');
+      expect(message).toContain('Do not change the entry of draft-2');
     });
   });
 
@@ -390,7 +518,7 @@ describe('the fingerprint of a document', () => {
 
   it('covers every entry a document is made of, and no entry that is another screen’s alone', () => {
     const noticeKeys = documentEntryKeys('privacyNotice');
-    for (const key of Object.keys(en) as MessageKey[]) {
+    for (const key of Object.keys(en) as DocumentMessageKey[]) {
       if (/^(site\.privacy\.|member\.signUp\.notice\.|country\.)/.test(key)) {
         expect(noticeKeys, key).toContain(key);
       }

@@ -85,6 +85,8 @@ cp deploy/settings.example.env deploy/settings.env
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `DOMAIN`                           | The bare domain. The member app and the API are at `app.DOMAIN`, the public site at `DOMAIN`, and `www.DOMAIN` redirects to `DOMAIN`. |
 | `PRODUCT_NAME`                     | The name the product runs under: on every page and screen, as the sender of its email and in the emails' text. See below.             |
+| `RESPONSIBLE_PERSON_NAME`          | The full legal name of the person who runs the service: the sign-up screen says it, and the terms and the privacy notice will.        |
+| `RESPONSIBLE_PERSON_CITY`          | The city in India where that person is based, for the same two documents. Neither of the two is told to the API. See below.           |
 | `CONTACT_EMAIL`                    | The address people write to. The member app shows it and every email ends with it.                                                    |
 | `CONTACT_REPLY_DAYS`               | Working days within which a reply can be expected, 1 to 99.                                                                           |
 | `HSTS_MAX_AGE`                     | Seconds a browser is told to use HTTPS only. Default 86400, one day; raise it once the first deployment is confirmed.                 |
@@ -138,6 +140,37 @@ places a person meets it:
 In each place the mechanism is the one `packages/i18n` documents: the lookup
 is created with a product name, and the catalogue's entry is the default.
 Nothing replaces text after the fact. No `EXPO_PUBLIC_` variable was added.
+
+### The person who runs the service
+
+The terms and the privacy notice name the person responsible for the
+service and the city in India where that person is based, and the member
+app's sign-up screen says the name. Both are settings of the build,
+`RESPONSIBLE_PERSON_NAME` and `RESPONSIBLE_PERSON_CITY`, **written nowhere in
+this repository**, and they travel as the product's name does, with one
+difference: the API is not told either, because no email says them. So
+neither is in the settings the web image carries for the API, in the
+server's list of setting names, or on the server at all.
+
+| Place                               | How the name gets there                                                                                                                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The member web app's sign-up screen | `tools/export-member.mjs` gives the build `RESPONSIBLE_PERSON_NAME`; `apps/member/app.config.ts` puts it into the configuration Expo compiles into the app, and `src/i18n.ts` reads it. |
+| The terms and the privacy notice    | `tools/export-site.mjs` gives the build both settings; the pages will render the documents with them (`@app/i18n/documents`). The pages are not built yet.                              |
+
+A build of the web image refuses, naming the setting and never its value: a
+missing name or city, and one that is not letters, full stops, apostrophes
+and hyphens in words joined by single spaces, of at most 100 characters
+(the rule is in `packages/i18n/src/responsible-person.ts`, which the code
+that renders the documents and the sign-up screen applies too). It also
+refuses a member export that does not hold the name it was given. A build
+that was given neither setting (a developer's machine, the tests, the Pages
+preview) shows the placeholders `[full name]` and `[city]`, which no
+deployment can show. The images CI tests are built with the made-up values
+`Asha Example Person` and `Example City`.
+
+The member export is also refused if it holds a sentence of the terms or of
+the privacy notice: the member app links to the two documents and does not
+carry their text (`requireNoDocumentWording` in `tools/check-export.mjs`).
 
 **What a build of the web image refuses**, naming the setting and never its
 value, because the deploy workflow's log is public:
@@ -197,17 +230,18 @@ under, the contact address and the server's address are written nowhere in
 it. They are held by two environments
 of the repository, which `PROVISIONING.md` (section G) has the founder create:
 
-| Environment      | Holds                                                                                                                                                                                          | Used by                                                             | Rules                                                                                            |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `pilot-settings` | Secrets `DOMAIN`, `PRODUCT_NAME`, `CONTACT_EMAIL`, `SERVER_ADDRESS`. Variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE`, the three `DOCUMENT_` versions and, optionally, the two minimum versions. | The `build` job of `deploy.yml`, and `monitor.yml`.                 | Only the branch `main`. No reviewer: neither job can wait for a person.                          |
-| `production`     | Secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else.                                                                                                               | The `deploy` job of `deploy.yml`, and nothing else in any workflow. | Only the branch `main`. The founder as the only required reviewer. No bypass for administrators. |
+| Environment      | Holds                                                                                                                                                                                                                                                | Used by                                                             | Rules                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `pilot-settings` | Secrets `DOMAIN`, `PRODUCT_NAME`, `RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`, `CONTACT_EMAIL`, `SERVER_ADDRESS`. Variables `CONTACT_REPLY_DAYS`, `HSTS_MAX_AGE`, the three `DOCUMENT_` versions and, optionally, the two minimum versions. | The `build` job of `deploy.yml`, and `monitor.yml`.                 | Only the branch `main`. No reviewer: neither job can wait for a person.                          |
+| `production`     | Secrets `DEPLOY_SSH_KEY`, `SERVER_HOST_KEY`, `SERVER_ADDRESS`, and nothing else.                                                                                                                                                                     | The `deploy` job of `deploy.yml`, and nothing else in any workflow. | Only the branch `main`. The founder as the only required reviewer. No bypass for administrators. |
 
 The job that builds, which checks out the repository and runs its code, is
 never inside the environment that holds the deploy key. No secret of the
 running service is in GitHub at all. `scripts/deploy-arrangement.test.mjs`
 fails if a job names the wrong environment or reads a secret that is not its
-own, and if anything but the `build` job reads `PRODUCT_NAME`: the name is a
-secret there only so that GitHub blanks it in the public logs. The repository variable `MONITORING` switches the monitoring workflow
+own, and if anything but the `build` job reads `PRODUCT_NAME`,
+`RESPONSIBLE_PERSON_NAME` or `RESPONSIBLE_PERSON_CITY`: each is a secret
+there only so that GitHub blanks it in the public logs. The repository variable `MONITORING` switches the monitoring workflow
 on; `FOUNDER_LOGIN`, optional, names who its issue is assigned to when that
 is not the repository's owner.
 
@@ -643,9 +677,11 @@ API_IMAGE=app-api:local WEB_IMAGE=app-web:localhost pnpm test:arrangement
 
 The web image is built for the domain `localhost`, with
 `PRODUCT_NAME=Pilot Name` (two words, so the build argument is quoted),
-`CONTACT_EMAIL=help@example.com` and `CONTACT_REPLY_DAYS=2`; the first lines
-of `test/images.test.mjs` give the commands. The tests look for exactly that
-name, and fail on an image built under another. For `test:arrangement` and
+`RESPONSIBLE_PERSON_NAME=Asha Example Person`,
+`RESPONSIBLE_PERSON_CITY=Example City`, `CONTACT_EMAIL=help@example.com` and
+`CONTACT_REPLY_DAYS=2`; the first lines of `test/images.test.mjs` give the
+commands. The tests look for exactly those two names, and fail on an image
+built under others. For `test:arrangement` and
 `test:one-origin` it must also be built with `DOCUMENT_TERMS_VERSION`,
 `DOCUMENT_PRIVACY_NOTICE_VERSION` and `DOCUMENT_AGE_DECLARATION_VERSION` (any
 values), or nobody can sign up in them.

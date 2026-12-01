@@ -19,6 +19,17 @@ export const statedNumbers = {
   handoverNoticeDays: 30,
   /** Members are told this many days before the pilot ends, where that is possible (decision 10). */
   pilotEndNoticeDays: 30,
+  /**
+   * A member whose membership is ended for no breach is told this many days
+   * ahead (the legal review of the drafted text, decided on 2026-11-30).
+   */
+  membershipEndNoticeDays: 14,
+  /**
+   * Within this many days we do what a person asks about their details, or
+   * tell them why we cannot (the compliance review of the drafted text,
+   * decided on 2026-11-30).
+   */
+  requestAnswerDays: 30,
 } as const;
 
 /** The name of one of those numbers, which is also the placeholder an entry uses for it. */

@@ -67,17 +67,40 @@ for the tool that builds a deployment and for the API alike:
 The catalogue's own name is held to the same form: the API's tests fail
 when it would not pass, since it is what a developer's service sends under.
 
+## The person responsible
+
+The terms and the privacy notice name the person who runs the service and
+the city in India where that person is based, and the member app's sign-up
+screen says the name (`member.signUp.notice.who`), because the sentence a
+person agrees to there names only a product. Both are **settings of the
+build, written nowhere in this repository**: `RESPONSIBLE_PERSON_NAME` and
+`RESPONSIBLE_PERSON_CITY`.
+
+`src/responsible-person.ts` decides what a supplied one may be, once, for
+the tool that builds a deployment (`deploy/tools/settings.mjs`), for the
+code that renders the documents and for the sign-up screen: letters in any
+script with full stops, apostrophes and hyphens, in words joined by single
+spaces, at most 100 characters. `responsiblePersonNameOrPlaceholder` gives
+the name a build supplied, or `[full name]`: a developer's machine, the
+tests and the Pages preview show the placeholder, and a deployment's build
+refuses to go on without the two settings, so the placeholder reaches
+nobody who is asked to agree to anything. The member app reads the name as
+it reads the product's: `apps/member/app.config.ts` puts the build's
+setting into the configuration Expo compiles into the app, and
+`apps/member/src/i18n.ts` reads it there. The API is told neither.
+
 ## Entry points
 
 ### `@app/i18n`
 
-| Export                                                                                                                                        | What it is                                                                                                                                                                                                                                                      |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createTranslator(requested?, catalogues?, settings?)`                                                                                        | Returns `{ locale, t }`. `t(key, params?)` gives the wording for a key with `{name}` placeholders filled in. `locale` is the supported locale that was matched, for the declared page language. `settings.productName` is the name a build supplies; see above. |
-| `productNameProblem`, `isCatalogueProductName`, `PRODUCT_NAME_SETTING`, `PRODUCT_NAME_MAX_LENGTH`, `PRODUCT_NAME_RULE`                        | What a supplied product name may be, and the name of the setting it is read from.                                                                                                                                                                               |
-| `resolveLocale(requested, catalogues?)`                                                                                                       | Matches a language tag, or a list of them in order of preference, to a supported locale. `hi-IN` matches `hi`. No match gives `en`.                                                                                                                             |
-| `en`, `catalogues`, `fallbackLocale`                                                                                                          | The English catalogue, all shipped catalogues, and `'en'`.                                                                                                                                                                                                      |
-| `MessageKey`, `Catalogue`, `Catalogues`, `Locale`, `MessageParams`, `Translator`, `TranslatorSettings`, `LocaleRequest`, `ProductNameProblem` | Types. `MessageKey` is the union of every key, so a mistyped key is a compile error.                                                                                                                                                                            |
+| Export                                                                                                                                                                                                   | What it is                                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createTranslator(requested?, catalogues?, settings?)`                                                                                                                                                   | Returns `{ locale, t }`. `t(key, params?)` gives the wording for a key with `{name}` placeholders filled in. `locale` is the supported locale that was matched, for the declared page language. `settings.productName` is the name a build supplies; see above. |
+| `productNameProblem`, `isCatalogueProductName`, `PRODUCT_NAME_SETTING`, `PRODUCT_NAME_MAX_LENGTH`, `PRODUCT_NAME_RULE`                                                                                   | What a supplied product name may be, and the name of the setting it is read from.                                                                                                                                                                               |
+| `responsiblePersonDetailProblem`, `responsiblePersonNameOrPlaceholder`, `RESPONSIBLE_PERSON_NAME_SETTING`, `RESPONSIBLE_PERSON_CITY_SETTING`, the two `…_PLACEHOLDER`s, `RESPONSIBLE_PERSON_DETAIL_RULE` | The name and city of the person who runs the service, as settings of a build: what a supplied one may be, and what is shown without one. See [The person responsible](#the-person-responsible).                                                                 |
+| `resolveLocale(requested, catalogues?)`                                                                                                                                                                  | Matches a language tag, or a list of them in order of preference, to a supported locale. `hi-IN` matches `hi`. No match gives `en`.                                                                                                                             |
+| `en`, `catalogues`, `fallbackLocale`                                                                                                                                                                     | The English catalogue, all shipped catalogues, and `'en'`.                                                                                                                                                                                                      |
+| `MessageKey`, `Catalogue`, `Catalogues`, `Locale`, `MessageParams`, `Translator`, `TranslatorSettings`, `LocaleRequest`, `ProductNameProblem`                                                            | Types. `MessageKey` is the union of every key, so a mistyped key is a compile error.                                                                                                                                                                            |
 
 ### `@app/i18n/facts`
 
@@ -89,8 +112,10 @@ It and `@app/i18n/documents` are the only parts of this package that import
 ### `@app/i18n/documents`
 
 See [The terms and the privacy notice](#the-terms-and-the-privacy-notice).
-It imports the facts, so it is for the site that renders the pages and for
-tools, not for the member app.
+It imports the facts and holds the whole text of both documents, so it is
+for the site that renders the pages and for tools, **not for the member
+app**: see [What the member app does not
+carry](#what-the-member-app-does-not-carry).
 
 ## Example
 
@@ -271,17 +296,37 @@ change them by hand in `apps/api/.env.example` and
 
 ## The terms and the privacy notice
 
-Both documents are entries of the catalogue, in sections: `site.terms.*` and
-`site.privacy.*`. `src/documents/` arranges them and fills in every number,
-company and place, so a page lays out what it is given and holds no wording
-and no number of its own. The pages themselves are not built yet.
+Both documents are entries of a catalogue of their own, in sections:
+`site.terms.*` and `site.privacy.*`, in `src/documents/en.ts`.
+`src/documents/` arranges them and fills in every number, company and
+place, so a page lays out what it is given and holds no wording and no
+number of its own. The pages themselves are not built yet.
+
+**The privacy notice is one page in three parts**, and a rendered section
+says which it belongs to (`section.part`):
+
+| Part       | What it is                                                                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `summary`  | "In short": eight lines that are honest on their own.                                                                                                                                                                          |
+| `main`     | Who is responsible, what is kept (one paragraph, a sentence for each group of the inventory), and so on to what a person agrees to when they join. Held to 1,500 words, so it says what a person most needs of each matter.    |
+| `fullList` | "The full list" (`partHeadings.fullList`): every record item by item with why it is kept, and under headings of their own the detail the main part leaves to it. Nothing was left out of the notice to make the main part fit. |
+
+The terms are one `main` part.
 
 ```ts
 // examples/documents.ts
 // The terms and the privacy notice are rendered for a page to lay out. The
 // page gives the settings of its build; whatever is missing is shown as a
 // placeholder in square brackets and named, and the page is then a draft.
-import { documentVersionVariables, renderPrivacyNotice, renderTerms } from '@app/i18n/documents';
+import type { RenderedDocument } from '@app/i18n/documents';
+import {
+  documentParts,
+  documentVersionVariables,
+  documentWordCount,
+  renderPrivacyNotice,
+  renderTerms,
+  versionStanding,
+} from '@app/i18n/documents';
 import { factsToConfirm } from '@app/i18n/facts';
 
 /** The settings of the build that renders the pages, such as its environment. */
@@ -306,26 +351,75 @@ export function documentsFor(settings: Readonly<Record<string, string | undefine
   };
 }
 
-/** Each section has an `id` for a link, a heading, and blocks in the order they are read. */
-export function headingsOf(document: ReturnType<typeof renderTerms>): string[] {
-  return document.sections.map((section) => `#${section.id} ${section.heading}`);
+/**
+ * The parts of a document, for a page to set apart: the notice's summary
+ * ("In short"), its main part, and "The full list", which has a heading of
+ * its own. The terms are one main part. Each section has an `id` for a
+ * link, a heading, and blocks in the order they are read.
+ */
+export function partsOf(document: RenderedDocument) {
+  return documentParts
+    .map((part) => ({
+      part,
+      heading: document.partHeadings[part] ?? null,
+      sections: document.sections.filter((section) => section.part === part),
+      words: documentWordCount(document, part),
+    }))
+    .filter(({ sections }) => sections.length > 0);
 }
 
-/** `{ DOCUMENT_TERMS_VERSION: 'draft-1', … }`: what a deployment's settings are given. */
+/**
+ * The paragraphs and list entries of a draft that rest on a fact nobody has
+ * confirmed yet. Each already says so in its own text, with "[to be
+ * confirmed]" after the sentence or a placeholder in square brackets; a
+ * page may set them apart as well.
+ */
+export function unconfirmedTextOf(document: RenderedDocument): string[] {
+  return document.sections
+    .flatMap((section) => section.blocks)
+    .flatMap((block) =>
+      block.kind === 'paragraph' ? [block] : block.kind === 'list' ? block.items : [],
+    )
+    .filter((entry) => entry.toConfirm !== undefined)
+    .map((entry) => entry.text);
+}
+
+/**
+ * How a page words the line under the title: nothing in force for a draft;
+ * "in force since" a date; or, for a version that was approved and
+ * published and takes effect later, when it takes effect and which version
+ * applies until then.
+ */
+export function standingOf(document: RenderedDocument, today: `${number}-${number}-${number}`) {
+  const { version } = document;
+  return {
+    standing: versionStanding(version, today),
+    version: version.label,
+    takesEffectOn: version.effectiveDate,
+    publishedOn: version.publishedDate,
+    untilThen: version.previous?.label ?? null,
+  };
+}
+
+/** `{ DOCUMENT_TERMS_VERSION: 'draft-2', … }`: what a deployment's settings are given. */
 export const versionsForADeployment = documentVersionVariables();
 ```
 
-| Export                                                                                                    | What it is                                                                                                                                                                                                                                                        |
-| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `renderPrivacyNotice(options?)`, `renderTerms(options?)`                                                  | A `RenderedDocument`: `title`, `version` (`label`, `isDraft`, `effectiveDate`, `fingerprint`), `changeLog`, `sections` (each an `id`, a `heading` and `blocks`), `placeholders`, `factIds` and `unconfirmedFacts`. `options.settings` is the build's environment. |
-| `Block`                                                                                                   | A `paragraph`, a `subheading`, a `list` (items with `text` and sometimes a `term`), or a `quotation` (words shown elsewhere in the product, repeated exactly).                                                                                                    |
-| `documentLines(document)`, `documentWordCount(document)`                                                  | The body as plain text, a line for the title, each heading, paragraph and list entry; and how many words that is.                                                                                                                                                 |
-| `readDocumentDetails(settings)`, `documentDetailSettings`, `documentDetailPlaceholders`                   | The details of the person responsible, the setting each is read from, and what is shown in place of a missing one.                                                                                                                                                |
-| `privacyNoticeFactIds`, `termsFactIds`                                                                    | The deployment facts each text depends on: exactly these. Pass them to `factsToConfirm`.                                                                                                                                                                          |
-| `documentHistory`, `documentVersions()`, `documentVersionVariables()`, `currentVersion`, `isDraftVersion` | The versions, held with the text, and the settings a deployment is given.                                                                                                                                                                                         |
-| `documentFingerprintInput(document)`, `versionProblem(document, fingerprint)`                             | What a fingerprint is taken of, and whether a fingerprint is the current version's.                                                                                                                                                                               |
-| `statedNumbers`                                                                                           | The numbers the documents promise that are neither a period of the contract nor a fact: the age, and the days of notice.                                                                                                                                          |
-| `forbiddenClaims`, `claimsIn(text)`                                                                       | The claims neither document may make, and which of them a text contains.                                                                                                                                                                                          |
+| Export                                                                                                                                | What it is                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `renderPrivacyNotice(options?)`, `renderTerms(options?)`                                                                              | A `RenderedDocument`: `title`, `version`, `changeLog`, `sections` (each an `id`, a `part`, a `heading` and `blocks`), `partHeadings`, `placeholders`, `factIds`, `unconfirmedFacts` and `toConfirmMarker`. `options.settings` is the build's environment.                    |
+| `documentParts`, `DocumentPart`                                                                                                       | `summary`, `main`, `fullList`: the parts a document is read in.                                                                                                                                                                                                              |
+| `Block`                                                                                                                               | A `paragraph`, a `subheading`, a `list` (items with `text` and sometimes a `term`), or a `quotation` (words shown elsewhere in the product, repeated exactly). A paragraph and a list item carry `toConfirm` while a sentence in them rests on an unconfirmed fact.          |
+| `RenderedVersion`, `versionStanding(version, today)`, `publishedDateOf`                                                               | The version a document is at: its label, whether it is a draft, the day it was published and the day it takes effect, whether that is later, and the approved version before it. `versionStanding` says whether it is a draft, in force, or not yet in force on a given day. |
+| `countWords(text)`, `documentWordCount(document, part?)`, `documentLines(document, part?)`                                            | The counting rule, the count of a document or of one part, and the lines that are counted. See below.                                                                                                                                                                        |
+| `documentSentences(document, part?)`, `longestSentence(document)`, `documentLimits`                                                   | The sentences of a document, the longest one, and the limits the tests hold.                                                                                                                                                                                                 |
+| `readDocumentDetails(settings)`, `documentDetailSettings`, `documentDetailPlaceholders`                                               | The details of the person responsible, the setting each is read from, and what is shown in place of a missing one.                                                                                                                                                           |
+| `privacyNoticeFactIds`, `termsFactIds`                                                                                                | The deployment facts each text depends on: exactly these. Pass them to `factsToConfirm`.                                                                                                                                                                                     |
+| `documentHistory`, `documentVersions()`, `documentVersionVariables()`, `currentVersion`, `isDraftVersion`, `versionHistoryProblems()` | The versions, held with the text, the settings a deployment is given, and what is wrong with the lists of versions.                                                                                                                                                          |
+| `documentFingerprintInput(document)`, `versionProblem(document, fingerprint)`                                                         | What a fingerprint is taken of, and whether a fingerprint is the current version's.                                                                                                                                                                                          |
+| `statedNumbers`                                                                                                                       | The numbers the documents promise that are neither a period of the contract nor a fact: the age, the days of notice, the days within which a request is answered.                                                                                                            |
+| `forbiddenClaims`, `claimsIn(text)`                                                                                                   | The claims neither document may make, and which of them a text contains.                                                                                                                                                                                                     |
+| `documentsEn`, `documentCatalogues`, `DocumentMessageKey`                                                                             | The documents' own entries; the catalogues the documents are rendered from, which are the product's and those together; and the union of every key of both.                                                                                                                  |
 
 **The details of the person responsible** (full name, city, contact address,
 working days to reply) and the product's name are settings of the build that
@@ -339,34 +433,131 @@ this repository. A build without one shows `[full name]`, `[city]`,
 
 - write a digit: every number is a constant of `@app/contract`, a fact, one
   of `statedNumbers` or a setting;
-- say again what a screen says: the short notice, the consent sentence, the
-  age declaration and the delete screen's paragraphs are rendered from the
-  entries those screens show;
+- say again what a screen says: the consent sentence, the age declaration
+  and the delete screen's paragraphs are rendered from the entries those
+  screens show. (The short notice of the sign-up screen is no longer
+  repeated in the notice; a copy of that screen is kept with each version.);
 - state a fact except through `@app/i18n/facts`: a sentence that says
-  something is so is tied to its fact (`holds` in `rendering.ts`), is
-  written as expected while the fact is to confirm, and stops the rendering
-  once the fact says otherwise. A fact that is not known is shown as
-  `[… to be confirmed]`;
+  something is so is tied to its fact (`holds` and `resting` in
+  `rendering.ts`), is written as expected while the fact is to confirm, and
+  stops the rendering once the fact says otherwise;
 - make one of the claims in `claims.ts`.
 
-"What we keep" and what becomes of each thing when an account is deleted
-are rendered from the inventory. A new item, purpose, place or outcome
-there needs its entry under `site.privacy.item.*`, `.purpose.*`, `.place.*`
-or `.outcome.*`, or the package does not compile.
+The summary of what is kept, the item-by-item list and what becomes of each
+record when an account is deleted are rendered from the inventory. A new
+item, purpose, place, outcome or group there needs its entry under
+`site.privacy.item.*`, `.purpose.*`, `.place.*`, `.outcome.*` or `.group.*`,
+or the package does not compile.
 
-**Versions.** `src/documents/versions.ts` holds each version with a
-fingerprint of its text: the entries, the periods, the facts and the text
-as rendered, without the product's name or the details above.
-`test/document-versions.test.ts` fails with "raise the version" when the
-text changes and the version does not. To change a text: change it; add an
-entry at the end of the document's list with a new version and
-`fingerprint: ''`; run the tests, which then give the fingerprint to store.
-A version whose label begins with `draft` is a draft, and all three are
-drafts until the founder approves the text.
+### How a draft shows what is not confirmed
 
-**Not done yet:** the rendered privacy notice is about 2,700 words and the
-spec's limit is 1,300. `test/documents.test.ts` holds it to its present
-length and lists the limit as to do.
+A sentence that rests on a fact nobody has confirmed yet must not read as
+plain fact. So while a fact is to confirm:
+
+- **the text says so itself.** Each sentence that rests on the fact is
+  followed by `[to be confirmed]` (the document's `toConfirmMarker`, the
+  entry `site.privacy.toConfirm.sentence`). Where the value is not known at
+  all, the sentence holds a placeholder instead, such as `[for a time to be
+confirmed]`, and gets no second mark. It is ordinary text in square
+  brackets, so a person sees it whatever they read the page with, and a
+  page has to do nothing for that;
+- **the block names the facts**: a paragraph, and a list item, has
+  `toConfirm`, the names of those facts, so that a page can set the block
+  apart as well;
+- **the rendering refuses** a fact that is to confirm and marks no
+  sentence: whoever writes a sentence that reads a fact wraps it in
+  `rendering.resting([...facts], text)`.
+
+`unconfirmedFacts` lists what stands between a document and publication,
+as before. A document that can be published has no mark, no placeholder
+and an empty list. The markers are not counted as words.
+
+A period that a company may never state can be **confirmed as not stated**:
+the value `{ stated: false }`. The notice then says "The hosting company
+does not say how long." in place of "Kept for 7 days.", and the fact no
+longer holds publication up. That sentence names the hosting company, so it
+is allowed only for a record that is in its systems, and only where the
+entry gives the period a sentence of its own (`{kept}`).
+
+### How the words are counted
+
+One rule, in one function, `countWords`: **a word is anything between
+spaces that holds a letter or a digit.** An email address, a number,
+"do-not-send" and "[full" are one word each; a dash standing alone is none.
+
+`documentWordCount(document, part?)` counts the lines of
+`documentLines(document, part?)`:
+
+- of a whole document: its title, the heading a part has of its own ("The
+  full list"), each section's heading, each sub-heading, paragraph, list
+  entry (with the name it starts with) and quotation;
+- of one part: the same without the title, which belongs to no part;
+- never the version line, the list of what changed or a draft statement,
+  which belong to the page;
+- never the `[to be confirmed]` after a sentence of a draft; a placeholder
+  such as `[full name]` is counted as the words it is.
+
+A longer name makes a longer document, so the tests hold each limit twice:
+with placeholders, and with made-up details of a three-word name and a
+two-word product name. `documentLimits` are the limits:
+
+| Limit                | Words |                                                                                                                                                             |
+| -------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `noticeMainWords`    | 1,500 | The main part of the notice.                                                                                                                                |
+| `noticeSummaryWords` | 160   | "In short". **Planned: 130.** Its eight decided lines come to 155.                                                                                          |
+| `noticeWords`        | 3,700 | The whole notice: the size it was measured at, rounded up to the next hundred.                                                                              |
+| `termsWords`         | 1,000 | The terms. **Planned: 900.** The wording the reviews decided comes to 959.                                                                                  |
+| `sentenceWords`      | 60    | The longest sentence of either. **Aimed at: 35.** Nine sentences of the notice are longer; the longest is a list written as one line. The terms keep to 35. |
+
+The two planned numbers that are not met are listed as to do in
+`test/documents.test.ts`: none of the decided wording was cut to meet them.
+
+### Versions
+
+`src/documents/versions.ts` holds each version with a fingerprint of its
+text: the entries, the periods, the facts and the text as rendered, without
+the product's name or the details above. `test/document-versions.test.ts`
+fails with "raise the version" when the text changes and the version does
+not. To change a text: change it; add an entry at the end of the document's
+list with a new version and `fingerprint: ''`; run the tests, which then
+give the fingerprint to store. A version whose label begins with `draft` is
+a draft, and all three are drafts until the founder approves the text.
+
+When a text is approved, the order matters, because the label is part of
+what is fingerprinted: give the entry its dated label; store the
+fingerprint the test then gives; have the founder read that build; and only
+then record the approval, naming that version and that fingerprint.
+
+**The date in a label is the day the version is published**, which is the
+day members are told of a change. So an approved version of the kind
+`change` must take effect at least 14 days later (`changeNoticeDays`):
+`versionHistoryProblems()` refuses one that would not. The first version, a
+`correction` of spelling or layout and an `urgentChange` are not held to
+that. Between the two days the rendered `version` has `takesEffectLater:
+true`, with `publishedDate`, `effectiveDate` and `previous`, the approved
+version that applies until then: a page shows the new text and says when it
+takes effect, which version applies until then to people who joined before
+it was published, and that people who join from that day agree to the new
+one, which is what the service already serves them.
+
+### What the member app does not carry
+
+The member app imports `@app/i18n` and nothing else of this package. The
+text of the two documents is longer than everything else the product says,
+and the member web app is already heavier than its budget, so:
+
+- the documents' entries are not in `src/en.ts` but in
+  `src/documents/en.ts`, which only `@app/i18n/documents` imports;
+- `createTranslator` is typed by the catalogues it is given, so the
+  documents are rendered from `documentCatalogues` (the product's entries
+  and the documents' together) with keys of their own, `DocumentMessageKey`;
+- `apps/member/e2e/bundle.spec.ts` fails if a sentence of either document
+  is in the member web export, and the web image's build refuses such an
+  export (`requireNoDocumentWording` in `deploy/tools/check-export.mjs`).
+
+**Never import `@app/i18n/documents` or `@app/i18n/facts` in the member
+app.** A screen that must say what a document says takes the entry both
+show from `src/en.ts`, as the sign-up and delete screens do.
 
 ## The privacy notice's facts
 
@@ -411,7 +602,11 @@ export const stillToConfirm = factsToConfirm().map(
 Every entry of `deploymentFacts` has four things:
 
 - **a value**, typed by its kind: a length of time, a company's name, a
-  country, a place, or whether something is so. `null` means it is not known;
+  country, a place, whether something is so, or what a company's terms say
+  it does with what we give it. `null` means it is not known. A length of
+  time can also be `{ stated: false }`: the company was asked, or its pages
+  were read, and it gives no period. That is an answer, so such a fact is
+  not also marked to confirm;
 - **a source**: what was read. A file of this repository, a company's page
   named in words (never as an address), a decision in a change's
   `design.md`, or, where nothing better exists, the record of where data
@@ -426,7 +621,9 @@ been observed on a running service.
 
 `factsToConfirm()` lists the facts that are still to confirm. **The notice
 cannot be approved or published while a fact it depends on is one of them.**
-Nothing enforces that yet: no page is built from these facts today. With no
+A draft marks every sentence that rests on one (see [How a draft shows what
+is not confirmed](#how-a-draft-shows-what-is-not-confirmed)). Nothing stops
+a build yet: no page is built from these facts today. With no
 argument the function looks at every fact, which is the safe answer; it also
 takes the names of the facts a text really uses, which for the notice is
 `privacyNoticeFactIds` of `@app/i18n/documents`.
@@ -442,7 +639,12 @@ about a week" on the delete screen and `backups.retention`.
 **To change a fact:** read its source again; change the value and the date
 together; remove `toConfirm` only when the person it names has confirmed it,
 and take its line out of the list in `test/facts.test.ts` in the same
-change. **To add one:** write what is known, with its source and date. If
+change. A fact taken from the provisioning checklist, and not from a real
+account, stays to confirm until the founder has read it on that account
+(`host.region`, `dnsCompany.receivesMemberData`). **At every new version of
+the notice**, read again what a company's pages say and what is known of
+the Data Protection Board (`dataProtectionBoard.knownToTakeComplaints`),
+and change the date with it. **To add one:** write what is known, with its source and date. If
 it is not known, write `value: null` with a `toConfirm`. Never guess, and
 never write the real domain, the server's address, the contact address, the
 founder's name or the name a deployment runs under.
@@ -452,12 +654,17 @@ founder's name or the name a deployment runs under.
 Each item of `inventory` is one kind of record. Nothing in it is wording and
 nothing in it is a number:
 
-- every name (the item, each thing it `holds`, a purpose, a place) is an
-  identifier. The sentence a person reads will be a catalogue entry written
-  against those names;
+- every name (the item, each thing it `holds`, a purpose, a place, the
+  group of the summary it belongs to) is an identifier. The sentence a
+  person reads is a catalogue entry written against those names;
 - every length of time is a reference, to a constant of `@app/contract` or
   to a fact, under the name the item's catalogue entry will use as its
   placeholder: the entry for `sessions` can say `{idleDays}`.
+
+An item says where it is kept. Two places are in no company's systems, and
+an item kept there names no company: the person's own browser, and the
+founder's own notes (`ownNotes`: the list of requests, on paper or in a
+file of the founder's own, never in a service).
 
 **To store something new, change the inventory first.** Add a name to the
 `holds` of the item it belongs to, or add an item. The API's test
@@ -474,23 +681,27 @@ no company here.
 
 ### Where the tests are
 
-| Test                                    | What it holds                                                                                                                                                                      |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/facts.test.ts`                    | Every fact has a source and a date; every "to confirm" says who; the companies and the inventory fit together; a number stated in two places is the same in both.                  |
-| `test/documents.test.ts`                | The two documents as rendered: their sections, what the notice must say, the words shared with the screens, the facts the notice uses, the terms and personal data, their lengths. |
-| `test/document-versions.test.ts`        | The versions and their fingerprints: a changed word, period or fact asks for a new version; the product's name does not.                                                           |
-| `test/document-claims.test.ts`          | Neither document makes one of the claims in `src/documents/claims.ts`.                                                                                                             |
-| `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists.  |
-| `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                              |
-| `apps/api/test/email-companies.test.ts` | Every email sender but the development one has a company.                                                                                                                          |
-| `apps/api/test/stated-periods.test.ts`  | Each period of `contractPeriods` is the one the API expires and purges by.                                                                                                         |
+| Test                                    | What it holds                                                                                                                                                                                                                                            |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/facts.test.ts`                    | Every fact has a source and a date; every "to confirm" says who; the companies and the inventory fit together; a number stated in two places is the same in both.                                                                                        |
+| `test/documents.test.ts`                | The two documents as rendered: the notice's three parts, what each must say, the words shared with the screens, the facts the notice uses and how a draft marks the unconfirmed ones, the terms and personal data, how words are counted and the limits. |
+| `test/responsible-person.test.ts`       | What a supplied name or city of the person responsible may be, and that the documents refuse exactly what the build tool refuses.                                                                                                                        |
+| `apps/member/e2e/bundle.spec.ts`        | The member web export holds no sentence of either document.                                                                                                                                                                                              |
+| `test/document-versions.test.ts`        | The versions and their fingerprints: a changed word, period or fact asks for a new version; the product's name does not. A version that changes something takes effect 14 days or more after it is published.                                            |
+| `test/document-claims.test.ts`          | Neither document makes one of the claims in `src/documents/claims.ts`.                                                                                                                                                                                   |
+| `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists.                                                                        |
+| `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                                                                                                    |
+| `apps/api/test/email-companies.test.ts` | Every email sender but the development one has a company.                                                                                                                                                                                                |
+| `apps/api/test/stated-periods.test.ts`  | Each period of `contractPeriods` is the one the API expires and purges by.                                                                                                                                                                               |
 
 ## Adding wording
 
 Add the key and its English text to `src/en.ts`. Keys are grouped by surface
-and screen. An entry of the terms or the privacy notice is a change to what
-people are told: see [The terms and the privacy
-notice](#the-terms-and-the-privacy-notice) first. Use `{productName}` instead of writing a product name, the
+and screen. An entry of the terms or the privacy notice goes in
+`src/documents/en.ts`, never in `src/en.ts`, and is a change to what people
+are told: see [The terms and the privacy
+notice](#the-terms-and-the-privacy-notice) first; its placeholders are
+listed in `documentMessagePlaceholders` of `test/placeholders.ts`. Use `{productName}` instead of writing a product name, the
 catalogue's or any other, and a
 `{name}` placeholder for any value the screen supplies; list that placeholder
 in `test/placeholders.ts` and in the table above. For a sentence with a

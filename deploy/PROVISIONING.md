@@ -419,14 +419,16 @@ environment**.
    branches and tags**, rule `main`. **No** required reviewers: the job
    that builds the images and the check that runs every 15 minutes both
    read it, and neither can wait for a person.
-10. Four **environment secrets**:
+10. Six **environment secrets**:
 
-    | Name             | Value                                                                                                            |
-    | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
-    | `DOMAIN`         | the holding domain, bare and in lower case: no `https://`, no `www.`, no `app.`                                  |
-    | `PRODUCT_NAME`   | the name the pilot runs under, written as people should read it: the same word as the holding domain (see below) |
-    | `CONTACT_EMAIL`  | the address of the contact mailbox                                                                               |
-    | `SERVER_ADDRESS` | the server's address from step C.1                                                                               |
+    | Name                      | Value                                                                                                            |
+    | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+    | `DOMAIN`                  | the holding domain, bare and in lower case: no `https://`, no `www.`, no `app.`                                  |
+    | `PRODUCT_NAME`            | the name the pilot runs under, written as people should read it: the same word as the holding domain (see below) |
+    | `RESPONSIBLE_PERSON_NAME` | your full legal name, as the terms and the privacy notice will show it (see below)                               |
+    | `RESPONSIBLE_PERSON_CITY` | the city in India where you are based, as those documents will show it                                           |
+    | `CONTACT_EMAIL`           | the address of the contact mailbox                                                                               |
+    | `SERVER_ADDRESS`          | the server's address from step C.1                                                                               |
 
     **The name** is what every page of the site and every screen of the app
     says, the name the sign-in emails come from, and the name in their text.
@@ -446,6 +448,18 @@ environment**.
     repository's logs are public. If you tell the assistant the name, the
     assistant must still never write it down.
 
+    **Your own name and city** are what the terms and the privacy notice
+    give as the person responsible for the service, and the sign-up screen
+    says the name where a person is about to agree to something. Each may
+    hold letters, full stops, apostrophes and hyphens, in words joined by
+    single spaces, and 100 characters at the most. A build without either
+    stops and says which is missing, without repeating what you typed; it
+    never shows the placeholder `[full name]` or `[city]` to anyone. Like
+    the pilot's name, **each is typed here and nowhere else**, and is a
+    secret only so that GitHub blanks it in the public logs: everyone who
+    reads the two documents will read both. No home address is entered
+    anywhere.
+
     `SERVER_ADDRESS` is entered twice on purpose: in `production`, where the
     deploy uses it to reach the server, and here, where the monitoring check
     uses it. The monitoring check must never be given `production`.
@@ -457,8 +471,8 @@ environment**.
     | ---------------------------------- | --------------------------------------------------------- |
     | `CONTACT_REPLY_DAYS`               | the working days within which you answer, for example `3` |
     | `HSTS_MAX_AGE`                     | `86400`                                                   |
-    | `DOCUMENT_TERMS_VERSION`           | `draft-1`                                                 |
-    | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | `draft-2`                                                 |
+    | `DOCUMENT_TERMS_VERSION`           | `draft-2`                                                 |
+    | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | `draft-3`                                                 |
     | `DOCUMENT_AGE_DECLARATION_VERSION` | `draft-1`                                                 |
 
     The three draft values are for your own first sign-up only. Nobody

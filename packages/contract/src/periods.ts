@@ -32,8 +32,17 @@ export const INVITATION_LIFETIME_DAYS = 14;
 /** For how many days an invitation's record is kept after it was used or expired. */
 export const INVITATION_RETENTION_DAYS = 30;
 
-/** For how many hours, at most, a code that was never used stays stored, with the address it was sent to. */
+/**
+ * For how many hours, at most, a code that was never used stays stored, with
+ * the address it was sent to. It means "gone within this many hours", which
+ * is what people are told: the API's purge deletes such a code well before
+ * that, so that none is ever stored this long.
+ */
 export const PENDING_CODE_RETENTION_HOURS = 24;
 
-/** For how many hours, at most, a count kept to limit requests stays stored. */
+/**
+ * For how many hours, at most, a count kept to limit requests stays stored.
+ * Like the period above it means "gone within this many hours", and the
+ * purge deletes a count well before that.
+ */
 export const LIMIT_COUNT_RETENTION_HOURS = 24;

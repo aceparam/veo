@@ -35,6 +35,11 @@ export interface RunningArrangement {
    * the screens and the emails must say in place of the message catalogue's.
    */
   readonly productName: string;
+  /**
+   * The name of the person who runs the service, which the web image under
+   * test was built with, made up like the other: the sign-up screen says it.
+   */
+  readonly responsibleName: string;
   readonly httpPort: number;
   readonly httpsPort: number;
   /** The file holding the web server's own certificate authority. */

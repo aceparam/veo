@@ -6,7 +6,7 @@ import {
 } from '@app/contract';
 import { describe, expect, it } from 'vitest';
 
-import type { Company, Fact, InventoryItem } from '../src/facts/index.ts';
+import type { Company, Fact, InventoryItem, StoragePlace } from '../src/facts/index.ts';
 import {
   companies,
   companyProblems,
@@ -21,8 +21,11 @@ import {
   inventory,
   inventoryProblems,
   itemsHeldBy,
+  placesWithoutACompany,
   resolvePeriod,
   settingPeriod,
+  storagePlaces,
+  summaryGroups,
 } from '../src/facts/index.ts';
 import { en } from '../src/index.ts';
 
@@ -123,6 +126,27 @@ describe('every deployment fact', () => {
     }
   });
 
+  it('can say that a company states no period, which is an answer and so is not also to confirm', () => {
+    const answered = {
+      ...confirmed,
+      value: { stated: false },
+    };
+    expect(factProblems(withFact('backups.retention', answered))).toEqual([]);
+    const both = { ...deploymentFacts['databaseLog.retention'], value: { stated: false } };
+    expect(factProblems(withFact('databaseLog.retention', both))).toEqual([
+      'databaseLog.retention says the company states no period and is still marked to confirm: it is one or the other',
+    ]);
+    // Until somebody has an answer, the value is nothing at all.
+    for (const name of [
+      'databaseLog.retention',
+      'host.networkLogRetention',
+      'hostConsole.recording',
+    ] as const) {
+      expect(deploymentFacts[name].value, name).toBeNull();
+      expect(deploymentFacts[name].toConfirm.what, name).toContain('{ stated: false }');
+    }
+  });
+
   it('holds no address of a person, a site or a machine', () => {
     const text = JSON.stringify({ deploymentFacts, companies, inventory });
     expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.[a-z]{2,}/i);
@@ -175,17 +199,23 @@ describe('a fact that is still to confirm', () => {
         ({ fact, toConfirm }) => `${fact}: ${toConfirm.by}, ${toConfirm.tasks.join(' and ')}`,
       ),
     ).toEqual([
+      // What the checklist plans, until the founder has read it on the real account.
+      'host.region: founder, 5.2',
       'host.dataStaysInRegion: founder, 1.7',
       'host.networkLogRetention: founder, 1.7 and 1.9',
+      'hostConsole.recording: founder, 1.7',
       'backups.region: founder, 1.7',
       'databaseLog.retention: founder, 1.7 and 5.2',
+      'emailCompany.sendingRegion: founder, 1.5',
       'emailCompany.doNotSendList: founder, 1.5',
       'emailCompany.deletesSentEmailsOnRequest: founder, 1.9',
-      'emailCompany.usesDataOnlyToDeliver: founder, 1.9',
+      'emailCompany.useOfData: founder, 1.9',
       'emailCompany.trackingOff: founder, 1.5',
       'emailCompany.oneUserWithTwoStepSignIn: founder, 1.5',
       'emailCompany.sendOnlyCredential: founder, 1.5',
       'dnsCompany.country: whoever does the task, 1.4',
+      // As planned in the checklist, like the host's region.
+      'dnsCompany.receivesMemberData: founder, 5.2',
       'codeHost.country: whoever does the task, 1.4',
       'certificateAuthority.country: whoever does the task, 1.4',
       'certificateAuthority.publicLogs: whoever does the task, 1.4',
@@ -204,11 +234,39 @@ describe('a fact that is still to confirm', () => {
     ).toEqual(['backups.region']);
   });
 
-  it('never says that data stays in India, or what the email company may do with it, as a fact', () => {
-    for (const name of ['host.dataStaysInRegion', 'emailCompany.usesDataOnlyToDeliver'] as const) {
-      expect(deploymentFacts[name].value, name).toBeNull();
-      expect(deploymentFacts[name].toConfirm.by, name).toBe('founder');
+  it('never says that data stays in India, or what the email company does with it, as a confirmed fact', () => {
+    expect(deploymentFacts['host.dataStaysInRegion'].value).toBeNull();
+    expect(deploymentFacts['host.dataStaysInRegion'].toConfirm.by).toBe('founder');
+    // What the email company's terms say is not a yes or a no: it handles
+    // our emails to deliver them, and keeps and uses records of its own.
+    // That is a reading through a summary, so it waits for the founder.
+    const use = deploymentFacts['emailCompany.useOfData'];
+    expect(use.value).toEqual({
+      handlesItToDoOurWork: true,
+      keepsAndUsesItsOwnUsageRecords: true,
+    });
+    expect(use.source).toMatchObject({ read: 'vendor', opened: false });
+    expect(use.toConfirm).toMatchObject({ by: 'founder', tasks: ['1.9'] });
+    expect(Object.keys(deploymentFacts)).not.toContain('emailCompany.usesDataOnlyToDeliver');
+  });
+
+  it('is every fact that was taken from the checklist and not from a real account', () => {
+    for (const name of ['host.region', 'dnsCompany.receivesMemberData'] as const) {
+      const fact = deploymentFacts[name];
+      expect(fact.source, name).toMatchObject({
+        read: 'repository',
+        files: ['deploy/PROVISIONING.md'],
+      });
+      expect(fact.toConfirm, name).toMatchObject({ by: 'founder', tasks: ['5.2'] });
     }
+    // The values are what is planned, so that the text reads as it will.
+    expect(deploymentFacts['host.region'].value).toEqual({ city: 'Bangalore', country: 'IN' });
+    expect(deploymentFacts['dnsCompany.receivesMemberData'].value).toBe(false);
+    // The region of the sending domain is chosen when the domain is added.
+    expect(deploymentFacts['emailCompany.sendingRegion']).toMatchObject({
+      value: null,
+      toConfirm: { by: 'founder', tasks: ['1.5'] },
+    });
   });
 });
 
@@ -251,7 +309,13 @@ describe('the companies', () => {
   });
 
   it('leave no fact belonging to nothing', () => {
-    expect(factsOfNoCompany).toEqual(['contact.replyTime', 'complaints.fullAnswerTime']);
+    expect(factsOfNoCompany).toEqual([
+      'contact.replyTime',
+      'complaints.fullAnswerTime',
+      'requestList.addressRetention',
+      'requestList.lineRetention',
+      'dataProtectionBoard.knownToTakeComplaints',
+    ]);
     const orphan = { ...facts, ...withFact('somewhere.else', confirmed) };
     expect(companyProblems(companies, orphan)).toEqual([
       'the fact somewhere.else belongs to no company and is not listed apart',
@@ -291,10 +355,68 @@ describe('the inventory', () => {
       'serverLogs',
       'databaseLog',
       'hostNetworkRecords',
+      'hostConsole',
       'contactMessages',
+      'requestList',
       'sessionCookie',
     ]);
     expect(inventoryProblems()).toEqual([]);
+  });
+
+  it('puts every item in a place and in one group of the summary, and names a company unless the place is nobody’s systems', () => {
+    expect([...placesWithoutACompany]).toEqual(['ownNotes', 'memberBrowser']);
+    const places = new Set<StoragePlace>();
+    for (const [name, item] of Object.entries(inventory) as [string, InventoryItem][]) {
+      places.add(item.where);
+      expect(summaryGroups, name).toContain(item.group);
+      const nobodys = (placesWithoutACompany as readonly string[]).includes(item.where);
+      expect(item.companies.length === 0, name).toBe(nobodys);
+    }
+    // Every place holds something, and every group sums something up.
+    expect([...places].sort()).toEqual([...storagePlaces].sort());
+    expect(
+      [...new Set((Object.values(inventory) as InventoryItem[]).map((item) => item.group))].sort(),
+    ).toEqual([...summaryGroups].sort());
+    // The founder's notes are on paper or in a file of the founder's own: a
+    // company named for them would be refused, as would none for a mailbox.
+    const all: Record<string, InventoryItem> = inventory;
+    expect(
+      inventoryProblems({
+        ...all,
+        requestList: { ...inventory.requestList, companies: ['host'] },
+      }),
+    ).toEqual(["requestList is kept where no company's systems are, and names a company"]);
+  });
+
+  it('holds what the reviews of the text found missing, and no longer what was taken out', () => {
+    // The founder's list of requests, with its two periods.
+    expect(inventory.requestList).toMatchObject({
+      holds: [
+        'dateOfTheRequest',
+        'whatWasAskedAndDone',
+        'emailAddressOfADeletedOrSuspendedAccount',
+      ],
+      where: 'ownNotes',
+      whenAccountDeleted: 'staysForItsPeriod',
+    });
+    // The host's console, with a fact of its own.
+    expect(inventory.hostConsole).toMatchObject({
+      holds: ['emailAddressTypedToActOnOneAccount'],
+      where: 'hostConsole',
+      companies: ['host'],
+    });
+    // The server's log: whose addresses its system lines hold, and why it is kept.
+    expect(inventory.serverLogs.about).toEqual(['whoeverLogsInToTheServer']);
+    expect(inventory.serverLogs.purposes).toEqual([
+      'findFaults',
+      'keepServerSafe',
+      'ruleThatMayApply',
+    ]);
+    // The counts are personal data that deleting an account does not reach.
+    expect(inventory.limitCounts.whenAccountDeleted).toBe('staysForItsPeriod');
+    expect(inventory.invitations.whenAccountDeleted).toBe('staysUnlinkedForItsPeriod');
+    // Naming someone to act is not offered, so nothing is kept for it.
+    expect(JSON.stringify(inventory)).not.toMatch(/SomeoneYouName|nominat/i);
   });
 
   it('says of every item how long it is kept, by reference and never by a number of its own', () => {
@@ -358,9 +480,13 @@ describe('the inventory', () => {
     expect(period('databaseBackups', 'backupDays')).toEqual({ amount: 7, unit: 'days' });
     expect(period('serverLogs', 'logDays')).toEqual({ amount: 180, unit: 'days' });
     expect(period('contactMessages', 'threadDays')).toEqual({ amount: 90, unit: 'days' });
+    // The founder's decision of 2026-11-30: the address 14 days, the line 180.
+    expect(period('requestList', 'addressDays')).toEqual({ amount: 14, unit: 'days' });
+    expect(period('requestList', 'lineDays')).toEqual({ amount: 180, unit: 'days' });
     // Not known yet, and so not stated.
-    expect(period('databaseLog', 'databaseLogKept')).toBeNull();
-    expect(period('hostNetworkRecords', 'networkRecordsKept')).toBeNull();
+    expect(period('databaseLog', 'kept')).toBeNull();
+    expect(period('hostNetworkRecords', 'kept')).toBeNull();
+    expect(period('hostConsole', 'kept')).toBeNull();
   });
 });
 

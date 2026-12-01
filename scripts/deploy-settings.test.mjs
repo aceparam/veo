@@ -14,8 +14,12 @@ import {
   readableTextOf,
   requireEveryPageNotIndexable,
   requireNoDevelopmentAddress,
+  requireNoDocumentWording,
   requireNoRobotsFile,
   requireProductName,
+  requireSettingReached,
+  SEARCHABLE_LENGTH,
+  searchableStretch,
 } from '../deploy/tools/check-export.mjs';
 import {
   apiVariables,
@@ -27,6 +31,8 @@ import {
   SettingsError,
   wordingBuildVariables,
 } from '../deploy/tools/settings.mjs';
+import { documentsEn } from '../packages/i18n/src/documents/en.ts';
+import { documentVersionVariables } from '../packages/i18n/src/documents/versions.ts';
 import { en } from '../packages/i18n/src/en.ts';
 
 const root = path.join(import.meta.dirname, '..');
@@ -38,6 +44,8 @@ const exampleFile = path.join(root, 'deploy', 'settings.example.env');
 const valid = {
   DOMAIN: 'example.com',
   PRODUCT_NAME: 'Example Name',
+  RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+  RESPONSIBLE_PERSON_CITY: 'Example City',
   CONTACT_EMAIL: 'help@example.com',
   CONTACT_REPLY_DAYS: '3',
 };
@@ -181,7 +189,7 @@ describe('the deployment settings', () => {
   it('give the site, the member app and the API the one product name, and name it PRODUCT_NAME', () => {
     const settings = readSettings({ ...valid, PRODUCT_NAME: 'Example Name' });
     assert.equal(settings.productName, 'Example Name');
-    assert.deepEqual(wordingBuildVariables(settings), { PRODUCT_NAME: 'Example Name' });
+    assert.equal(wordingBuildVariables(settings).PRODUCT_NAME, 'Example Name');
     assert.equal(apiVariables(settings).PRODUCT_NAME, 'Example Name');
     assert.equal(imageBuildArguments(settings).PRODUCT_NAME, 'Example Name');
     // Not one of the member app's own variables: no `EXPO_PUBLIC_` name was added.
@@ -190,7 +198,7 @@ describe('the deployment settings', () => {
     // Each surface reads it by that name.
     for (const [file, reads] of [
       ['apps/site/src/wording.ts', /process\.env\[PRODUCT_NAME_SETTING\]/],
-      ['apps/member/app.config.ts', /\[PRODUCT_NAME_SETTING\]/],
+      ['apps/member/app.config.ts', /given\(PRODUCT_NAME_SETTING\)/],
       ['apps/api/src/modules/configuration/index.ts', /^ {2}PRODUCT_NAME: z$/m],
     ]) {
       assert.match(readFileSync(path.join(root, file), 'utf8'), reads, file);
@@ -206,6 +214,120 @@ describe('the deployment settings', () => {
         tool,
       );
     }
+  });
+
+  // The terms and the privacy notice name the person who runs the service
+  // and the city they are based in, and the sign-up screen names the person
+  // (the reviews of the drafted text, 2026-11-30). Both are settings of the
+  // build, as the product's name is; unlike it, the API is not told either.
+  describe('about the person who runs the service', () => {
+    const NAME = 'RESPONSIBLE_PERSON_NAME';
+    const CITY = 'RESPONSIBLE_PERSON_CITY';
+
+    it('are a name and a city, which both exports are built with and the API is not told', () => {
+      const settings = readSettings(valid);
+      assert.equal(settings.responsibleName, 'Asha Example Person');
+      assert.equal(settings.responsibleCity, 'Example City');
+      assert.deepEqual(wordingBuildVariables(settings), {
+        PRODUCT_NAME: 'Example Name',
+        [NAME]: 'Asha Example Person',
+        [CITY]: 'Example City',
+      });
+      assert.equal(imageBuildArguments(settings)[NAME], 'Asha Example Person');
+      assert.equal(imageBuildArguments(settings)[CITY], 'Example City');
+      // No email names the person, so the API has no use for either, and
+      // neither is in the file the server hands it.
+      const api = apiVariables(settings);
+      assert.ok(!(NAME in api) && !(CITY in api));
+      assert.ok(!Object.values(api).some((value) => /Asha|Example City/.test(value)));
+      for (const name of [NAME, CITY]) {
+        assert.doesNotMatch(
+          readFileSync(path.join(root, 'deploy', 'server', 'lib.sh'), 'utf8'),
+          new RegExp(name),
+        );
+        assert.doesNotMatch(
+          readFileSync(
+            path.join(root, 'apps', 'api', 'src', 'modules', 'configuration', 'index.ts'),
+            'utf8',
+          ),
+          new RegExp(name),
+        );
+      }
+      // The member app reads the name where it reads the product's, and no other variable carries it.
+      assert.match(
+        readFileSync(path.join(root, 'apps', 'member', 'app.config.ts'), 'utf8'),
+        /given\(RESPONSIBLE_PERSON_NAME_SETTING\)/,
+      );
+      assert.ok(
+        !Object.keys(memberBuildVariables(settings)).some((name) => /RESPONSIBLE/.test(name)),
+      );
+    });
+
+    it('are required: a deployment without either is refused, named, as one without a product name is', () => {
+      for (const name of [NAME, CITY]) {
+        const without = { ...valid };
+        delete without[name];
+        for (const nothing of [{}, { [name]: '' }, { [name]: '   ' }]) {
+          const message = problemsOf({ ...without, ...nothing });
+          assert.match(
+            message,
+            new RegExp(`- ${name} is not set: a deployment names the person who runs the service`),
+          );
+          assert.match(message, /would show the placeholder \[(full name|city)\] without it/);
+          // Nothing else is said to be wrong.
+          assert.equal(message.split('\n').filter((line) => line.startsWith('- ')).length, 1);
+        }
+      }
+    });
+
+    it('are refused when they are not a name or a city could be, without the value being repeated', () => {
+      for (const value of [
+        '[full name]',
+        '[city]',
+        'Unpublished {name}',
+        'Unpublished <b>',
+        'Unpublished  Person',
+        'Unpublished Person 2',
+        'unpublished@example.com',
+        'Unpublished $(id)',
+        'Unpublished # Person',
+        'Unpublished"Person',
+        'NAME=Unpublished',
+        'Unpublished\nPerson',
+        'U'.repeat(101),
+      ]) {
+        for (const name of [NAME, CITY]) {
+          const message = problemsOf({ ...valid, [name]: value });
+          assert.match(
+            message,
+            new RegExp(
+              `- ${name} may hold only letters, full stops, apostrophes and hyphens, in words joined by single spaces, and at most 100 characters`,
+            ),
+            value,
+          );
+          assert.doesNotMatch(message, /Unpublished|U{20}/, value);
+        }
+      }
+    });
+
+    it('may be a name as people write one, in any script', () => {
+      for (const value of ["A. K. D'Example", 'Asha-Devi Example', 'Aśa Example', 'आशा उदाहरण']) {
+        assert.equal(readSettings({ ...valid, [NAME]: value }).responsibleName, value);
+        assert.equal(readSettings({ ...valid, [CITY]: value }).responsibleCity, value);
+        // And goes onto one line of build arguments as it is.
+        const line = `--build-arg=${NAME}=${imageBuildArguments(readSettings({ ...valid, [NAME]: value }))[NAME]}`;
+        assert.ok(!/[\n\r"$#`\\]/.test(line), value);
+      }
+    });
+
+    it('reach the member export and are looked for in it before anything ships', () => {
+      const text = readFileSync(path.join(root, 'deploy', 'tools', 'export-member.mjs'), 'utf8');
+      assert.match(
+        text,
+        /requireSettingReached\(\n\s+directory,\n\s+RESPONSIBLE_PERSON_NAME_SETTING,\n\s+settings\.responsibleName,/,
+      );
+      assert.match(text, /requireNoDocumentWording\(directory, documentsEn, en\);/);
+    });
   });
 
   it('refuse to build a deployment without a name of its own', () => {
@@ -299,7 +421,14 @@ describe('the deployment settings', () => {
 
   it('name each setting that is missing', () => {
     const message = problemsOf({});
-    for (const name of ['DOMAIN', 'PRODUCT_NAME', 'CONTACT_EMAIL', 'CONTACT_REPLY_DAYS']) {
+    for (const name of [
+      'DOMAIN',
+      'PRODUCT_NAME',
+      'RESPONSIBLE_PERSON_NAME',
+      'RESPONSIBLE_PERSON_CITY',
+      'CONTACT_EMAIL',
+      'CONTACT_REPLY_DAYS',
+    ]) {
       assert.match(message, new RegExp(`- ${name} is not set`));
     }
     assert.match(problemsOf({ ...valid, DOMAIN: '   ' }), /- DOMAIN is not set/);
@@ -347,11 +476,15 @@ describe('the deployment settings', () => {
     const message = problemsOf({
       DOMAIN: 'Secret-Domain.example',
       PRODUCT_NAME: 'Unpublished_Name',
+      RESPONSIBLE_PERSON_NAME: 'Unpublished Person 7',
+      RESPONSIBLE_PERSON_CITY: 'Unpublished_City',
       CONTACT_EMAIL: 'not an address',
       CONTACT_REPLY_DAYS: '500',
     });
     assert.doesNotMatch(message, /Secret-Domain|Unpublished|not an address|500/);
     assert.match(message, /- PRODUCT_NAME may hold only/);
+    assert.match(message, /- RESPONSIBLE_PERSON_NAME may hold only/);
+    assert.match(message, /- RESPONSIBLE_PERSON_CITY may hold only/);
   });
 
   it('are all shown, with example values only, in the example file', () => {
@@ -363,6 +496,14 @@ describe('the deployment settings', () => {
     assert.match(example, /^CONTACT_EMAIL=\S+@example\.com$/m);
     // An example of a name, and plainly one: never a name anything runs under.
     assert.match(example, /^PRODUCT_NAME=Example Name$/m);
+    // The person and the city are examples too, and say so.
+    assert.match(example, /^RESPONSIBLE_PERSON_NAME=Asha Example Person$/m);
+    assert.match(example, /^RESPONSIBLE_PERSON_CITY=Example City$/m);
+    // The document versions are the ones held with the text.
+    const versions = documentVersionVariables();
+    for (const [name, version] of Object.entries(versions)) {
+      assert.match(example, new RegExp(`^${name}=${version}$`, 'm'), name);
+    }
   });
 });
 
@@ -382,15 +523,17 @@ describe('the settings command', () => {
       '--build-arg=DOMAIN=example.com',
       // One argument to a line, and a line may hold a space.
       '--build-arg=PRODUCT_NAME=Example Name',
+      '--build-arg=RESPONSIBLE_PERSON_NAME=Asha Example Person',
+      '--build-arg=RESPONSIBLE_PERSON_CITY=Example City',
       '--build-arg=CONTACT_EMAIL=help@example.com',
       '--build-arg=CONTACT_REPLY_DAYS=3',
       '--build-arg=HSTS_MAX_AGE=86400',
       '--build-arg=MINIMUM_VERSION_ANDROID=0.1.0',
       '--build-arg=MINIMUM_VERSION_IOS=0.1.0',
-      '--build-arg=DOCUMENT_TERMS_VERSION=draft-1',
-      // The example file gives the versions held with the text: the short
-      // notice gained a sentence, so the privacy notice's draft is the second.
-      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-2',
+      // The example file gives the versions held with the text: both
+      // documents were rewritten after the reviews of their first drafts.
+      '--build-arg=DOCUMENT_TERMS_VERSION=draft-2',
+      '--build-arg=DOCUMENT_PRIVACY_NOTICE_VERSION=draft-3',
       '--build-arg=DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
     // With every setting given, every setting is a build argument.
@@ -425,12 +568,14 @@ describe('the settings command', () => {
       'EMAIL_FROM=signin@example.com',
       'MINIMUM_VERSION_ANDROID=0.1.0',
       'MINIMUM_VERSION_IOS=0.1.0',
-      'DOCUMENT_TERMS_VERSION=draft-1',
+      'DOCUMENT_TERMS_VERSION=draft-2',
       'DOCUMENT_TERMS_URL=https://example.com/terms',
-      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-2',
+      'DOCUMENT_PRIVACY_NOTICE_VERSION=draft-3',
       'DOCUMENT_PRIVACY_NOTICE_URL=https://example.com/privacy',
       'DOCUMENT_AGE_DECLARATION_VERSION=draft-1',
     ]);
+    // The name and city of the person responsible are not among them.
+    assert.doesNotMatch(stdout, /RESPONSIBLE_PERSON|Asha|Example City/);
   });
 
   it('reads the environment when it is given no file', () => {
@@ -444,7 +589,26 @@ describe('the settings command', () => {
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /CONTACT_EMAIL is not set/);
     assert.match(missing.stderr, /PRODUCT_NAME is not set/);
+    assert.match(missing.stderr, /RESPONSIBLE_PERSON_NAME is not set/);
+    assert.match(missing.stderr, /RESPONSIBLE_PERSON_CITY is not set/);
     assert.equal(missing.stdout, '');
+
+    // Either of the two alone stops both commands, which is what stops the
+    // web image build: it runs `api-env` and both exports with these settings.
+    for (const name of ['RESPONSIBLE_PERSON_NAME', 'RESPONSIBLE_PERSON_CITY']) {
+      const without = { ...valid };
+      delete without[name];
+      for (const command of ['build-args', 'api-env']) {
+        const refused = run([command], without);
+        assert.equal(refused.status, 1, `${command} without ${name}`);
+        assert.match(refused.stderr, new RegExp(`- ${name} is not set`));
+        assert.equal(refused.stdout, '');
+      }
+      const unusable = run(['api-env'], { ...valid, [name]: 'Unpublished Person 7' });
+      assert.equal(unusable.status, 1);
+      assert.match(unusable.stderr, new RegExp(`- ${name} may hold only`));
+      assert.doesNotMatch(unusable.stderr, /Unpublished/);
+    }
 
     // The value at fault is in nothing the command prints: in a workflow's
     // log it would tie a real name to this repository.
@@ -618,5 +782,110 @@ describe('the checks on a finished export', () => {
       readableTextOf(readFileSync(path.join(directory, 'index.html'), 'utf8')),
       new RegExp(`(?<![A-Za-z0-9])${CATALOGUE_NAME}(?![A-Za-z0-9])`),
     );
+  });
+
+  // The name of the person who runs the service is drawn by the member
+  // app's scripts, on the sign-up screen: no page of the export shows it. So
+  // the export is held to carrying it at all, however a bundler wrote it.
+  it('refuse a member export that does not hold the name of the person responsible, without repeating it', () => {
+    const consequence = 'Its sign-up screen would show a placeholder.';
+    const check = (files, name = 'Asha Example Person') =>
+      requireSettingReached(exportWith(files), 'RESPONSIBLE_PERSON_NAME', name, consequence);
+    assert.doesNotThrow(() =>
+      check({
+        'a.js': 'x={extra:{productName:"Example Name",responsibleName:"Asha Example Person"}}',
+      }),
+    );
+    assert.throws(
+      () => check({ 'a.js': 'x={extra:{productName:"Example Name"}}' }),
+      (error) => {
+        assert.ok(error instanceof ExportError);
+        assert.match(error.message, /does not hold the value of RESPONSIBLE_PERSON_NAME/);
+        assert.match(error.message, /The setting did not reach the build that made it/);
+        assert.match(error.message, /Its sign-up screen would show a placeholder\./);
+        assert.match(error.message, /Nothing is shipped from it\.$/);
+        assert.doesNotMatch(error.message, /Asha|Example Person/);
+        return true;
+      },
+    );
+    // A bundler may escape an apostrophe, or write letters outside ASCII as escapes.
+    assert.doesNotThrow(() => check({ 'a.js': "x='A. D\\'Example'" }, "A. D'Example"));
+    assert.doesNotThrow(() => check({ 'a.js': 'x="A\\u015ba Example"' }, 'A\u015ba Example'));
+    assert.doesNotThrow(() => check({ 'a.js': 'x="A\u015ba Example"' }, 'A\u015ba Example'));
+    assert.throws(() => check({ 'a.js': 'x="Asa Example"' }, 'A\u015ba Example'), ExportError);
+    // A picture's bytes are not looked at: only what could be a script or a page.
+    assert.throws(() => check({ 'a.png': 'Asha Example Person' }), ExportError);
+  });
+
+  // The member app links to the terms and the privacy notice and never
+  // shows them. Their wording is a catalogue of its own, which the app does
+  // not import (task D of the fixes to the drafted text): this is what
+  // stops it creeping back into the app's first download.
+  describe('for wording of the terms and the privacy notice in the member export', () => {
+    const sentence = documentsEn['site.privacy.inShort.kept'];
+    const bundle = (said) => ({ '_expo/static/js/web/__common-abc.js': `var m={a:"${said}"}` });
+
+    it('find a sentence of either document, and say which entry and which file', () => {
+      assert.ok(sentence.length > 60);
+      const directory = exportWith(bundle(sentence));
+      assert.throws(
+        () => requireNoDocumentWording(directory, documentsEn, en),
+        (error) => {
+          assert.ok(error instanceof ExportError);
+          assert.match(error.message, /holds wording of the terms or the privacy notice:/);
+          assert.match(
+            error.message,
+            /^- site\.privacy\.inShort\.kept: _expo\/static\/js\/web\/__common-abc\.js$/m,
+          );
+          assert.match(error.message, /import wording from "@app\/i18n" only/);
+          return true;
+        },
+      );
+      // Of the terms too, and with a placeholder standing in the entry.
+      const terms = documentsEn['site.terms.promises.plain'];
+      assert.throws(
+        () => requireNoDocumentWording(exportWith(bundle(terms)), documentsEn, en),
+        /^- site\.terms\.promises\.plain: /m,
+      );
+      const filled = documentsEn['site.privacy.whoCanSee.what'].replace('{emailDays}', '30');
+      assert.throws(
+        () => requireNoDocumentWording(exportWith(bundle(filled)), documentsEn, en),
+        /^- site\.privacy\.whoCanSee\.what: /m,
+      );
+    });
+
+    it('pass an export that holds only what the screens say', () => {
+      const screens = Object.values(en).join('\n');
+      assert.doesNotThrow(() =>
+        requireNoDocumentWording(exportWith(bundle(screens.replaceAll('"', "'"))), documentsEn, en),
+      );
+    });
+
+    it('look for most of both documents, and not for a heading or for what a screen says too', () => {
+      const stretches = Object.entries(documentsEn).map(([key, message]) => [
+        key,
+        searchableStretch(message),
+      ]);
+      const long = stretches.filter(([, stretch]) => stretch.length >= SEARCHABLE_LENGTH);
+      assert.equal(SEARCHABLE_LENGTH, 40);
+      assert.ok(long.filter(([key]) => key.startsWith('site.privacy.')).length > 80);
+      assert.ok(long.filter(([key]) => key.startsWith('site.terms.')).length > 15);
+      // A stretch holds no placeholder and nothing a bundler writes in more than one way.
+      for (const [key, stretch] of long) assert.doesNotMatch(stretch, /[{}"'\\]/, key);
+      assert.equal(
+        searchableStretch("It's {days} days, and then a longer piece of the sentence. {x}"),
+        'days, and then a longer piece of the sentence.',
+      );
+      // The few stretches a screen says as well are known, and are these.
+      const shared = long
+        .filter(([, stretch]) => Object.values(en).some((said) => said.includes(stretch)))
+        .map(([key]) => key);
+      assert.deepEqual(shared, ['site.privacy.purpose.essentialAccountMessages']);
+      // With nothing to look for, the check says it could not be made.
+      assert.throws(
+        () => requireNoDocumentWording(exportWith(bundle('x')), { a: 'Short.' }, en),
+        /could not be made/,
+      );
+    });
   });
 });

@@ -1,7 +1,8 @@
 // The deployment's settings that are not secret: the domain, the name the
-// product runs under, how people reach the operator, how long browsers are
-// told to use HTTPS only, the oldest app versions still served and the
-// versions of the documents a person agrees to.
+// product runs under, the name and city of the person who runs it, how
+// people reach the operator, how long browsers are told to use HTTPS only,
+// the oldest app versions still served and the versions of the documents a
+// person agrees to.
 // They are written once, in one file (deploy/settings.example.env shows its
 // form), and everything that needs one of them takes it from here, so that
 // the member app, the API and the web server cannot be given different
@@ -14,14 +15,19 @@
 // the environment, which is how a workflow passes them from its own secrets.
 // The real domain, name and addresses are never written in this repository.
 //
-// TO ADD A SETTING THAT IS COMPILED INTO THE PAGES, as the product's name is
-// (`PRODUCT_NAME`; the terms and privacy notice will bring more of the kind):
-// name it in SETTING_NAMES, check it in `readSettings` without ever repeating
-// its value, hand it to the exports in `wordingBuildVariables`, to the image
+// TO ADD A SETTING THAT IS COMPILED INTO THE PAGES, as the product's name
+// (`PRODUCT_NAME`) and the name and city of the person responsible
+// (`RESPONSIBLE_PERSON_NAME`, `RESPONSIBLE_PERSON_CITY`) are: name it in
+// SETTING_NAMES, check it in `readSettings` without ever repeating its
+// value, hand it to the exports in `wordingBuildVariables`, to the image
 // build in `imageBuildArguments` and, if the API says it too, to the API in
 // `apiVariables` and in the server's list (deploy/server/lib.sh). The tool
 // tests then name every other place that must follow: the example file, an
 // `ARG` line in deploy/web.Dockerfile, the `build` job of deploy.yml.
+//
+// The API is told the product's name, which its emails say, and NOT the
+// name or city of the person responsible: no email says either, so neither
+// is in `api-env` or on the server at all.
 //
 // `api-env` is everything the API is told that is not a secret. The web image
 // build writes it into the image (deploy/web.Dockerfile), and the server
@@ -40,6 +46,17 @@ import {
   PRODUCT_NAME_SETTING,
   productNameProblem,
 } from '../../packages/i18n/src/product-name.ts';
+// And so does the rule for the name and city of the person responsible,
+// which the code that renders the documents and the sign-up screen applies
+// too: a value accepted here is never shown there as a placeholder.
+import {
+  RESPONSIBLE_PERSON_CITY_PLACEHOLDER,
+  RESPONSIBLE_PERSON_CITY_SETTING,
+  RESPONSIBLE_PERSON_DETAIL_RULE,
+  RESPONSIBLE_PERSON_NAME_PLACEHOLDER,
+  RESPONSIBLE_PERSON_NAME_SETTING,
+  responsiblePersonDetailProblem,
+} from '../../packages/i18n/src/responsible-person.ts';
 
 /** A day. Browsers forget the instruction after this long, so a mistake costs little. */
 export const DEFAULT_HSTS_MAX_AGE = 86400;
@@ -76,6 +93,8 @@ export const DOCUMENT_VERSION_NAMES = [
 export const SETTING_NAMES = [
   'DOMAIN',
   PRODUCT_NAME_SETTING,
+  RESPONSIBLE_PERSON_NAME_SETTING,
+  RESPONSIBLE_PERSON_CITY_SETTING,
   'CONTACT_EMAIL',
   'CONTACT_REPLY_DAYS',
   'HSTS_MAX_AGE',
@@ -149,6 +168,28 @@ export function readSettings(environment) {
     );
   }
 
+  // The person who runs the service: the full legal name, and the city in
+  // India where that person is based. The terms and the privacy notice name
+  // both, and the sign-up screen names the person. A deployment says them:
+  // a build without either would show a placeholder in square brackets
+  // where a person is about to agree to something. Neither value is ever
+  // repeated: this repository and its logs must not hold them.
+  const responsiblePerson = {};
+  for (const [detail, name, placeholder] of [
+    ['name', RESPONSIBLE_PERSON_NAME_SETTING, RESPONSIBLE_PERSON_NAME_PLACEHOLDER],
+    ['city', RESPONSIBLE_PERSON_CITY_SETTING, RESPONSIBLE_PERSON_CITY_PLACEHOLDER],
+  ]) {
+    const given = value(name);
+    if (given === undefined) {
+      problems.push(
+        `${name} is not set: a deployment names the person who runs the service, and would show the placeholder ${placeholder} without it`,
+      );
+    } else if (responsiblePersonDetailProblem(given) !== null) {
+      problems.push(`${name} ${RESPONSIBLE_PERSON_DETAIL_RULE}`);
+    }
+    responsiblePerson[detail] = given;
+  }
+
   const contactEmail = value('CONTACT_EMAIL');
   if (contactEmail === undefined) {
     problems.push('CONTACT_EMAIL is not set');
@@ -213,6 +254,9 @@ export function readSettings(environment) {
     siteOrigin,
     /** The name the product runs under here: on every page, and as the sender of its email. */
     productName,
+    /** The full legal name of the person who runs the service, and the city in India where they are based. */
+    responsibleName: responsiblePerson.name,
+    responsibleCity: responsiblePerson.city,
     contactEmail,
     contactReplyDays: Number(contactReplyDays),
     hstsMaxAge: Number(hstsMaxAge),
@@ -269,12 +313,19 @@ export function memberBuildVariables(settings) {
 /**
  * What both exports are built with besides their own variables: the values
  * the wording is filled with. Each export reads them from the environment
- * of its build (apps/site/src/wording.ts, apps/member/app.config.ts), and
- * the API is given the same ones below, so the pages, the screens and the
- * emails cannot say different things. None is an `EXPO_PUBLIC_` variable.
+ * of its build (apps/site/src/wording.ts, apps/member/app.config.ts). The
+ * product's name is given to the API too, below, so the pages, the screens
+ * and the emails cannot say different names. The name and city of the
+ * person responsible are for the exports alone: the member app's sign-up
+ * screen says the name, and the terms and the privacy notice say both. None
+ * is an `EXPO_PUBLIC_` variable.
  */
 export function wordingBuildVariables(settings) {
-  return { [PRODUCT_NAME_SETTING]: settings.productName };
+  return {
+    [PRODUCT_NAME_SETTING]: settings.productName,
+    [RESPONSIBLE_PERSON_NAME_SETTING]: settings.responsibleName,
+    [RESPONSIBLE_PERSON_CITY_SETTING]: settings.responsibleCity,
+  };
 }
 
 /**
@@ -297,8 +348,10 @@ export function apiVariables(settings) {
     CORS_ALLOWED_ORIGINS: settings.memberOrigin,
     MEMBER_APP_ORIGIN: settings.memberOrigin,
     MEMBER_APP_URL: settings.memberOrigin,
-    // The name emails are sent under and say: the one on the pages.
-    ...wordingBuildVariables(settings),
+    // The name emails are sent under and say: the one on the pages. Of the
+    // wording's values this is the only one the API is told: no email names
+    // the person responsible, so that name and city never reach the server.
+    [PRODUCT_NAME_SETTING]: settings.productName,
     CONTACT_EMAIL: settings.contactEmail,
     CONTACT_REPLY_DAYS: String(settings.contactReplyDays),
     TRUSTED_PROXY_HEADER: CALLER_ADDRESS_HEADER,
@@ -325,7 +378,11 @@ export function apiVariables(settings) {
  * What `docker build` is given for the web image: the settings themselves, by
  * name. A setting that was left out is left out here too. The `build-args`
  * command prints one to a line, and a line can hold a space (a name of two
- * words), so read them a line at a time; deploy/README.md shows how.
+ * words), so read them a line at a time; deploy/README.md shows how. No
+ * value can hold a line break, a double quotation mark, a backslash, `$`,
+ * `#` or `=`: `readSettings` has refused any that does. The name or city
+ * of the person responsible may hold an apostrophe, which is why a line is
+ * taken whole and never handed to a shell to split.
  */
 export function imageBuildArguments(settings) {
   const { documents } = settings;

@@ -13,7 +13,7 @@ import {
 
 import type { FactIdOfKind } from './deployment-facts.ts';
 import { deploymentFacts } from './deployment-facts.ts';
-import type { OpenEnded, Period, SettingPeriod } from './types.ts';
+import type { NotStated, OpenEnded, Period, SettingPeriod } from './types.ts';
 
 /**
  * The periods the service itself enforces, by the name each has in
@@ -51,9 +51,12 @@ export type PeriodRef =
 /**
  * The length of time a reference stands for: a number with its unit, a
  * build setting that supplies the number, something kept with no fixed
- * length, or `null` when the fact is not known yet.
+ * length, a length the company keeping it does not state, or `null` when
+ * the fact is not known yet.
  */
-export function resolvePeriod(ref: PeriodRef): Period | SettingPeriod | OpenEnded | null {
+export function resolvePeriod(
+  ref: PeriodRef,
+): Period | SettingPeriod | OpenEnded | NotStated | null {
   return ref.from === 'contract' ? contractPeriods[ref.constant] : deploymentFacts[ref.fact].value;
 }
 

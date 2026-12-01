@@ -21,7 +21,7 @@ import { TextField } from '../components/TextField';
 import { bringIntoView, focusAndBringIntoView } from '../forms/bringIntoView';
 import { problemMessage } from '../forms/problems';
 import { useSubmission } from '../forms/useSubmission';
-import { t } from '../i18n';
+import { responsibleName, t } from '../i18n';
 import { useShell } from '../shell/ShellContext';
 import { colors, spacing } from '../theme/tokens';
 
@@ -200,11 +200,17 @@ export function SignUpScreen({
 
       <View style={styles.notice} testID="sign-up-notice">
         <AppText variant="heading">{t('member.signUp.notice.title')}</AppText>
+        {/* Who runs the service, first: the sentence a person agrees to
+            below names only a product. The name is a setting of the build. */}
+        <AppText testID="sign-up-notice-who">
+          {t('member.signUp.notice.who', { responsibleName })}
+        </AppText>
         <AppText>{t('member.signUp.notice.collected')}</AppText>
         <AppText>{t('member.signUp.notice.use')}</AppText>
-        {/* Which country the company that delivers the emails is in, and for
-            how long it keeps each one: both from the contract, where they
-            change together with the delivery service. */}
+        {/* Which country the company that delivers the emails is in, what it
+            receives and for how long it keeps each one: the country and the
+            number from the contract, where they change together with the
+            delivery service. */}
         <AppText>
           {t('member.signUp.notice.delivery', {
             emailCountry: t(`country.${EMAIL_SERVICE_COUNTRY}`),

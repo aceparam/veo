@@ -37,7 +37,25 @@ test.describe('first visit', () => {
 
     await expect(page.locator('main')).not.toContainText(/verif/i);
     await expect(page.locator('meta[name="description"]')).not.toHaveAttribute('content', /verif/i);
-    await expect(page.getByText(/is a community for people around a voluntary exit/)).toBeVisible();
+  });
+
+  // The legal review of the drafted text, 2026-11-30: nothing can be posted
+  // yet, so the page does not say that the product "is a community"; and it
+  // says what is exited, because "voluntary exit" alone can be misread.
+  test('says what is being built and for whom, without claiming that it exists already', async ({
+    page,
+  }) => {
+    await page.goto(landingPath);
+
+    const sentence =
+      /is being built as a community for people who took early retirement or a voluntary exit from an employer, starting in India\.$/;
+    await expect(page.getByText(sentence)).toBeVisible();
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', sentence);
+    await expect(page.locator('main')).not.toContainText(/ is a community\b/);
+    await expect(page.locator('meta[name="description"]')).not.toHaveAttribute(
+      'content',
+      / is a community\b/,
+    );
   });
 
   test('is rendered at build time, not per request', async ({ request }) => {

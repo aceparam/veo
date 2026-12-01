@@ -12,7 +12,11 @@ import { signInCode } from './schema.ts';
 /** How long a code can be used after it was requested. */
 export const CODE_LIFETIME_MS = SIGN_IN_CODE_LIFETIME_MINUTES * 60 * 1000;
 
-/** How long a code that was never used may stay stored. */
+/**
+ * How long a code that was never used may stay stored, at the most. The
+ * purge deletes one well before that, so that none is ever stored this long
+ * (`PURGE_HEADROOM_MS` in the retention module).
+ */
 export const CODE_RETENTION_MS = PENDING_CODE_RETENTION_HOURS * 60 * 60 * 1000;
 
 /** What a sign-up code carries until the address is proved: the invitation and what was agreed to. */
@@ -178,9 +182,13 @@ export async function discardCodesFor(db: Executor, email: string): Promise<void
   await db.delete(signInCode).where(eq(signInCode.email, email));
 }
 
-/** Deletes codes that were requested 24 hours ago or earlier. Returns how many. */
-export async function purgeCodes(db: Executor, now: Date): Promise<number> {
-  const cutoff = new Date(now.getTime() - CODE_RETENTION_MS);
+/**
+ * Deletes codes that, at the moment given, were requested 24 hours ago or
+ * earlier. Returns how many. The purge gives a moment that is still to
+ * come, so that a code is gone before its 24 hours are over.
+ */
+export async function purgeCodes(db: Executor, asOf: Date): Promise<number> {
+  const cutoff = new Date(asOf.getTime() - CODE_RETENTION_MS);
   const deleted = await db
     .delete(signInCode)
     .where(lte(signInCode.createdAt, cutoff))

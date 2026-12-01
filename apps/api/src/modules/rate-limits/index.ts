@@ -34,7 +34,13 @@ export const defaultLimitSizes: LimitSizes = {
 /** How long a count runs before it starts again. */
 export const LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
-/** How long a count may be kept. Older rows are deleted. */
+/**
+ * How long a count may be kept, at the most. The purge deletes one well
+ * before that, so that none is ever stored this long (`PURGE_HEADROOM_MS`
+ * in the retention module). A count is read for one hour only
+ * (`LIMIT_WINDOW_MS`): once its hour is over, the next request starts it
+ * again from one, whether the old row is still there or not.
+ */
 export const LIMIT_RETENTION_MS = LIMIT_COUNT_RETENTION_HOURS * 60 * 60 * 1000;
 
 /**
@@ -256,9 +262,13 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
   };
 }
 
-/** Deletes counts that began 24 hours ago or earlier. Returns how many. */
-export async function purgeRateLimits(db: Executor, now: Date): Promise<number> {
-  const cutoff = new Date(now.getTime() - LIMIT_RETENTION_MS);
+/**
+ * Deletes counts that, at the moment given, began 24 hours ago or earlier.
+ * Returns how many. The purge gives a moment that is still to come, so that
+ * a count is gone before its 24 hours are over.
+ */
+export async function purgeRateLimits(db: Executor, asOf: Date): Promise<number> {
+  const cutoff = new Date(asOf.getTime() - LIMIT_RETENTION_MS);
   const deleted = await db
     .delete(rateLimit)
     .where(lte(rateLimit.windowStart, cutoff))

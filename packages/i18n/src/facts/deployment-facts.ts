@@ -24,7 +24,11 @@ import type { Company, Fact, IsoDate, ToConfirm } from './types.ts';
 /** The day the record was drawn up, and the companies' pages were opened. */
 const RECORD_DATE: IsoDate = '2026-11-29';
 
-/** The day the founder settled the log period and approved the notice's plan, and the settings were read for this file. */
+/**
+ * The day the founder settled the log period and approved the notice's
+ * plan, the settings were read for this file, the drafted text was reviewed
+ * and the founder decided what the reviews had left open.
+ */
 const DECISIONS_DATE: IsoDate = '2026-11-30';
 
 /** To be confirmed by the founder, in a task of `deploy-invite-only-pilot`. */
@@ -48,6 +52,7 @@ const pageToOpen = (what: string): ToConfirm => ({
 
 const PROVISIONING = 'deploy/PROVISIONING.md';
 const RECORD = 'deploy-invite-only-pilot';
+const NOTICE = 'add-terms-and-privacy-notice';
 
 export const deploymentFacts = {
   // ── The host: the database, the server, the backups and their logs ──────
@@ -81,7 +86,11 @@ export const deploymentFacts = {
     value: { city: 'Bangalore', country: 'IN' },
     source: { read: 'repository', tag: 'config', files: [PROVISIONING] },
     checked: RECORD_DATE,
-    note: 'The region the checklist has the founder choose for the database (A) and the server (B). It says nothing about where copies are kept: see host.dataStaysInRegion.',
+    toConfirm: founder(
+      ['5.2'],
+      "That the database and the server were created in the Bangalore region, as the checklist says: read each one's region on its own page at the host.",
+    ),
+    note: 'The region the checklist has the founder choose for the database (A) and the server (B): what is planned, not what a real account shows, so it is confirmed when the founder has provisioned both. It says nothing about where copies are kept: see host.pagesSayWhereBackupsAreKept.',
   },
   'host.dataStaysInRegion': {
     kind: 'flag',
@@ -96,7 +105,19 @@ export const deploymentFacts = {
       ['1.7'],
       "The host's written answer on where a Bangalore database's data, daily backups and recovery logs are physically stored, and which of its sub-processors can reach them.",
     ),
-    note: 'Until this is true in writing, the notice does not say that data is stored only in India (decision 9 of add-terms-and-privacy-notice).',
+    note: "Until this is true in writing, the notice does not say that data is stored only in India (decision 9 of add-terms-and-privacy-notice). The notice's text does not read this fact: it says what the host's pages leave unsaid (host.pagesSayWhereBackupsAreKept), which is true whatever the answer. When the host answers, reword that sentence.",
+  },
+  'host.pagesSayWhereBackupsAreKept': {
+    kind: 'flag',
+    value: false,
+    source: {
+      read: 'vendor',
+      vendor: 'DigitalOcean',
+      page: 'managed databases pages, which do not state the region of backups',
+      opened: true,
+    },
+    checked: RECORD_DATE,
+    note: 'What the notice says of backup copies: the pages do not say whether they stay in the region of the database, so they may be kept in another country. Read the pages again at every version; if they say, or the host answers in writing (host.dataStaysInRegion), the sentence is reworded.',
   },
   'host.networkLogRetention': {
     kind: 'period',
@@ -110,8 +131,24 @@ export const deploymentFacts = {
     checked: RECORD_DATE,
     toConfirm: founder(
       ['1.7', '1.9'],
-      'How long the host keeps network logs of connections to the server, and whether sessions of its browser console are logged or recorded and for how long.',
+      'Whether the host keeps network logs of connections to the server, and for how long. If it answers and gives no period, the value is { stated: false }.',
     ),
+  },
+  'hostConsole.recording': {
+    kind: 'period',
+    value: null,
+    source: {
+      read: 'vendor',
+      vendor: 'DigitalOcean',
+      page: 'its console page, which is silent on recording; no period is stated',
+      opened: true,
+    },
+    checked: RECORD_DATE,
+    toConfirm: founder(
+      ['1.7'],
+      "Whether sessions of the host's browser console, in which a member's address is typed to act on one account, are logged or recorded, and for how long. If it answers and gives no period, the value is { stated: false }; if it says nothing is recorded, reword the item's entry.",
+    ),
+    note: 'A fact of its own since the text was reviewed on 2026-11-30: before, it was folded into the wording of host.networkLogRetention.',
   },
 
   'backups.frequency': {
@@ -192,7 +229,7 @@ export const deploymentFacts = {
     checked: RECORD_DATE,
     toConfirm: founder(
       ['1.7', '5.2'],
-      "How long the database's own server log and query statistics are kept, where, and who can read them (1.7); and the three logging settings that pilot-prepare-database prints, which decide whether a stored value can appear in a line (5.2).",
+      "How long the database's own server log and query statistics are kept, where, and who can read them (1.7); and the three logging settings that pilot-prepare-database prints, which decide whether a stored value can appear in a line (5.2). If the host answers and gives no period, the value is { stated: false }.",
     ),
   },
 
@@ -230,6 +267,21 @@ export const deploymentFacts = {
     value: { city: null, country: 'US' },
     source: { read: 'vendor', vendor: 'Resend', page: 'its own pages', opened: true },
     checked: RECORD_DATE,
+  },
+  'emailCompany.sendingRegion': {
+    kind: 'place',
+    value: null,
+    source: {
+      read: 'record',
+      change: RECORD,
+      says: 'the region of the sending domain is chosen when the domain is added at the email company; the checklist names none',
+    },
+    checked: DECISIONS_DATE,
+    toConfirm: founder(
+      ['1.5'],
+      'The region chosen for the sending domain at the email company, and that it is in the country the notice names for where the company keeps our emails.',
+    ),
+    note: 'The notice says the company keeps each email "in" the country of emailCompany.dataLocation. The sender chooses a region for its domain, so that sentence is confirmed only when the domain exists. Raised by the privacy review of the text on 2026-11-30.',
   },
   'emailCompany.subProcessors': {
     kind: 'subProcessors',
@@ -280,20 +332,21 @@ export const deploymentFacts = {
       "That we cannot delete one person's sent emails ourselves, and that the company does so when its support is asked.",
     ),
   },
-  'emailCompany.usesDataOnlyToDeliver': {
-    kind: 'flag',
-    value: null,
+  'emailCompany.useOfData': {
+    kind: 'useOfData',
+    value: { handlesItToDoOurWork: true, keepsAndUsesItsOwnUsageRecords: true },
     source: {
-      read: 'record',
-      change: RECORD,
-      says: "the email company's terms on its own use of data are to be confirmed",
+      read: 'vendor',
+      vendor: 'Resend',
+      page: 'data processing terms, marked updated 2025-12-31',
+      opened: false,
     },
-    checked: RECORD_DATE,
+    checked: DECISIONS_DATE,
     toConfirm: founder(
       ['1.9'],
-      "What the email company's data processing terms let it do with addresses and message text for its own purposes, and how it gives notice of a breach.",
+      "What the email company's data processing terms say it does with addresses and message text: that it handles them to deliver our emails for us, and that it also keeps and uses its own records of how its service is used, to keep that service safe and working and to run its business. And how it gives notice of a breach.",
     ),
-    note: 'The legal review of 2026-11-29 read that the email service treats usage data as its own. The notice says nothing on this until the terms have been read.',
+    note: 'Not a yes or no: its terms do both. The legal and privacy reviews of 2026-11-30 read the terms through a summary, not the page itself, and both read that the company is a controller of its own usage records; the value is that reading and waits for the founder to read the terms. The notice says nothing that claims the company acts only on our instructions (decision 9 of add-terms-and-privacy-notice).',
   },
   'emailCompany.trackingOff': {
     kind: 'flag',
@@ -324,7 +377,7 @@ export const deploymentFacts = {
       ['1.5'],
       "The email company's account has two-step sign-in turned on and lists one user, the founder.",
     ),
-    note: "The notice says that the company's list of sent emails is protected by a second sign-in step and that nobody else has access. Like tracking, it is the rule of decision 9 and not yet a fact: the account does not exist. Added when the notice was drafted, so that the sentence rests on a fact that must be confirmed.",
+    note: 'The notice says that our account at the company is protected by a second sign-in step and that the founder is its only user. Like tracking, it is the rule of decision 9 and not yet a fact: the account does not exist. Added when the notice was drafted, so that the sentence rests on a fact that must be confirmed.',
   },
   'emailCompany.sendOnlyCredential': {
     kind: 'flag',
@@ -362,7 +415,11 @@ export const deploymentFacts = {
     value: false,
     source: { read: 'repository', tag: 'config', files: [PROVISIONING] },
     checked: RECORD_DATE,
-    note: 'Every record is "DNS only" (E), so no connection to the service passes through it. It sees which of our names was asked for and by which resolver, and holds the founder\'s details as the domain\'s owner.',
+    toConfirm: founder(
+      ['5.2'],
+      'That every DNS record of the domain is set to "DNS only", so that no connection to the service passes through the DNS company.',
+    ),
+    note: 'Every record is "DNS only" in the checklist (E), so no connection to the service passes through it: what is planned, not what a real account shows, so it is confirmed when the founder has entered the records. It sees which of our names was asked for and by which resolver (dnsCompany.queryRecordRetention), and holds the founder\'s details as the domain\'s owner.',
   },
   'dnsCompany.queryRecordRetention': {
     kind: 'period',
@@ -533,6 +590,48 @@ export const deploymentFacts = {
     checked: DECISIONS_DATE,
     note: 'Approved by the founder with the plan on 2026-11-30.',
   },
+
+  // ── The founder's own list of requests ───────────────────────────────────
+
+  'requestList.addressRetention': {
+    kind: 'period',
+    value: { amount: 14, unit: 'days' },
+    source: {
+      read: 'decision',
+      change: NOTICE,
+      decision:
+        'decision 11, as the founder decided on 2026-11-30: when an account is deleted or suspended on request, the line holds the email address for 14 days and the address is then struck out',
+    },
+    checked: DECISIONS_DATE,
+    note: 'Longer than the week a backup copy lasts, so that a deletion can be done again after a restore. A rule the founder follows by hand; nothing built enforces it.',
+  },
+  'requestList.lineRetention': {
+    kind: 'period',
+    value: { amount: 180, unit: 'days' },
+    source: {
+      read: 'decision',
+      change: NOTICE,
+      decision:
+        'decision 11, as the founder decided on 2026-11-30: the dated line, without the address, is kept 180 days',
+    },
+    checked: DECISIONS_DATE,
+    note: 'A rule the founder follows by hand; nothing built enforces it.',
+  },
+
+  // ── The outside body a person can complain to ────────────────────────────
+
+  'dataProtectionBoard.knownToTakeComplaints': {
+    kind: 'flag',
+    value: false,
+    source: {
+      read: 'decision',
+      change: NOTICE,
+      decision:
+        'decision 9, and the reviews of the drafted text recorded under "The drafted text: reviews of task 3.6": a report of 10 September 2026 said no chairperson or members of the Board had been appointed. Read through search summaries, not on an official page.',
+    },
+    checked: DECISIONS_DATE,
+    note: 'The notice says the Board had been created in law and that we could not confirm it had started taking complaints. Check again at every version, and change the date with it; when the Board takes complaints the sentence is rewritten to say how to reach it.',
+  },
 } as const satisfies Record<string, Fact>;
 
 /** The name of one fact. */
@@ -556,7 +655,9 @@ export const companies = {
     dataLocation: 'host.region',
     otherFacts: [
       'host.dataStaysInRegion',
+      'host.pagesSayWhereBackupsAreKept',
       'host.networkLogRetention',
+      'hostConsole.recording',
       'backups.frequency',
       'backups.retention',
       'backups.destroyedWithDatabase',
@@ -572,11 +673,12 @@ export const companies = {
     receivesMemberData: 'emailCompany.receivesMemberData',
     dataLocation: 'emailCompany.dataLocation',
     otherFacts: [
+      'emailCompany.sendingRegion',
       'emailCompany.subProcessors',
       'emailCompany.messageRetention',
       'emailCompany.doNotSendList',
       'emailCompany.deletesSentEmailsOnRequest',
-      'emailCompany.usesDataOnlyToDeliver',
+      'emailCompany.useOfData',
       'emailCompany.trackingOff',
       'emailCompany.oneUserWithTwoStepSignIn',
       'emailCompany.sendOnlyCredential',

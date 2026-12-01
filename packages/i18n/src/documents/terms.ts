@@ -1,4 +1,4 @@
-import type { MessageKey } from '../catalogues.ts';
+import type { DocumentMessageKey } from './catalogues.ts';
 import type { FactId } from '../facts/deployment-facts.ts';
 import { readDocumentDetails } from './details.ts';
 import type { Block, RenderedDocument, RenderedSection, RenderOptions } from './rendering.ts';
@@ -35,12 +35,13 @@ export type TermsSectionId = (typeof termsSectionIds)[number];
 /** Every deployment fact the terms' text depends on: how soon we reply, and nothing else. */
 export const termsFactIds = ['contact.replyTime'] as const satisfies readonly FactId[];
 
-/** The numbers of `stated-numbers.ts` the terms state: all four. */
+/** The numbers of `stated-numbers.ts` the terms state. */
 export const termsStatedNumbers = [
   'minimumAge',
   'changeNoticeDays',
   'handoverNoticeDays',
   'pilotEndNoticeDays',
+  'membershipEndNoticeDays',
 ] as const satisfies readonly StatedNumberName[];
 
 /**
@@ -63,7 +64,8 @@ export function buildTerms(
     details,
     options.locale,
   );
-  const say = (key: MessageKey, params?: Parameters<Rendering['say']>[1]) => r.say(key, params);
+  const say = (key: DocumentMessageKey, params?: Parameters<Rendering['say']>[1]) =>
+    r.say(key, params);
   const { responsibleName, responsibleCity, contactAddress } = details;
   const accountPage = say('member.account.title');
   const minimumAge = r.stated('minimumAge');
@@ -73,6 +75,8 @@ export function buildTerms(
     blocks: readonly Block[],
   ): RenderedSection<TermsSectionId> => ({
     id,
+    // The terms are one part: nothing in them is a summary or a list of detail.
+    part: 'main',
     heading: say(`site.terms.${id}.heading`),
     blocks,
   });
@@ -80,13 +84,21 @@ export function buildTerms(
   const sections = [
     section('whoWeAre', [
       r.paragraph(say('site.terms.whoWeAre.who', { responsibleName, responsibleCity })),
+      r.paragraph(say('site.terms.whoWeAre.accepting', { accountPage })),
       r.paragraph(
         say('site.terms.whoWeAre.contact', { contactAddress }),
         r.replyTime(),
         say('site.terms.whoWeAre.postal'),
       ),
     ]),
-    section('whatThisIs', [r.paragraph(say('site.terms.whatThisIs.pilot'))]),
+    section('whatThisIs', [
+      r.paragraph(
+        say('site.terms.whatThisIs.pilot'),
+        say('site.terms.whatThisIs.name', { responsibleName }),
+        say('site.terms.whatThisIs.notChecked'),
+      ),
+      r.paragraph(say('site.terms.whatThisIs.boundary')),
+    ]),
     section('whoCanJoin', [r.paragraph(say('site.terms.whoCanJoin.who', { minimumAge }))]),
     section('yourAccount', [r.paragraph(say('site.terms.yourAccount.one'))]),
     section('whatYouMustNotDo', [
@@ -100,8 +112,18 @@ export function buildTerms(
         ],
       },
     ]),
-    section('suspending', [r.paragraph(say('site.terms.suspending.when', { contactAddress }))]),
-    section('leaving', [r.paragraph(say('site.terms.leaving.how', { accountPage }))]),
+    section('suspending', [
+      r.paragraph(
+        say('site.terms.suspending.when', {
+          contactAddress,
+          membershipEndNoticeDays: r.stated('membershipEndNoticeDays'),
+        }),
+      ),
+    ]),
+    section('leaving', [
+      r.paragraph(say('site.terms.leaving.how', { accountPage })),
+      r.paragraph(say('site.terms.leaving.ends')),
+    ]),
     section('promises', [r.paragraph(say('site.terms.promises.plain'))]),
     section('pilotEnds', [
       r.paragraph(

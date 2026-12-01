@@ -57,6 +57,96 @@ export function filesContaining(directory, text) {
   );
 }
 
+/**
+ * The ways a piece of text can be written inside a script: as it is, with
+ * its apostrophes escaped, and with every character outside ASCII written
+ * as an escape, which is how some bundlers write them.
+ */
+function writtenForms(text) {
+  const escaped = (value) =>
+    value.replace(/[^\x20-\x7e]/g, (character) =>
+      [...character]
+        .flatMap((point) => {
+          const code = point.codePointAt(0);
+          if (code <= 0xffff) return [code];
+          // Above the basic plane: the two halves it is stored as.
+          return [point.charCodeAt(0), point.charCodeAt(1)];
+        })
+        .map((unit) => `\\u${unit.toString(16).padStart(4, '0')}`)
+        .join(''),
+    );
+  const forms = new Set([text, text.replaceAll("'", "\\'")]);
+  for (const form of [...forms]) forms.add(escaped(form));
+  return [...forms];
+}
+
+/**
+ * Fails unless the export holds a value a setting gave it, however a bundler
+ * wrote it. `setting` names the setting in the message; the value itself is
+ * never repeated: this is printed where anyone can read it.
+ */
+export function requireSettingReached(directory, setting, value, consequence) {
+  if (writtenForms(value).some((form) => filesContaining(directory, form).length > 0)) return;
+  throw new ExportError(
+    `The export in ${directory} does not hold the value of ${setting}. The setting did not reach the build that made it. ${consequence} Nothing is shipped from it.`,
+  );
+}
+
+/**
+ * A stretch of a message that would be found in a script as it is written:
+ * the longest piece between two placeholders that holds no quotation mark,
+ * apostrophe or backslash, which a bundler may write in another way.
+ */
+export function searchableStretch(message) {
+  return message
+    .split(/\{[A-Za-z]+\}|["'\u2019\\]/)
+    .map((piece) => piece.trim())
+    .reduce((longest, piece) => (piece.length > longest.length ? piece : longest), '');
+}
+
+/** The shortest stretch that is looked for: shorter ones are headings and labels. */
+export const SEARCHABLE_LENGTH = 40;
+
+/**
+ * Fails if the export holds a sentence of the terms or of the privacy
+ * notice. `wording` is the documents' own catalogue
+ * (packages/i18n/src/documents/en.ts) and `ownWording` the product's
+ * (packages/i18n/src/en.ts), which the app does carry: a stretch that a
+ * screen says too, such as a purpose both name, is not looked for. The
+ * member app links to the two documents and never shows them; their text is
+ * longer than everything else the app says, and the app is already heavier
+ * than its budget, so a change that makes the app import that catalogue
+ * stops the build here.
+ */
+export function requireNoDocumentWording(directory, wording, ownWording) {
+  const own = Object.values(ownWording);
+  const found = [];
+  let searched = 0;
+  for (const [key, message] of Object.entries(wording)) {
+    const stretch = searchableStretch(message);
+    if (stretch.length < SEARCHABLE_LENGTH) continue;
+    if (own.some((said) => said.includes(stretch))) continue;
+    searched += 1;
+    const files = filesContaining(directory, stretch);
+    if (files.length > 0) found.push(`${key}: ${files.join(', ')}`);
+  }
+  if (searched === 0) {
+    throw new ExportError(
+      'There was no wording of the terms or the privacy notice to look for: the check on the export could not be made.',
+    );
+  }
+  if (found.length > 0) {
+    throw new ExportError(
+      [
+        `The export in ${directory} holds wording of the terms or the privacy notice:`,
+        ...found.slice(0, 10).map((entry) => `- ${entry}`),
+        ...(found.length > 10 ? [`- and ${String(found.length - 10)} more`] : []),
+        'The member app links to the two documents and does not carry their text. Something it imports now reaches the documents\' catalogue; import wording from "@app/i18n" only.',
+      ].join('\n'),
+    );
+  }
+}
+
 /** Fails if anything in the export points at a development machine. */
 export function requireNoDevelopmentAddress(directory) {
   const found = developmentAddressesIn(directory);

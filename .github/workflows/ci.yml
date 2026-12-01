@@ -252,11 +252,15 @@ jobs:
       # for it on a page of the site, on a screen of the member app and in an
       # email, which proves that the setting reaches all three. A real name
       # is never written here; the deploy workflow takes it from a secret.
+      # The name and city of the person who runs the service are made up in
+      # the same way: the jobs below look for the name on the sign-up screen.
       - name: Build the web image
         run: >-
           docker build --file deploy/web.Dockerfile --tag app-web:ci
           --build-arg DOMAIN=localhost
           --build-arg "PRODUCT_NAME=Pilot Name"
+          --build-arg "RESPONSIBLE_PERSON_NAME=Asha Example Person"
+          --build-arg "RESPONSIBLE_PERSON_CITY=Example City"
           --build-arg CONTACT_EMAIL=help@example.com
           --build-arg CONTACT_REPLY_DAYS=2
           --build-arg DOCUMENT_TERMS_VERSION=ci-terms-1

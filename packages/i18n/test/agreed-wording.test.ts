@@ -28,12 +28,13 @@ const WHAT_TO_DO =
 const agreedWording = {
   // Recorded at the privacy notice's version.
   'member.signUp.notice.title': 'What we do with your details',
+  'member.signUp.notice.who': '{productName} is run by one person, {responsibleName}.',
   'member.signUp.notice.collected':
     'We keep your email address and a record of what you agree to on this page. We also keep the times you sign in and last used {productName}, whether you used the website or the app, and changes to your account, such as closing it.',
   'member.signUp.notice.use':
     'We use your email address to send you sign-in codes and essential messages about your account. We use the other records to keep you signed in, to keep your account safe and to show what you agreed to. To stop misuse, we count sign-in attempts for up to a day, using a coded form of your email address and internet address.',
   'member.signUp.notice.delivery':
-    'A company in {emailCountry} delivers our emails and keeps each one for up to {emailDays} days.',
+    'A company in {emailCountry} delivers our emails. It receives your email address and keeps each email for up to {emailDays} days.',
   'member.signUp.notice.withdraw':
     'You can change your mind at any time. Delete your account from the Your account page, or write to us. After that we keep a small record for up to {days} days and then delete it. The delete page says what it holds.',
   'member.signUp.notice.contact': 'Our address for questions is {contactAddress}.',

@@ -12,9 +12,10 @@
 #            checks (ci.yml) passed for exactly that commit.
 #   build    builds the two images from that commit and publishes them to the
 #            registry, where they are private. It needs the domain, the name
-#            the product runs under and the contact address, which are
-#            compiled into the web image. It reads them from the environment
-#            `pilot-settings`, which holds no key and waits for nobody.
+#            the product runs under, the name and city of the person who
+#            runs it and the contact address, which are compiled into the web
+#            image. It reads them from the environment `pilot-settings`,
+#            which holds no key and waits for nobody.
 #   deploy   asks the server, over SSH, to deploy the two images by their
 #            digests. It holds the deploy key and nothing else: it checks out
 #            nothing and runs no action, only the commands written below.
@@ -23,8 +24,10 @@
 #
 #   pilot-settings   used by `build` here and by monitor.yml. Limited to the
 #                    main branch, NO required reviewers. Secrets: DOMAIN,
-#                    PRODUCT_NAME (read by `build` here and by nothing else),
-#                    CONTACT_EMAIL, and SERVER_ADDRESS (for monitor.yml only).
+#                    PRODUCT_NAME, RESPONSIBLE_PERSON_NAME and
+#                    RESPONSIBLE_PERSON_CITY (each read by `build` here and
+#                    by nothing else), CONTACT_EMAIL, and SERVER_ADDRESS
+#                    (for monitor.yml only).
 #                    Variables, which are not secret: CONTACT_REPLY_DAYS,
 #                    HSTS_MAX_AGE, MINIMUM_VERSION_ANDROID,
 #                    MINIMUM_VERSION_IOS and the three DOCUMENT_ versions.
@@ -43,10 +46,13 @@
 #
 # WHAT REACHES THIS LOG, which anyone can read: the two digests, and one line
 # from the server, "deploy: ok" or "deploy: failed (<kind>)". Never a line of
-# a log, a setting, the domain, the product's name or an address. The name
-# is a secret of the environment for that reason alone: every visitor sees
-# it, but this repository and its logs must not tie it to the codename, and
-# GitHub blanks a secret's value wherever a log would show it.
+# a log, a setting, the domain, the product's name, the name or city of the
+# person who runs it, or an address. The product's name is a secret of the
+# environment for that reason alone: every visitor sees it, but this
+# repository and its logs must not tie it to the codename, and GitHub blanks
+# a secret's value wherever a log would show it. The person's name and city
+# are secrets for the same reason: the published documents say both, and
+# this repository and its logs must hold neither.
 #
 # No secret of the running service is in GitHub at all: those exist on the
 # server only.
@@ -145,12 +151,15 @@ jobs:
       # The settings are handed over by name: each value is taken from the
       # environment, so none is on a command line or in this log. A setting
       # that is missing or unusable stops the build, named, without its value:
-      # so does a product name that is the codename, or pages that do not
-      # show the name they were given.
+      # so does a product name that is the codename, pages that do not show
+      # the name they were given, or a member app that does not hold the
+      # name of the person who runs the service.
       - name: Build the web image
         env:
           DOMAIN: ${{ secrets.DOMAIN }}
           PRODUCT_NAME: ${{ secrets.PRODUCT_NAME }}
+          RESPONSIBLE_PERSON_NAME: ${{ secrets.RESPONSIBLE_PERSON_NAME }}
+          RESPONSIBLE_PERSON_CITY: ${{ secrets.RESPONSIBLE_PERSON_CITY }}
           CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
           CONTACT_REPLY_DAYS: ${{ vars.CONTACT_REPLY_DAYS }}
           HSTS_MAX_AGE: ${{ vars.HSTS_MAX_AGE || '86400' }}
@@ -163,6 +172,8 @@ jobs:
           docker build --quiet --file deploy/web.Dockerfile
           --build-arg DOMAIN
           --build-arg PRODUCT_NAME
+          --build-arg RESPONSIBLE_PERSON_NAME
+          --build-arg RESPONSIBLE_PERSON_CITY
           --build-arg CONTACT_EMAIL
           --build-arg CONTACT_REPLY_DAYS
           --build-arg HSTS_MAX_AGE

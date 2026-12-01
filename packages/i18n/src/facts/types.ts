@@ -87,6 +87,29 @@ export interface OpenEnded {
   readonly until: 'weRemoveIt' | 'never';
 }
 
+/**
+ * A length of time that the company keeping the thing does not state: it
+ * was asked, or its own pages were read, and no period is given. This is an
+ * answer, not a gap: a fact with this value can be confirmed, and the notice
+ * then says that the company does not say how long. A fact nobody has an
+ * answer for yet has the value `null` and is marked to confirm.
+ */
+export interface NotStated {
+  readonly stated: false;
+}
+
+/**
+ * What a company's own terms say it does with what we hand it. Both can be
+ * so at once, and for the email company both are: it handles our emails to
+ * deliver them, and keeps records of its own about how its service is used.
+ */
+export interface UseOfData {
+  /** It handles what we give it in order to do the work for us. */
+  readonly handlesItToDoOurWork: boolean;
+  /** Its terms also let it keep and use its own records of how its service is used. */
+  readonly keepsAndUsesItsOwnUsageRecords: boolean;
+}
+
 /** The countries a fact can name. Their names in words come from the catalogue. */
 export const countryCodes = ['IN', 'US'] as const;
 export type CountryCode = (typeof countryCodes)[number];
@@ -114,13 +137,18 @@ interface FactBase {
  */
 export type Fact = FactBase &
   (
-    | { readonly kind: 'period'; readonly value: Period | SettingPeriod | OpenEnded | null }
+    | {
+        readonly kind: 'period';
+        readonly value: Period | SettingPeriod | OpenEnded | NotStated | null;
+      }
     /** A company's name, as it calls itself. */
     | { readonly kind: 'company'; readonly value: string | null }
     | { readonly kind: 'country'; readonly value: CountryCode | null }
     | { readonly kind: 'place'; readonly value: Place | null }
     /** Something that is so, or is not. */
     | { readonly kind: 'flag'; readonly value: boolean | null }
+    /** What a company's terms say it does with what we hand it. */
+    | { readonly kind: 'useOfData'; readonly value: UseOfData | null }
     /** The other companies a company uses: how many it lists, and where. */
     | {
         readonly kind: 'subProcessors';

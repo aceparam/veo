@@ -70,7 +70,7 @@ pnpm --filter @app/api invite:create --count 1
 curl -i http://127.0.0.1:3001/v1/sign-in/codes \
   -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
   -H 'Content-Type: application/json' \
-  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-2","terms":"draft-1"}}}'
+  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-3","terms":"draft-2"}}}'
 
 # 3. Read the six digits from the development_email line the service printed,
 #    and exchange them for a session. Replace CODE.
@@ -520,9 +520,9 @@ and people will soon be refused. With no header configured, which only the
 | `member`         | Email address, status (`active` or `suspended`), date of joining.                                | When the account is deleted.                                  |
 | `agreement`      | The three agreements: kind, version shown, time.                                                 | With the member.                                              |
 | `session`        | Hash of the secret, channel, kind of client, start, last use, expiry. No address, no device.     | With the member; otherwise 30 days after it ended or expired. |
-| `sign_in_code`   | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours.             |
+| `sign_in_code`   | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours (see below). |
 | `invitation`     | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
-| `rate_limit`     | Keyed hash, start of the hour, count.                                                            | Within 24 hours.                                              |
+| `rate_limit`     | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                  |
 | `account_event`  | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
 | `closed_account` | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
 
@@ -547,6 +547,40 @@ on three occasions:
   This is kept: it costs one statement per table, and it means the periods
   hold even if the schedule should stop.
 - **By hand**, with `data:purge`.
+
+**Codes and counts are deleted ahead of their 24 hours.** People are told
+that an unused code and a limit count are gone within a day (the sign-up
+notice, the privacy notice, `specs/member-sign-in`). A purge every six
+hours cannot keep that by waiting until a row is 24 hours old: a row a
+minute short of that at one run is nearly 30 hours old at the next. So each
+purge deletes every code and every count that is **12 hours old or older**:
+two turns of the schedule ahead (`PURGE_HEADROOM_MS` in
+`src/modules/retention/purge.ts`). The contract's
+`PENDING_CODE_RETENTION_HOURS` and `LIMIT_COUNT_RETENTION_HOURS` stay 24 and
+mean what they say: gone within that many hours.
+
+- On an ordinary day no such row lives past 18 hours. When a run fails and
+  is retried five minutes later, five minutes more. The runs would have to
+  fail for six hours on end, with nobody asking for a code in that time,
+  before a row reached 24 hours; `purge_failed` lines and the monitoring
+  check say so long before.
+- Nothing is lost by it, and nothing about codes or limits changed. A code
+  can be used for ten minutes. A count runs for one hour, and the next
+  request after that starts it again from one whether the old row is still
+  there or not; the key the counts are stored under also changes at
+  midnight (UTC). Neither row is read again after that. The service refuses
+  to start if the numbers are ever changed so that a code that still works,
+  or a count that is still running, would be deleted (`earlyPurgeProblem`).
+- A service that is not running purges nothing. A row can pass 24 hours
+  only if the service is down, or its purges fail, for more than six hours;
+  the first purge after it starts, five seconds in, removes it.
+- The other four kinds of record are deleted when their days are over, as
+  before: up to six hours late.
+
+`test/retention.test.ts` holds the 12 hours and that no limit and no code
+behaves differently; `test/purge-schedule.test.ts` watches the oldest row of
+each kind through quiet days, with a purge that fails once and with purges
+that fail for most of six hours.
 
 `GET /v1/health/ready` reports when the scheduled purge last succeeded, as
 `lastPurgeAt`. Only scheduled runs that succeeded count for it, retries

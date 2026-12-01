@@ -71,6 +71,7 @@ import {
   onTerminal,
   prepareDatabase,
   PRODUCT_NAME,
+  RESPONSIBLE_PERSON_NAME,
   publish,
   readDeployLog,
   request,
@@ -2103,7 +2104,9 @@ describe('the name the product runs under', () => {
     assert.match(landing.text, new RegExp(`<h1[^>]*>${PRODUCT_NAME}</h1>`));
     const landingText = readableTextOf(landing.text);
     assert.ok(
-      landingText.includes(`${PRODUCT_NAME} is a community for people`),
+      landingText.includes(
+        `${PRODUCT_NAME} is being built as a community for people who took early retirement or a voluntary exit from an employer`,
+      ),
       'the landing page does not describe the product under the name it was built with',
     );
     assert.doesNotMatch(landingText, theCatalogueName);
@@ -2141,6 +2144,46 @@ describe('the name the product runs under', () => {
       texts.some((text) => compiledIn.test(text)),
       'no script of the member app holds the name it was built with',
     );
+  });
+
+  // The reviews of the drafted text, 2026-11-30: the sign-up screen says who
+  // runs the service, by a name that is a setting of the build. It reaches
+  // the member app as the product's name does, and goes no further.
+  it('is built with the name of the person who runs the service, which the member app holds and the API is not told', async () => {
+    assert.equal(RESPONSIBLE_PERSON_NAME, 'Asha Example Person');
+    const first = await request(running, { path: '/' });
+    const scripts = [...first.text.matchAll(/src="(\/_expo\/static\/js\/web\/[^"]+\.js)"/g)].map(
+      ([, address]) => address,
+    );
+    const texts = await Promise.all(
+      scripts.map(async (address) => (await request(running, { path: address })).text),
+    );
+    const compiledIn = new RegExp(
+      `responsibleName\\\\?"\\s*:\\s*\\\\?"${RESPONSIBLE_PERSON_NAME}\\\\?"`,
+    );
+    assert.ok(
+      texts.some((text) => compiledIn.test(text)),
+      'no script of the member app holds the name of the person responsible; build the web image with --build-arg "RESPONSIBLE_PERSON_NAME=<the name>", as the top of deploy/test/images.test.mjs shows',
+    );
+    // Neither the name nor the city is among the settings the server copied
+    // out of the web image, or in what the API's container was given.
+    const settings = readFileSync(path.join(arrangement.state, 'api-settings.env'), 'utf8');
+    const given = inspect(
+      containerOf(arrangement, 'api'),
+      '{{range .Config.Env}}{{println .}}{{end}}',
+    );
+    for (const told of [settings, given]) {
+      assert.doesNotMatch(told, /RESPONSIBLE_PERSON/);
+      assert.ok(!told.includes(RESPONSIBLE_PERSON_NAME));
+      assert.ok(!told.includes('Example City'));
+    }
+    // And no line of a log holds the name.
+    for (const service of ['api', 'web']) {
+      assert.ok(
+        !logOf(arrangement, service).includes(RESPONSIBLE_PERSON_NAME),
+        `the log of ${service} holds the name of the person responsible`,
+      );
+    }
   });
 
   it('is the name an email is sent under and the name in its text, for both emails, and the name in the catalogue is in neither', async () => {

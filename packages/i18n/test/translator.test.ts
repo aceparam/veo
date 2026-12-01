@@ -322,10 +322,12 @@ describe('English catalogue', () => {
     for (const key of keys.filter((entry) => entry.startsWith('site.landing.'))) {
       expect(en[key].toLowerCase(), key).not.toMatch(/verif/);
     }
+    // Nothing can be posted yet, so it "is being built"; and what is exited
+    // is said, because "voluntary exit" alone can be misread.
     expect(t('site.landing.description')).toBe(
-      `${en['product.name']} is a community for people around a voluntary exit, starting in India.`,
+      `${en['product.name']} is being built as a community for people who took early retirement or a voluntary exit from an employer, starting in India.`,
     );
     expect(en['site.landing.metaDescription']).toBe(en['site.landing.description']);
-    expect(en['site.terms.whatThisIs.pilot']).toContain('we do not check who members are');
+    expect(en['site.landing.description']).not.toMatch(/ is a community\b/);
   });
 });

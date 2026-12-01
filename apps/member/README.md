@@ -212,6 +212,39 @@ with: `scripts/one-origin.mts` passes it to them as `TEST_PRODUCT_NAME`
 (`e2e/support/wording.ts`). Every other test run tests an export without a
 name.
 
+### The person who runs the service
+
+The short notice of the sign-up screen opens with who runs the service:
+"… is run by one person, …". The sentence a person agrees to further down
+names only a product, so the person is named before it. The name is the
+full legal name of the person responsible, and like the product's name it
+is **a setting of the build, written nowhere in the repository**:
+`RESPONSIBLE_PERSON_NAME`. It is not an `EXPO_PUBLIC_` variable and is not
+in `.env.example`.
+
+It travels exactly as the product's name does. `app.config.ts` reads it
+from the environment of the build and puts it into the configuration's
+`extra.responsibleName`; `src/i18n.ts` reads it there and exports
+`responsibleName`. The API is not told it: no email says it.
+
+- **A build that was given none shows the placeholder `[full name]`**, the
+  one the terms and the privacy notice show: a developer's machine, the
+  component and browser tests, the Android debug build. So does a build
+  given something that could not be a name (`packages/i18n`,
+  `src/responsible-person.ts`, holds the rule).
+- **A deployment cannot show the placeholder.** The tool that builds the web
+  image refuses to start without the setting, or with an unusable one, and
+  refuses an export that does not hold the name it was given
+  (`deploy/tools/settings.mjs`, `export-member.mjs`).
+- The bundler keeps what it compiled, as for the product's name: an export
+  made by hand after another needs `expo export --clear`.
+- A native build made today shows the placeholder. Like the product's name,
+  that has to be built and checked before any native build is distributed.
+
+The one-origin run passes the made-up name its web image was built with to
+the browser tests as `TEST_RESPONSIBLE_PERSON_NAME`, and the journey looks
+for it on the sign-up screen.
+
 The app has no store listing yet, which is why the store addresses default to
 each store's front page. Set them when the listings exist.
 
@@ -571,6 +604,16 @@ integration test, so run one at a time. The Lighthouse reports are kept in
 
 `expo serve` does not compress what it serves, so do not read transfer sizes
 from `serve:web`.
+
+**The app does not carry the terms or the privacy notice.** It links to the
+two documents, which are pages of the public site. Their wording is in a
+catalogue of its own that this app must never import: `@app/i18n/documents`
+and `@app/i18n/facts` are for the site and for tools. Importing either here
+would add the whole text of both documents to the first download, which is
+already well over its budget (it did, once: about 22 kB of script, 6 kB
+compressed). `e2e/bundle.spec.ts` looks through the files of the export and
+fails if a sentence of either document is in one, and the web image's build
+refuses such an export. Wording a screen needs comes from `@app/i18n`.
 
 ## Search engines
 

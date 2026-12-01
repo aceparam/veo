@@ -18,6 +18,7 @@ import { describe, it } from 'node:test';
 
 import { en } from '../packages/i18n/src/en.ts';
 import { isCatalogueProductName, productNameProblem } from '../packages/i18n/src/product-name.ts';
+import { responsiblePersonDetailProblem } from '../packages/i18n/src/responsible-person.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const CATALOGUE = 'packages/i18n/src/en.ts';
@@ -131,10 +132,14 @@ describe('the name a deployment runs under', () => {
       file === 'README.md',
   );
 
-  /** Every value given to PRODUCT_NAME in a file, as written. */
-  function valuesGivenIn(text) {
+  /** Every value given to a setting in a file, as written. The product's name unless another is said. */
+  function valuesGivenIn(text, setting = 'PRODUCT_NAME') {
     return (
-      [...text.matchAll(/\bPRODUCT_NAME\s*[=:][ \t]*(?!\s*\$\{\{)(['"]?)([^\n'"`]*)\1/g)]
+      [
+        ...text.matchAll(
+          new RegExp(`\\b${setting}\\s*[=:][ \\t]*(?!\\s*\\$\\{\\{)(['"]?)([^\\n'"\`]*)\\1`, 'g'),
+        ),
+      ]
         .map(([, , value]) => value.trim())
         // Not a value: a pattern a line is held to, a variable, or code that reads the setting.
         .filter((value) => value !== '' && !/^[$*|([]|^z$/.test(value))
@@ -207,5 +212,53 @@ describe('the name a deployment runs under', () => {
       assert.deepEqual(linesNaming(CATALOGUE_NAME, [file]), [], file);
       assert.match(readFileSync(path.join(root, file), 'utf8'), /`PRODUCT_NAME`/, file);
     }
+  });
+
+  // The name and city of the person who runs the service are settings of a
+  // build in the same way (RESPONSIBLE_PERSON_NAME, RESPONSIBLE_PERSON_CITY),
+  // and the real ones must never stand in this public repository either.
+  // Nothing here can know them, so the same thing is checked: wherever
+  // configuration or a document gives one of the two a value, the value is
+  // the made-up one.
+  it('has beside it the name and city of the person responsible, given a value only as made-up ones', () => {
+    const madeUp = {
+      RESPONSIBLE_PERSON_NAME: 'Asha Example Person',
+      RESPONSIBLE_PERSON_CITY: 'Example City',
+    };
+    for (const [setting, value] of Object.entries(madeUp)) {
+      assert.equal(responsiblePersonDetailProblem(value), null, setting);
+      const given = [];
+      for (const file of configuration) {
+        const text = textOf(file);
+        if (text === null) continue;
+        for (const found of valuesGivenIn(text, setting)) given.push({ file, value: found });
+      }
+      for (const { file, value: found } of given) {
+        assert.equal(
+          found,
+          value,
+          `${file} gives ${setting} a value that is not the made-up one. A real name or city is never written in the repository.`,
+        );
+      }
+      const where = given.map(({ file }) => file);
+      assert.ok(where.includes('.github/workflows/ci.yml'), setting);
+      assert.ok(where.includes('deploy/settings.example.env'), setting);
+      // The workflow that deploys gives none: it hands each over by name.
+      assert.ok(!where.includes('.github/workflows/deploy.yml'), setting);
+    }
+    assert.deepEqual(
+      valuesGivenIn(
+        '--build-arg "RESPONSIBLE_PERSON_NAME=Some Person"\n',
+        'RESPONSIBLE_PERSON_NAME',
+      ),
+      ['Some Person'],
+    );
+    assert.deepEqual(
+      valuesGivenIn(
+        '  RESPONSIBLE_PERSON_CITY: ${{ secrets.RESPONSIBLE_PERSON_CITY }}\n--build-arg RESPONSIBLE_PERSON_CITY\nARG RESPONSIBLE_PERSON_CITY\n',
+        'RESPONSIBLE_PERSON_CITY',
+      ),
+      [],
+    );
   });
 });

@@ -1,7 +1,7 @@
 import type { CompanyId, FactId } from './deployment-facts.ts';
 import { companies, deploymentFacts, emailSenderCompanies } from './deployment-facts.ts';
 import type { InventoryItem, InventoryItemId } from './inventory.ts';
-import { inventory } from './inventory.ts';
+import { inventory, placesWithoutACompany } from './inventory.ts';
 import type { Company, Fact, ToConfirm } from './types.ts';
 import { changeNames } from './types.ts';
 
@@ -77,7 +77,9 @@ const LOOKS_LIKE_AN_ADDRESS = /:\/\/|\bwww\.|[?&][\w-]+=/i;
  *   record states without a source is marked to confirm;
  * - a "to confirm" names the change, the task numbers and who does them, and
  *   says what must be found out;
- * - a length of time is a whole number above zero, or names its setting.
+ * - a length of time is a whole number above zero, or names its setting;
+ *   one that says the company states no period is an answer, and so is not
+ *   also marked to confirm.
  */
 export function factProblems(facts: Readonly<Record<string, Fact>> = deploymentFacts): string[] {
   const problems: string[] = [];
@@ -129,6 +131,12 @@ export function factProblems(facts: Readonly<Record<string, Fact>> = deploymentF
       if ('amount' in value && !(Number.isInteger(value.amount) && value.amount > 0)) {
         problems.push(`${name} is a length of time that is not a whole number above zero`);
       }
+      // "The company does not say" is an answer somebody was given, or read.
+      if ('stated' in value && toConfirm) {
+        problems.push(
+          `${name} says the company states no period and is still marked to confirm: it is one or the other`,
+        );
+      }
       if ('setting' in value && !/^[A-Z][A-Z0-9_]*$/.test(value.setting)) {
         problems.push(`${name} takes its number from a setting and does not name one`);
       }
@@ -137,10 +145,17 @@ export function factProblems(facts: Readonly<Record<string, Fact>> = deploymentF
   return problems;
 }
 
-/** The facts that are about no company: how soon people are answered. */
+/**
+ * The facts that are about no company: how soon people are answered, how
+ * long the founder's own list of requests keeps what it holds, and what is
+ * known of the outside body a person can complain to.
+ */
 export const factsOfNoCompany: readonly FactId[] = [
   'contact.replyTime',
   'complaints.fullAnswerTime',
+  'requestList.addressRetention',
+  'requestList.lineRetention',
+  'dataProtectionBoard.knownToTakeComplaints',
 ];
 
 /**
@@ -194,7 +209,9 @@ export function companyProblems(
  * - an item names something it holds once;
  * - an item in a company's systems names a company that receives members'
  *   data, and every such company is named by at least one item, so that
- *   "what it receives" is never empty.
+ *   "what it receives" is never empty; an item kept where no company's
+ *   systems are (the person's own browser, the founder's own notes) names
+ *   none.
  */
 export function inventoryProblems(
   items: Readonly<Record<string, InventoryItem>> = inventory,
@@ -219,8 +236,12 @@ export function inventoryProblems(
     if (new Set(item.holds).size !== item.holds.length) {
       problems.push(`${name} names something it holds twice`);
     }
-    if (item.where !== 'memberBrowser' && item.companies.length === 0) {
+    const ownPlace = (placesWithoutACompany as readonly string[]).includes(item.where);
+    if (!ownPlace && item.companies.length === 0) {
       problems.push(`${name} is kept in somebody's systems and names no company`);
+    }
+    if (ownPlace && item.companies.length > 0) {
+      problems.push(`${name} is kept where no company's systems are, and names a company`);
     }
     for (const company of item.companies) {
       named.add(company);

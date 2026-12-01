@@ -14,6 +14,7 @@ import {
   ONE_ORIGIN_FROM_ADDRESS,
   runningArrangement,
 } from '../scripts/lib/one-origin-stack.mts';
+import { responsibleName } from '../e2e/support/wording.ts';
 import { REAL_UNKNOWN_PORT, serveEmptyPage, stopServer } from '../scripts/lib/real-api-stack.mts';
 import type { Stack } from './journey.mts';
 import {
@@ -479,7 +480,11 @@ test.describe('the member web app on one origin, as it is deployed', () => {
       await page.goto('https://localhost/');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
       await expect(page).toHaveTitle(name);
-      await expect(page.getByText(`${name} is a community for people`)).toBeVisible();
+      await expect(
+        page.getByText(
+          `${name} is being built as a community for people who took early retirement or a voluntary exit from an employer`,
+        ),
+      ).toBeVisible();
       expect(await shown()).not.toMatch(theCatalogueName);
       await page.goto('https://localhost/no-such-page');
       await expect(page.getByRole('link', { name: `Go to the ${name} home page` })).toBeVisible();
@@ -514,6 +519,29 @@ test.describe('the member web app on one origin, as it is deployed', () => {
         page.getByText(`I agree that ${name} may use my email address`, { exact: false }),
       ).toBeVisible();
       expect(await shown()).not.toMatch(theCatalogueName);
+      // And the notice above it opens with who runs the service: the name
+      // the web image was built with, which is made up here as a deployment's
+      // is real. A deployment's build refuses to go on without one, so no
+      // placeholder in square brackets is ever on this screen.
+      const person = running.responsibleName;
+      expect(person).toBe('Asha Example Person');
+      expect(responsibleName).toBe(person);
+      const notice = page.getByTestId('sign-up-notice');
+      await expect(notice.getByTestId('sign-up-notice-who')).toHaveText(
+        `${name} is run by one person, ${person}.`,
+      );
+      const said = await notice.locator('[dir="auto"]').allTextContents();
+      expect(said.slice(0, 2)).toEqual([
+        t('member.signUp.notice.title'),
+        t('member.signUp.notice.who', { responsibleName: person }),
+      ]);
+      expect(await page.getByTestId('sign-up-screen').innerText()).not.toMatch(/[[\]{}]/);
+      // What the company that delivers the emails is given, said before anything is agreed to.
+      await expect(
+        notice.getByText(
+          'A company in the United States delivers our emails. It receives your email address and keeps each email for up to 30 days.',
+        ),
+      ).toBeVisible();
       await page.goto('about:blank');
 
       await signUpStep(page, invitation, address);

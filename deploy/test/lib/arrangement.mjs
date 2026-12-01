@@ -56,6 +56,16 @@ export const MEMBER_ORIGIN = `https://${MEMBER_NAME}`;
  */
 export const PRODUCT_NAME = 'Pilot Name';
 
+/**
+ * The name of the person who runs the service, which the web image under
+ * test is built with (`--build-arg "RESPONSIBLE_PERSON_NAME=Asha Example
+ * Person"`, with a made-up city beside it; .github/workflows/ci.yml does
+ * so). Made up, and plainly so. The checks look for it in the member app's
+ * scripts and, in a browser, on the sign-up screen; and they see that the
+ * API is told neither the name nor the city.
+ */
+export const RESPONSIBLE_PERSON_NAME = 'Asha Example Person';
+
 /** The registry the images are pushed to and pulled from, so that they have digests. */
 const REGISTRY = 'localhost:5010';
 const REGISTRY_CONTAINER = 'pilot-test-registry';
@@ -606,6 +616,8 @@ export async function describeRunning(arrangement) {
     memberOrigin: MEMBER_ORIGIN,
     /** The name the web image was built under, which the pages and the emails say. */
     productName: PRODUCT_NAME,
+    /** The name of the person who runs the service, which the sign-up screen says. */
+    responsibleName: RESPONSIBLE_PERSON_NAME,
     httpPort: arrangement.httpPort,
     httpsPort: arrangement.httpsPort,
     /** The web server's own authority, for a client that checks certificates. */

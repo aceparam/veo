@@ -1,4 +1,11 @@
 import { PRODUCT_NAME_SETTING } from '../product-name.ts';
+import {
+  RESPONSIBLE_PERSON_CITY_PLACEHOLDER,
+  RESPONSIBLE_PERSON_CITY_SETTING,
+  RESPONSIBLE_PERSON_NAME_PLACEHOLDER,
+  RESPONSIBLE_PERSON_NAME_SETTING,
+  responsiblePersonDetailProblem,
+} from '../responsible-person.ts';
 
 /**
  * What the two documents say about the person responsible for the service,
@@ -25,9 +32,9 @@ export type DocumentDetailName = (typeof documentDetailNames)[number];
 /** The setting of the build each detail is read from. */
 export const documentDetailSettings = {
   /** The full legal name of the person responsible for the service. */
-  responsibleName: 'RESPONSIBLE_PERSON_NAME',
+  responsibleName: RESPONSIBLE_PERSON_NAME_SETTING,
   /** The city in India where that person is based. */
-  responsibleCity: 'RESPONSIBLE_PERSON_CITY',
+  responsibleCity: RESPONSIBLE_PERSON_CITY_SETTING,
   /** The contact mailbox: the same setting the deployment's tooling and the API read. */
   contactAddress: 'CONTACT_EMAIL',
   /** The working days within which people are answered: the setting the fact `contact.replyTime` names. */
@@ -36,8 +43,8 @@ export const documentDetailSettings = {
 
 /** What is shown in place of a detail no setting supplied. */
 export const documentDetailPlaceholders = {
-  responsibleName: '[full name]',
-  responsibleCity: '[city]',
+  responsibleName: RESPONSIBLE_PERSON_NAME_PLACEHOLDER,
+  responsibleCity: RESPONSIBLE_PERSON_CITY_PLACEHOLDER,
   contactAddress: '[contact address]',
   replyDays: '[number]',
 } as const satisfies Record<DocumentDetailName, string>;
@@ -63,22 +70,35 @@ export interface DocumentDetails {
 const LONGEST_REPLY_DAYS = 99;
 
 /**
- * The details as a build's settings give them. A setting that is missing,
- * empty, longer than a line of text could be, or (for the reply time) not a
- * whole number of days from 1 to 99 counts as not supplied.
+ * The details as a build's settings give them. A setting that is missing or
+ * empty counts as not supplied, and so does a name or a city that is not
+ * what `../responsible-person.ts` allows, an address that is longer than a
+ * line of text could be or holds something that could be taken for a
+ * placeholder, and a reply time that is not a whole number of days from 1
+ * to 99.
  */
 export function readDocumentDetails(settings: BuildSettings = {}): DocumentDetails {
   const placeholders: DocumentDetailName[] = [];
-  const text = (name: Exclude<DocumentDetailName, 'replyDays'>): string => {
-    const value = settings[documentDetailSettings[name]]?.trim() ?? '';
-    // One line, with nothing in it that could be taken for a placeholder.
-    if (value !== '' && value.length <= 254 && !/[\n\r\t{}[\]<>]/.test(value)) return value;
+  const given = (name: DocumentDetailName): string =>
+    settings[documentDetailSettings[name]]?.trim() ?? '';
+  const orPlaceholder = (name: DocumentDetailName, value: string, usable: boolean): string => {
+    if (value !== '' && usable) return value;
     placeholders.push(name);
     return documentDetailPlaceholders[name];
   };
-  const responsibleName = text('responsibleName');
-  const responsibleCity = text('responsibleCity');
-  const contactAddress = text('contactAddress');
+  const person = (name: 'responsibleName' | 'responsibleCity'): string => {
+    const value = given(name);
+    return orPlaceholder(name, value, responsiblePersonDetailProblem(value) === null);
+  };
+  const responsibleName = person('responsibleName');
+  const responsibleCity = person('responsibleCity');
+  // One line, with nothing in it that could be taken for a placeholder.
+  const address = given('contactAddress');
+  const contactAddress = orPlaceholder(
+    'contactAddress',
+    address,
+    address.length <= 254 && !/[\n\r\t{}[\]<>]/.test(address),
+  );
 
   const days = settings[documentDetailSettings.replyDays]?.trim() ?? '';
   let replyDays: number | string = documentDetailPlaceholders.replyDays;

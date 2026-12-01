@@ -1,5 +1,5 @@
 export type { PurgeResult } from './purge.ts';
-export { purgeStaleData } from './purge.ts';
+export { earlyPurgeProblem, PURGE_HEADROOM_MS, purgeStaleData } from './purge.ts';
 export type { PurgeSchedule, PurgeScheduleOptions, Timers } from './schedule.ts';
 export {
   createPurgeSchedule,

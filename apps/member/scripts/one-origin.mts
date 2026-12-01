@@ -24,9 +24,10 @@ try {
   const up = arrangementTool(['up']);
   process.stderr.write(up.stderr);
   if (up.status !== 0) throw new Error('The arrangement did not come up.');
-  const { stateFile, productName } = JSON.parse(up.stdout) as {
+  const { stateFile, productName, responsibleName } = JSON.parse(up.stdout) as {
     stateFile: string;
     productName: string;
+    responsibleName: string;
   };
 
   const playwright = path.join(MEMBER_DIRECTORY, 'node_modules', '@playwright', 'test', 'cli.js');
@@ -38,10 +39,12 @@ try {
       stdio: 'inherit',
       // The web image is built under a made-up name, and the tests' wording
       // is created with it (e2e/support/wording.ts), as the app's own is.
+      // The same goes for the name of the person who runs the service.
       env: {
         ...inherited,
         ONE_ORIGIN_STATE: stateFile,
         TEST_PRODUCT_NAME: productName,
+        TEST_RESPONSIBLE_PERSON_NAME: responsibleName,
       } as unknown as NodeJS.ProcessEnv,
     },
   );
