@@ -927,6 +927,17 @@ messages"; when a change may be said to be demanded by law; whether
 CERT-In's directions bind an individual; the real start dates; how long
 breach records and proof of notices may be kept.
 
+Raised by the developer who built the document text of the second review
+(2026-12-01): built as privacy notice draft-6 and terms draft-3 ("the last
+two are true"). The essential-messages list keeps "such as a suspension" as
+its example rather than also naming a membership ending, which would take
+the sentence over 60 words. The request-list sentence is kept as decided:
+a line is written when the founder deletes or suspends an account, not when
+a member deletes their own in the app, so privacy's shorter wording, which
+would promise more, was not used. The four vendor facts are confirmed and
+dated; the notice never said certificate logs "stay there for good". The
+whole notice is 3,695 words with a build's details.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
