@@ -419,6 +419,9 @@ export function buildPrivacyNotice(
   const takeoverNotice = say('site.privacy.whoIsResponsible.company', {
     handoverNoticeDays: r.stated('handoverNoticeDays'),
   });
+  // The delete screen's sentence on what deletion cannot reach at once. Said
+  // once, in the main part: the full list no longer repeats it (the second
+  // review of the text, 2026-12-01).
   const copies = say('member.deleteAccount.copies', { emailDays });
 
   const section = (
@@ -591,8 +594,7 @@ export function buildPrivacyNotice(
     section('afterDeletion', [
       outcomes(r, items),
       r.paragraph(say('site.privacy.afterDeletion.recordPeriod')),
-      // The delete screen's sentence again, so that what follows it reads whole.
-      r.paragraph(copies, say('site.privacy.afterDeletion.backups')),
+      r.paragraph(say('site.privacy.afterDeletion.backups')),
       r.paragraph(
         r.resting(['emailCompany.doNotSendList'], say('site.privacy.afterDeletion.doNotSend')),
       ),

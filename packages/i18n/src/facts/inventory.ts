@@ -28,6 +28,8 @@ export const purposes = [
   'keepYouSignedIn',
   'keepAccountSafe',
   'showWhatYouAgreedTo',
+  /** That a member was emailed a notice of a change: the record of which notices were sent. */
+  'showYouWereTold',
   'inviteOnlyJoining',
   'stopMisuse',
   /** A rule for online services that may require registration details to be kept; not yet certain it applies. */
@@ -194,7 +196,7 @@ export const inventory = {
       'whichNoticesWeEmailedYou',
     ],
     about: ['members'],
-    purposes: ['sendSignInCodes', 'essentialAccountMessages', 'keepAccountSafe'],
+    purposes: ['sendSignInCodes', 'essentialAccountMessages', 'keepAccountSafe', 'showYouWereTold'],
     keptWhileAccountExists: true,
     periods: {},
     where: 'database',

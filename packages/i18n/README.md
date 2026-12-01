@@ -416,7 +416,7 @@ export function standingOf(document: RenderedDocument, today: `${number}-${numbe
   };
 }
 
-/** `{ DOCUMENT_TERMS_VERSION: 'draft-2', … }`: what a deployment's API is told (deploy/tools/settings.mjs). */
+/** `{ DOCUMENT_TERMS_VERSION: 'draft-3', … }`: what a deployment's API is told (deploy/tools/settings.mjs). */
 export const versionsForADeployment = documentVersionVariables();
 ```
 
@@ -521,9 +521,9 @@ two-word product name. `documentLimits` are the limits:
 | Limit                | Words |                                                                                                                                                             |
 | -------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `noticeMainWords`    | 1,500 | The main part of the notice.                                                                                                                                |
-| `noticeSummaryWords` | 160   | "In short". **Planned: 130.** Its eight decided lines come to 155.                                                                                          |
+| `noticeSummaryWords` | 160   | "In short". **Planned: 130.** Its eight decided lines come to 154.                                                                                          |
 | `noticeWords`        | 3,700 | The whole notice: the size it was measured at, rounded up to the next hundred.                                                                              |
-| `termsWords`         | 1,000 | The terms. **Planned: 900.** The wording the reviews decided comes to 959.                                                                                  |
+| `termsWords`         | 1,000 | The terms. **Planned: 900.** The wording the reviews decided comes to 961.                                                                                  |
 | `sentenceWords`      | 60    | The longest sentence of either. **Aimed at: 35.** Nine sentences of the notice are longer; the longest is a list written as one line. The terms keep to 35. |
 
 The two planned numbers that are not met are listed as to do in

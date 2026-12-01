@@ -1186,15 +1186,15 @@ describe('the check of the document pages in the site export', () => {
     const documentPage = (id, version, body = 'Resend delivers our emails.') =>
       `<!DOCTYPE html><html><head><title>A document</title>${meta('robots', 'noindex, nofollow')}${meta(documentPageMeta.document, id)}${meta(documentPageMeta.version, version)}</head><body><main><p>${body}</p></main></body></html>`;
     const expected = {
-      'terms.html': { document: 'terms', version: 'draft-2' },
-      'privacy.html': { document: 'privacyNotice', version: 'draft-5' },
+      'terms.html': { document: 'terms', version: 'draft-3' },
+      'privacy.html': { document: 'privacyNotice', version: 'draft-6' },
     };
 
     it('reads every meta element of a page by its name, decoded', () => {
-      assert.deepEqual(metaElementsOf(documentPage('terms', 'draft-2')), [
+      assert.deepEqual(metaElementsOf(documentPage('terms', 'draft-3')), [
         ['robots', 'noindex, nofollow'],
         ['document-id', 'terms'],
-        ['document-version', 'draft-2'],
+        ['document-version', 'draft-3'],
       ]);
       assert.deepEqual(metaElementsOf('<meta content="a&amp;b" name="x">'), [['x', 'a&b']]);
       assert.deepEqual(metaElementsOf('<meta charset="utf-8"/>'), []);
@@ -1202,8 +1202,8 @@ describe('the check of the document pages in the site export', () => {
 
     it('accept pages at the versions the API is told', () => {
       const directory = exportWith({
-        'terms.html': documentPage('terms', 'draft-2'),
-        'privacy.html': documentPage('privacyNotice', 'draft-5'),
+        'terms.html': documentPage('terms', 'draft-3'),
+        'privacy.html': documentPage('privacyNotice', 'draft-6'),
       });
       assert.doesNotThrow(() => requireDocumentVersions(directory, expected, documentPageMeta));
     });
@@ -1213,35 +1213,35 @@ describe('the check of the document pages in the site export', () => {
         [
           {
             'terms.html': documentPage('terms', 'draft-1'),
-            'privacy.html': documentPage('privacyNotice', 'draft-5'),
+            'privacy.html': documentPage('privacyNotice', 'draft-6'),
           },
-          /- terms\.html says its document-version is draft-1, and the API is told draft-2/,
+          /- terms\.html says its document-version is draft-1, and the API is told draft-3/,
         ],
         [
           {
-            'terms.html': documentPage('privacyNotice', 'draft-2'),
-            'privacy.html': documentPage('privacyNotice', 'draft-5'),
+            'terms.html': documentPage('privacyNotice', 'draft-3'),
+            'privacy.html': documentPage('privacyNotice', 'draft-6'),
           },
           /- terms\.html says its document-id is privacyNotice, and the API is told terms/,
         ],
         [
           {
-            'terms.html': documentPage('terms', 'draft-2'),
+            'terms.html': documentPage('terms', 'draft-3'),
             'privacy.html': '<html><head></head><body>No meta.</body></html>',
           },
           /- privacy\.html does not say its document-id/,
         ],
         [
           {
-            'terms.html': documentPage('terms', 'draft-2').replace(
+            'terms.html': documentPage('terms', 'draft-3').replace(
               '</head>',
-              `${meta(documentPageMeta.version, 'draft-2')}</head>`,
+              `${meta(documentPageMeta.version, 'draft-3')}</head>`,
             ),
-            'privacy.html': documentPage('privacyNotice', 'draft-5'),
+            'privacy.html': documentPage('privacyNotice', 'draft-6'),
           },
-          /- terms\.html says its document-version is draft-2 and draft-2/,
+          /- terms\.html says its document-version is draft-3 and draft-3/,
         ],
-        [{ 'terms.html': documentPage('terms', 'draft-2') }, /- there is no privacy\.html/],
+        [{ 'terms.html': documentPage('terms', 'draft-3') }, /- there is no privacy\.html/],
       ]) {
         assert.throws(
           () => requireDocumentVersions(exportWith(files), expected, documentPageMeta),
@@ -1257,7 +1257,7 @@ describe('the check of the document pages in the site export', () => {
     });
 
     it('refuse a privacy notice that does not name the email company, as a word a person reads', () => {
-      const named = exportWith({ 'privacy.html': documentPage('privacyNotice', 'draft-5') });
+      const named = exportWith({ 'privacy.html': documentPage('privacyNotice', 'draft-6') });
       assert.doesNotThrow(() => requireEmailCompanyNamed(named, 'privacy.html', 'Resend'));
       for (const body of [
         'Another company delivers our emails.',
@@ -1266,7 +1266,7 @@ describe('the check of the document pages in the site export', () => {
         'Nothing.<script>var c="Resend";</script>',
       ]) {
         const directory = exportWith({
-          'privacy.html': documentPage('privacyNotice', 'draft-5', body),
+          'privacy.html': documentPage('privacyNotice', 'draft-6', body),
         });
         assert.throws(
           () => requireEmailCompanyNamed(directory, 'privacy.html', 'Resend'),

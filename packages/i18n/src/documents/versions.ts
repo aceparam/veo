@@ -133,6 +133,17 @@ export const documentHistory = {
       agreedWordingChanged: false,
       freshAgreementNeeded: false,
     },
+    // After the second review of the text (2026-12-01): "both are true"
+    // after three conditions for joining becomes "the last two".
+    {
+      version: 'draft-3',
+      effectiveDate: null,
+      fingerprint: '333484ad1e58a1c7f1be1f7a649a3e0fe6371af9ea8c45d003ea5c3967369147',
+      kind: 'change',
+      whatChanged: 'site.terms.changeLog.conditionsNamed',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+    },
   ],
   // `draft-1` was the label the settings carried before the notice was
   // written. The short notice has gained a sentence since, so the first
@@ -180,6 +191,22 @@ export const documentHistory = {
       fingerprint: '8d051d15340dbf6fc11f2e1083ea05fb396988ffb09db331c3f0209200c83cdb',
       kind: 'change',
       whatChanged: 'site.privacy.changeLog.requestListWidened',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+    },
+    // After the second review of the text (2026-12-01): the list of
+    // essential messages takes in messages about a member's own account, a
+    // change of name and answers to what a member writes; the account item
+    // says the notices emailed are recorded to show a member was told; the
+    // repeated paragraph of the delete screen leaves the full list; small
+    // corrections ("can include a code"). The sentence a person agrees to
+    // is unchanged.
+    {
+      version: 'draft-6',
+      effectiveDate: null,
+      fingerprint: '0907ba78924a56a787a1279227cb40c918b84724ff0ffdeabeeda900592ce205',
+      kind: 'change',
+      whatChanged: 'site.privacy.changeLog.secondReview',
       agreedWordingChanged: false,
       freshAgreementNeeded: false,
     },

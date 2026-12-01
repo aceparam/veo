@@ -57,7 +57,7 @@ export const documentsEn = {
     'We use these only to run your account. No tracking, no advertising, and we do not sell your details.',
   // Said only while the host and the email company are in one country.
   'site.privacy.inShort.companies':
-    'Two companies in {country} work for us: one runs our server and database, at its site in {hostCity}; one delivers our emails and keeps each for up to {emailDays} days, so its records show who was sent a code.',
+    'Two companies in {country} work for us: one runs our server and database, at its site in {hostCity}; one delivers our emails and keeps each for up to {emailDays} days, so its records show who our members are.',
   'site.privacy.inShort.whoCanSee': 'On our side only {responsibleName} can see your details.',
   'site.privacy.inShort.delete':
     'You can delete your account in the app at any time. We then keep one record, with your email address, for {closedDays} days.',
@@ -115,7 +115,7 @@ export const documentsEn = {
   'site.privacy.whereItIsKept.hostBackups':
     'Its pages do not say whether its backup copies stay there, so they may be kept in another country.',
   'site.privacy.whereItIsKept.email':
-    'Our emails are delivered by {emailCompany}, a company in {emailCountry}. Each time we email you, it receives your email address and the text of the email, which includes your code.',
+    'Our emails are delivered by {emailCompany}, a company in {emailCountry}. Each time we email you, it receives your email address and the text of the email, which can include a code.',
   'site.privacy.whereItIsKept.emailKeeps':
     'It keeps both for up to {emailDays} days in {emailPlace}, and uses other companies there to run its service.',
   // What we do, and then what its terms say of its own records. Neither
@@ -192,6 +192,8 @@ export const documentsEn = {
     'A draft that also lists, with your account, which notices we emailed you.',
   'site.privacy.changeLog.requestListWidened':
     'A draft that also keeps your email address in our list of requests when we delete or suspend your account without being asked.',
+  'site.privacy.changeLog.secondReview':
+    'A draft, corrected after a second review: every kind of essential message, and why we record which notices we emailed you.',
 
   // The sign-up screen's own entries follow each of these, word for word:
   // the sentence a person agrees to, and the declaration of age. The short
@@ -250,6 +252,7 @@ export const documentsEn = {
   'site.privacy.purpose.keepYouSignedIn': 'to keep you signed in',
   'site.privacy.purpose.keepAccountSafe': 'to keep your account safe',
   'site.privacy.purpose.showWhatYouAgreedTo': 'to show what you agreed to',
+  'site.privacy.purpose.showYouWereTold': 'to show you were told of a change',
   'site.privacy.purpose.inviteOnlyJoining': 'so that only invited people can join',
   'site.privacy.purpose.stopMisuse': 'to stop misuse',
   'site.privacy.purpose.ruleThatMayApply': 'because a rule may apply that asks for it',
@@ -293,7 +296,7 @@ export const documentsEn = {
     'Written when you delete your account and kept for {closedDays} days. The section on deleting your account says what it holds and why.',
   'site.privacy.item.sentEmails.name': 'the emails we sent you',
   'site.privacy.item.sentEmails.holds':
-    'Your email address, the subject, the text with its code, and the time. Kept for up to {emailDays} days.',
+    'Your email address, the subject, the text, with any code, and the time. Kept for up to {emailDays} days.',
   'site.privacy.item.doNotSendList.name': 'the do-not-send list',
   'site.privacy.item.doNotSendList.holds':
     'Your email address, if an email to you could not be delivered or was marked as spam. Kept {listed}.',
@@ -314,7 +317,7 @@ export const documentsEn = {
     'When {responsibleName} acts on one account by hand, for example to delete it at your request, your email address is typed and shown in a console the hosting company runs. {kept}',
   'site.privacy.item.contactMessages.name': 'what you wrote to us',
   'site.privacy.item.contactMessages.holds':
-    'Your email address, your name and your message. Deleted {threadDays} days after the matter is closed.',
+    'Your email address, name and messages between us. Deleted {threadDays} days after the matter is closed.',
   'site.privacy.item.requestList.name': 'the line in our list of requests',
   'site.privacy.item.requestList.holds':
     'A list of requests and of things that went wrong: the date, what was asked and what was done. When we delete or suspend your account, whether you asked or not, the line also holds your email address for {addressDays} days, so that we can do it again if we restore a backup copy. Then we strike the address out. The line itself is deleted after {lineDays} days.',
@@ -351,8 +354,11 @@ export const documentsEn = {
   // The sentence a person agrees to speaks of "essential messages about my
   // account". This is what they are.
   'site.privacy.essentialMessages.heading': 'Essential messages',
+  // The legal review's list of 2026-12-01, which takes in messages about a
+  // member's own account and a change of name, and a sentence on answering
+  // what a person writes, so that "nothing else" is true.
   'site.privacy.essentialMessages.what':
-    'Essential messages are: codes to sign in or to confirm deleting your account; notice of a change to the terms or this notice; notice that the pilot is ending or a company is taking over; and telling you if something has gone wrong with your details. We send nothing else: no newsletters and no advertising.',
+    'Essential messages are: codes to sign in or to confirm deleting your account; notice of a change to the terms, this notice or our name; notice that the pilot is ending or a company is taking over; telling you if something has gone wrong with your details; and messages about your own account, such as a suspension. We also answer what you write to us. We send nothing else: no newsletters and no advertising.',
 
   'site.privacy.codedForm.heading': 'How the coded form works',
   'site.privacy.codedForm.how':
@@ -380,10 +386,11 @@ export const documentsEn = {
   'site.privacy.outcome.holdsNothingAboutYou': 'Holds nothing about you: {items}.',
   'site.privacy.afterDeletion.recordPeriod':
     'When a lawyer has told us whether the rule applies to the record we keep, we will look at its period again and change this notice if it changes.',
-  // After the delete screen's own sentence on backup copies and the email
-  // service's record, which the main part shows too.
+  // The delete screen's own sentence on backup copies and the email
+  // service's record is in the main part's section on deleting an account,
+  // and is not repeated here.
   'site.privacy.afterDeletion.backups':
-    'So anything we delete, including your account, stays in the backup copies for about a week longer. We use a copy only to restore the whole database, not to look someone up. If we restore one, we delete again whatever had been deleted since, before the service reopens. If we cannot be sure we have, we will tell every member.',
+    'Anything we delete, including your account, stays in the backup copies for about a week longer. We use a copy only to restore the whole database, not to look someone up. If we restore one, we delete again whatever had been deleted since, before the service reopens. If we cannot be sure we have, we will tell every member.',
   'site.privacy.afterDeletion.doNotSend':
     'Ask us, and we will take your address off the do-not-send list.',
   // The terms point here for what happens when the pilot ends.
@@ -471,7 +478,7 @@ export const documentsEn = {
 
   'site.terms.whoCanJoin.heading': 'Who can join',
   'site.terms.whoCanJoin.who':
-    'You can join if we invited you, you live in India and you are {minimumAge} or older. By creating an account you tell us that both are true. If you move out of India, tell us. An invitation is for you alone, and we can withdraw it before it is used. If we learn that an account belongs to someone under {minimumAge}, we delete it. The privacy notice says what is kept afterwards.',
+    'You can join if we invited you, you live in India and you are {minimumAge} or older. By creating an account you tell us that the last two are true. If you move out of India, tell us. An invitation is for you alone, and we can withdraw it before it is used. If we learn that an account belongs to someone under {minimumAge}, we delete it. The privacy notice says what is kept afterwards.',
 
   'site.terms.yourAccount.heading': 'Your account',
   'site.terms.yourAccount.one':
@@ -516,6 +523,8 @@ export const documentsEn = {
   // What changed in each version, for the list the page shows.
   'site.terms.changeLog.first': 'The first version.',
   'site.terms.changeLog.afterReview': 'A draft, rewritten after it was reviewed.',
+  'site.terms.changeLog.conditionsNamed':
+    'A draft that says which of the conditions for joining you confirm when you create an account.',
 
   'site.terms.feedback.heading': 'Your feedback',
   'site.terms.feedback.use':
