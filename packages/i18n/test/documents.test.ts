@@ -358,15 +358,11 @@ describe('the length of the two documents', () => {
     ]);
   });
 
-  // The two numbers that were planned and are not met. The decided wording
-  // does not fit them, and none of it was cut: what to shorten, or which
-  // number to change, was put to the founder with the text.
-  it.todo(
-    'the terms are at most 900 words (the spec’s limit: the wording the reviews decided comes to about 960)',
-  );
-  it.todo(
-    'the summary is at most 130 words (the design’s limit: its eight decided lines come to about 155)',
-  );
+  // Two numbers that were planned are not met: the terms were to be at most
+  // 900 words and "In short" at most 130. The decided wording does not fit
+  // them and none of it was cut, so the limits above are the measured sizes
+  // rounded up (`documentLimits`); what to shorten, or which number to
+  // change, is put to the founder with the text.
 });
 
 describe('the privacy notice', () => {
