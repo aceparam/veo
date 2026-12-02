@@ -291,7 +291,7 @@ Run and check:
 | `pnpm --filter @app/member test:one-origin` | The sign-up, sign-in and delete-account journey in a browser against the production arrangement, over HTTPS on one origin, at phone size. Same needs as `test:arrangement`, and ports 80 and 443 free. CI also runs it in WebKit at iPhone size. |
 | `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
 | `openspec validate --all --strict` | Validates the specs and changes. |
-| `pnpm --filter @app/api invite:create --count 1 --founder-only` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `data:purge` and `members:notify` (one email to every member, for each case the documents promise one) are run the same way; while any document is a draft, `invite:create` asks the operator to confirm the invitation is for the founder; `apps/api/README.md` describes each. |
+| `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `data:purge` and `members:notify` (one email to every member, for each case the documents promise one) are run the same way; while any document is a draft, `invite:create` asks the operator to confirm the invitation is for the founder; `apps/api/README.md` describes each. |
 
 To work on one workspace, filter: `pnpm --filter @app/api test`,
 `pnpm --filter @app/site dev`. After changing the contract, run
