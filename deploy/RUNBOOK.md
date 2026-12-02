@@ -1377,10 +1377,17 @@ profile:remove`, with the same reason (section 24.4). The copy it keeps
    **Then, while profiles have ever been on, clear every profile
    agreement,** so that no profile is shown to anybody until its member
    has checked it and agreed again (a profile deleted in the app since the
-   backup's moment is back, and nobody can know which). **No command does
-   this yet:** it is owed before profiles are switched on (section 24.9,
-   "Before", item 5), and this step will name it. Until it exists, profiles
-   stay off.
+   backup's moment is back, and nobody can know which):
+
+   ```bash
+   sudo pilot-operator profiles:clear-agreements
+   ```
+
+   It asks you to type a word in capital letters to go on; anything else
+   stops it and clears nothing. Good: it prints how many agreements it
+   cleared. Profiles stay in place, shown to nobody until each member
+   checks theirs on the Your profile page and agrees again. The restore
+   email of step 8 tells them so. **Not yet run anywhere.**
 
 8. **What you cannot know.** A member who deleted their own account in the
    app after the backup's moment left no trace outside the database. If the
@@ -2327,31 +2334,32 @@ Write each thing you did in the incident list, with the time.
 
 All are typed in the server's console with `sudo` in front.
 
-| Command                                  | What it does                                                                                                                                                 |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pilot-diagnose`                         | Prints what to share when asking for help. Never a setting or a secret. (Section 2)                                                                          |
-| `pilot-redeploy previous`                | Goes back to the version before. (Section 4)                                                                                                                 |
-| `pilot-redeploy current`                 | Starts the running version again; how a replaced secret takes effect, and how a stopped service is opened again. (Section 5)                                 |
-| `pilot-stop api`                         | Stops the API; the web server still answers. It stays stopped until `pilot-redeploy current`. (Section 5)                                                    |
-| `pilot-stop all`                         | Stops the API and the web server: nothing answers at the domain. (Section 5)                                                                                 |
-| `pilot-operator invite:create --count N` | Creates invitations and prints their links once. `--label` asks for a label. (Section 8)                                                                     |
-| `pilot-operator invite:revoke`           | Revokes an unused invitation; asks for its link or code. (Section 8.3)                                                                                       |
-| `pilot-operator account:suspend`         | Suspends an account and signs it out; asks for the address. (Section 9)                                                                                      |
-| `pilot-operator account:restore`         | Lifts a suspension. (Section 9)                                                                                                                              |
-| `pilot-operator account:end-sessions`    | Signs a person out everywhere. (Section 9)                                                                                                                   |
-| `pilot-operator account:delete`          | Deletes an account for good; asks for the address, then for the word `DELETE`. (Section 9.1)                                                                 |
-| `pilot-operator data:purge`              | Deletes everything past its time, now. The service also does it every six hours. (Sections 11 and 12.3)                                                      |
-| `pilot-operator members:count`           | Counts the accounts and the open invitations, and says whether one more invitation fits the limit. Numbers only. (Sections 8 and 23.15)                      |
-| `pilot-operator members:notify --kind K` | Sends every member one email of their own (a breach: former members too): a change, a breach, a restore, the end of the pilot. Asks for `SEND`. (Section 22) |
-| `pilot-operator profile:hide`            | Hides a profile from other members at once; asks for the profile and the reason, prints the email to send. (Section 24.1)                                    |
-| `pilot-operator profile:show`            | Shows a hidden profile again, unchanged; prints the email to send. (Section 24.4)                                                                            |
-| `pilot-operator profile:remove`          | Removes a profile for breaking a rule of the terms or on an order; keeps a copy 180 days; prints the email to send. (Section 24.4)                           |
-| `pilot-operator profile:delete`          | Deletes a profile because its member asked; keeps no copy; prints the email to send. (Section 24.5)                                                          |
-| `pilot-set-secret`                       | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13)              |
-| `pilot-prepare-database`                 | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1)              |
-| `pilot-new-deploy-key`                   | Makes a new deploy key, shows it once, and shows the server's host key. The old key stops working. (Section 13.4)                                            |
-| `pilot-update-files <commit>`            | Brings the server's own files up to a commit on `main`; lists what changes and asks for `INSTALL`. (Section 6)                                               |
-| `pilot-deploy`                           | The deploy itself. The workflow asks for it; you never type it. Use `pilot-redeploy`.                                                                        |
+| Command                                    | What it does                                                                                                                                                   |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pilot-diagnose`                           | Prints what to share when asking for help. Never a setting or a secret. (Section 2)                                                                            |
+| `pilot-redeploy previous`                  | Goes back to the version before. (Section 4)                                                                                                                   |
+| `pilot-redeploy current`                   | Starts the running version again; how a replaced secret takes effect, and how a stopped service is opened again. (Section 5)                                   |
+| `pilot-stop api`                           | Stops the API; the web server still answers. It stays stopped until `pilot-redeploy current`. (Section 5)                                                      |
+| `pilot-stop all`                           | Stops the API and the web server: nothing answers at the domain. (Section 5)                                                                                   |
+| `pilot-operator invite:create --count N`   | Creates invitations and prints their links once. `--label` asks for a label. (Section 8)                                                                       |
+| `pilot-operator invite:revoke`             | Revokes an unused invitation; asks for its link or code. (Section 8.3)                                                                                         |
+| `pilot-operator account:suspend`           | Suspends an account and signs it out; asks for the address. (Section 9)                                                                                        |
+| `pilot-operator account:restore`           | Lifts a suspension. (Section 9)                                                                                                                                |
+| `pilot-operator account:end-sessions`      | Signs a person out everywhere. (Section 9)                                                                                                                     |
+| `pilot-operator account:delete`            | Deletes an account for good; asks for the address, then for the word `DELETE`. (Section 9.1)                                                                   |
+| `pilot-operator data:purge`                | Deletes everything past its time, now. The service also does it every six hours. (Sections 11 and 12.3)                                                        |
+| `pilot-operator members:count`             | Counts the accounts and the open invitations, and says whether one more invitation fits the limit. Numbers only. (Sections 8 and 23.15)                        |
+| `pilot-operator members:notify --kind K`   | Sends every member one email of their own (a breach: former members too): a change, a breach, a restore, the end of the pilot. Asks for `SEND`. (Section 22)   |
+| `pilot-operator profile:hide`              | Hides a profile from other members at once; asks for the profile and the reason, prints the email to send. (Section 24.1)                                      |
+| `pilot-operator profile:show`              | Shows a hidden profile again, unchanged; prints the email to send. (Section 24.4)                                                                              |
+| `pilot-operator profile:remove`            | Removes a profile for breaking a rule of the terms or on an order; keeps a copy 180 days; prints the email to send. (Section 24.4)                             |
+| `pilot-operator profiles:clear-agreements` | After a restore: clears every profile agreement, so no profile is shown until its member agrees again; asks for a typed word, prints the count. (Section 12.3) |
+| `pilot-operator profile:delete`            | Deletes a profile because its member asked; keeps no copy; prints the email to send. (Section 24.5)                                                            |
+| `pilot-set-secret`                         | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13)                |
+| `pilot-prepare-database`                   | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1)                |
+| `pilot-new-deploy-key`                     | Makes a new deploy key, shows it once, and shows the server's host key. The old key stops working. (Section 13.4)                                              |
+| `pilot-update-files <commit>`              | Brings the server's own files up to a commit on `main`; lists what changes and asks for `INSTALL`. (Section 6)                                                 |
+| `pilot-deploy`                             | The deploy itself. The workflow asks for it; you never type it. Use `pilot-redeploy`.                                                                          |
 
 Besides these, the only commands in this book are `docker login` (section
 13.6), `journalctl` (sections 10 and 17), `timedatectl`, `cat`, `ls` and
@@ -3301,7 +3309,8 @@ published and in force. Until then nothing in this section applies.
 
 **The commands of this section were written into this book while they
 were being built** (`profile:hide`, `profile:show`, `profile:remove`,
-`profile:delete`, and `members:notify --kind rules-reminder`). Like
+`profile:delete`, `profiles:clear-agreements`, and `members:notify --kind
+rules-reminder`). Like
 everything else here they have never run on the real server. If a question
 or an answer is not as described, stop, `sudo pilot-diagnose`, and share
 that.
@@ -3587,9 +3596,9 @@ back on, send one the same day if the last one is more than 85 days old.
    8.2). Write down only how many chose each language, in your own notes,
    never who. If anyone chose a language other than English, tell the
    assistant before going on: the documents in that language come first.
-5. **The commands of this section are deployed**, and the restore of
-   section 12.3 has its step that clears every profile agreement (step 7):
-   if that step still says no command does it, profiles stay off.
+5. **The commands of this section are deployed,** with
+   `profiles:clear-agreements`, which a restore uses (section 12.3, step
+   7).
 6. **Notifications of the contact mailbox are on** on your phone (24.2).
 7. You have read 24.1 to 24.8.
 

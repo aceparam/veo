@@ -157,7 +157,7 @@ export function buildTerms(
     ...(profiles
       ? [
           section('profiles', [
-            r.paragraph(later('site.terms.profiles.what')),
+            r.paragraph(later('site.terms.profiles.what'), later('site.terms.profiles.agreeing')),
             r.paragraph(later('site.terms.profiles.lead')),
             {
               kind: 'list',

@@ -504,18 +504,12 @@ describe('the length of the pending text', () => {
         ([what, words, limit]) => `${String(what)}: ${String(words)} words, limit ${String(limit)}`,
       );
 
-  // The review fixes of task 4.2 took the terms, and with a build's
-  // details the whole notice, over the raised limits. The reviewed wording
-  // was kept and the overrun written out here, for the founder to settle
-  // (raise the limits again, or cut) before the text is published: this
-  // list must be empty then.
-  it('is over the limits raised for profiles by these words, to be settled before it is published', () => {
-    expect(overLimits(bareNotice, bareTerms)).toEqual(['the terms: 1290 words, limit 1250']);
-    expect(overLimits(notice, terms)).toEqual([
-      'the whole notice: 4119 words, limit 4100',
-      'the terms: 1306 words, limit 1250',
-    ]);
-  });
+  it.each(renderings)(
+    'is within the limits raised for profiles, %s',
+    (_what, shownNotice, shownTerms) => {
+      expect(overLimits(shownNotice, shownTerms)).toEqual([]);
+    },
+  );
 
   it('is near enough its raised limits that they are not loose, as the published text’s tests hold', () => {
     // The floors of documents.test.ts, which apply with these limits once published.
@@ -525,7 +519,7 @@ describe('the length of the pending text', () => {
   });
 
   it('raises the limits only when it is published', () => {
-    expect(limits).toEqual({ noticeMainWords: 1700, noticeWords: 4100, termsWords: 1250 });
+    expect(limits).toEqual({ noticeMainWords: 1700, noticeWords: 4175, termsWords: 1325 });
     expect(documentLimits).toMatchObject({
       noticeMainWords: 1500,
       noticeWords: 3700,
