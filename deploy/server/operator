@@ -378,8 +378,10 @@ if [[ "$command" == invite:create ]]; then
     # the founder alone: fixed words and the count, never a code, a link
     # or a label.
     if [[ "$founder_only" -eq 1 ]]; then said=option; else said=word; fi
-    logger --tag "${COMPOSE_PROJECT_NAME}-invitations" \
-      "{\"event\":\"founder_only_invitation\",\"count\":${count_given},\"saidBy\":\"${said}\"}" ||
+    # Straight to the journal's own socket: the syslog socket that `logger`
+    # writes to is not there on every machine.
+    printf '{"event":"founder_only_invitation","count":%s,"saidBy":"%s"}\n' "$count_given" "$said" |
+      systemd-cat --identifier="${COMPOSE_PROJECT_NAME}-invitations" ||
       echo "WARNING: the line that records this invitation could not be written to the system journal. Write the date in your notes." >&2
   fi
   exit "$created"

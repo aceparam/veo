@@ -760,8 +760,8 @@ record there, for a breach with its former members, and that an invitation
 made under the founder-only gate leaves its line. They run where
 `/run/systemd/journal/socket` exists and `journalctl` works, and are
 skipped with a message elsewhere (the founder-only and breach tests check
-everything else first). With a journal `test:arrangement` runs 86 tests;
-without one, 81 and five skipped.
+everything else first). With a journal `test:arrangement` runs 88 tests;
+without one, 83 and five skipped.
 `ARRANGEMENT_JOURNAL=off` skips them on purpose.
 `ARRANGEMENT_REQUIRE_JOURNAL=1` makes them fail instead of being skipped
 when no journal is found; CI sets it, so that a runner without a journal

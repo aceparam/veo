@@ -270,13 +270,16 @@ describe("the server's scripts", () => {
   it('the operator wrapper records an invitation made under the founder-only gate with fixed words and the count alone', () => {
     const operator = readFileSync(path.join(directory, 'operator'), 'utf8');
     const lines = operator.split('\n');
-    const logged = lines.findIndex((line) => line.includes('logger --tag'));
+    const logged = lines.findIndex((line) => line.includes('founder_only_invitation'));
     assert.notEqual(logged, -1);
     const record = lines.slice(logged, logged + 2).join('\n');
-    assert.match(record, /"\$\{COMPOSE_PROJECT_NAME\}-invitations"/);
-    // The count, checked as a number of one or two digits when it was read,
-    // and one of two fixed words; never the label, a code or a link.
-    assert.match(record, /\\"count\\":\$\{count_given\},\\"saidBy\\":\\"\$\{said\}\\"/);
+    assert.match(record, /systemd-cat --identifier="\$\{COMPOSE_PROJECT_NAME\}-invitations"/);
+    // The count, checked as a number from 1 to 50 when it was read, and one
+    // of two fixed words; never the label, a code or a link.
+    assert.match(
+      record,
+      /printf '\{"event":"founder_only_invitation","count":%s,"saidBy":"%s"\}\\n' "\$count_given" "\$said"/,
+    );
     assert.doesNotMatch(record, /label|code|link|REPLY_LINE/i);
     assert.match(
       operator,
