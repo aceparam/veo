@@ -345,6 +345,8 @@ describe('the inventory', () => {
       'limitCounts',
       'accountEvents',
       'closedAccountRecord',
+      'profile',
+      'removedProfile',
       'sentEmails',
       'doNotSendList',
       'databaseBackups',

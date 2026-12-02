@@ -175,3 +175,31 @@ export interface Company<FactId extends string = string> {
   /** Everything else recorded about it. */
   readonly otherFacts: readonly FactId[];
 }
+
+/**
+ * What a later version of the privacy notice adds to it, by name, before
+ * that version exists (decision 7 of `add-member-profiles`). An inventory
+ * item, a thing an item holds or a period that names an addition is in no
+ * version of the notice until a version entry in
+ * `../documents/versions.ts` says it adds it (`adds`); every version after
+ * that one covers it too. So code that stores something new can be merged
+ * while the notice in force, its fingerprint and its word count stay as
+ * they are, and the version that describes it is written later.
+ */
+export const noticeAdditions = [
+  /** Members' profiles, the agreement to show one, and what is kept when one is removed. */
+  'profiles',
+] as const;
+export type NoticeAddition = (typeof noticeAdditions)[number];
+
+/**
+ * Who can see an item besides the person responsible for the service and
+ * the person it is about. An item that names nobody is seen by those two
+ * alone, which is what the notice says of every record that has no
+ * audience.
+ */
+export const audiences = [
+  /** Every member who is signed in and not suspended. */
+  'signedInMembers',
+] as const;
+export type Audience = (typeof audiences)[number];

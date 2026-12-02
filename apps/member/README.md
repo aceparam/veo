@@ -136,7 +136,7 @@ src/shell/        AppShell (start-up, the session, the shell states), the build-
 src/flows/        The steps that share an address: SignInFlow, InvitationFlow, DeleteAccountFlow.
 src/screens/      One file per screen.
 src/components/   Screen, AppText, AppButton, AppLink, TextField, Checkbox, FormMessage and the screen announcer.
-src/forms/        What forms share: the messages for failures, and sending one thing at a time.
+src/forms/        What forms share: the messages for failures, sending one thing at a time, and counting characters as people see them (countGraphemes: the .ts file loads an Intl.Segmenter polyfill for Hermes, the .web.ts file loads nothing).
 src/theme/        Colour, spacing and text tokens.
 src/i18n.ts       Wording for the device or browser language, from @app/i18n, and dates written out.
 src/__tests__/    Component tests (Jest).

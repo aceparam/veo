@@ -32,6 +32,7 @@ import {
   codeIn,
   SESSION_COOKIE_NAME,
   sessionCookieOf,
+  signUp,
   signUpRequest,
 } from './support/flows.ts';
 import { codesPrinted, runCommand } from './support/operator.ts';
@@ -470,6 +471,75 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       }
     } finally {
       await unreachable.close();
+    }
+  });
+});
+
+describe('profile text', () => {
+  // add-member-profiles: "Profile text never reaches a log". Each value is
+  // distinctive, so finding a part of one anywhere is a leak.
+  const NAME = 'Leakmarker Displayname';
+  const ROLE = 'Leakmarker Role';
+  const AGREEMENT = {
+    terms: TEST_DOCUMENTS.terms.version,
+    privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+  };
+
+  it('appears in no log line and no refusal: not when saved, read or listed, not when refused, not when the database refuses it', async () => {
+    const testApp = createTestApp({ profilesOn: true });
+    const record = recorder(testApp);
+    const person = await signUp(testApp);
+    const saved = await record.call('saveProfile', {
+      client: person.client,
+      body: { displayName: NAME, formerEmployer: 'Leakmarker Employer', agreement: AGREEMENT },
+    });
+    expect(saved.status).toBe(200);
+    const { id } = (await saved.json()) as { id: string };
+    await record.call('members', { client: person.client });
+    await record.call('member', { client: person.client, params: { profileId: id } });
+    await record.call('profile', { client: person.client });
+
+    // Refused by the text rules: too long, hidden characters, a reserved name.
+    for (const body of [
+      { role: `${ROLE} ${'x'.repeat(80)}` },
+      { role: `${ROLE}\u202E` },
+      { displayName: `${NAME}\u2066`, role: `${ROLE}\u0000` },
+      { yearLeft: 'Leakmarker' },
+    ]) {
+      const refused = await record.call('saveProfile', { client: person.client, body });
+      expect(refused.status).toBe(400);
+    }
+
+    // Refused by the database, which repeats the row in its own message.
+    await db.execute(
+      sql`alter table profile add constraint forced_refusal check (false) not valid`,
+    );
+    try {
+      const failed = await record.call('saveProfile', {
+        client: person.client,
+        body: { role: ROLE },
+      });
+      expect(failed.status).toBe(500);
+      expect(await failed.json()).toMatchObject({ code: 'internal_error' });
+    } finally {
+      await db.execute(sql`alter table profile drop constraint forced_refusal`);
+    }
+    await testApp.settle();
+
+    const failures = testApp.logEntries().filter((entry) => entry.event === 'unhandled_error');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ reason: '23514' });
+    // The request log names the route as defined, never the profile's id.
+    const routesLogged = testApp.requestLogs().map((entry) => entry.route);
+    expect(routesLogged).toContain('/v1/members/:profileId');
+    for (const line of testApp.logLines) {
+      expect(line).not.toMatch(/leakmarker/i);
+      expect(line).not.toContain(id);
+      expect(line).not.toContain('params');
+    }
+    for (const answer of record.answers.filter((candidate) => candidate.status >= 400)) {
+      expect(answer.text, answer.name).not.toMatch(/leakmarker/i);
+      expect(answer.text, answer.name).not.toContain('profile"');
     }
   });
 });

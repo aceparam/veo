@@ -300,6 +300,31 @@ reverse any of them; anything only the founder can do stays a founder task.
 | legal | Removal reasons and terms wording | Decisions 9, 12 |
 | performance | Virtualized list, cached list, route-only imports, list index, budgets | Decisions 2, 10; task 4.4 |
 
+Built on 2026-12-02 (tasks 1.1 to 2.5, developer), with these departures,
+each kept:
+
+- The notice additions are expressed as `adds` on a version entry and
+  `fromNotice`, `laterHolds` and `laterContractPeriods` on the inventory; the
+  notice in force (draft-7) renders, fingerprints and counts exactly as
+  before, which a test proves.
+- The profile agreement is stored in the existing `version` column as JSON
+  of both versions, and `PUT` sends `agreement: { terms, privacyNotice }`,
+  which must match the versions in force.
+- While profiles are off, a member's own `GET` is not counted (the notice in
+  force does not describe per-member counts); `DELETE` is never limited; a
+  save is counted before its body is read.
+- `members:notify` refuses only versions needing fresh agreement from
+  everyone, so a version needing it from members with a profile is still
+  emailed to all.
+- The build half of the switch check is a CI test; `deploy/tools/settings.mjs`
+  must also call `profilesSwitchProblems` before the first deploy with
+  profiles on.
+- **Decided by Claude:** the app does not check a profile id's form, keeping
+  the contract's rule that ids are opaque; the client encodes the parameter
+  so it cannot add a path segment, and the server answers `not_found`.
+- Still to do with the screens: `GET /v1/account` lists the profile
+  agreement.
+
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
 amended in 2026; whether removed profiles must be kept 180 days; whether

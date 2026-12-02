@@ -134,6 +134,9 @@ describe('environment configuration', () => {
     ['FEATURE_FLAGS', 'newHome'],
     ['FEATURE_FLAGS', '{"newHome":"yes"}'],
     ['FEATURE_FLAGS', '["newHome"]'],
+    // The profiles switch is in the code (add-member-profiles, decision 6).
+    ['FEATURE_FLAGS', '{"profiles":true}'],
+    ['FEATURE_FLAGS', '{"profiles":false}'],
     ['SIGN_IN_CODE_KEY', 'x'.repeat(SIGN_IN_CODE_KEY_MIN_LENGTH - 1)],
     ['EMAIL_SENDER', 'smtp'],
     ['EMAIL_SENDER', 'Development'],

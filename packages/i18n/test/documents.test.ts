@@ -26,6 +26,7 @@ import {
   DocumentTextError,
   documentWordCount,
   longestSentence,
+  noticeInventory,
   privacyNoticeFactIds,
   privacyNoticeSectionIds,
   privacyNoticeStatedNumbers,
@@ -51,6 +52,13 @@ import {
 } from '../src/facts/index.ts';
 import { catalogues, createTranslator, en as productEn } from '../src/index.ts';
 import { documentMessagePlaceholders, placeholdersIn, sampleValues } from './placeholders.ts';
+
+/**
+ * The items the notice in force describes. Those a later version adds have
+ * no wording yet (add-member-profiles, decision 7), which this type keeps
+ * the tests from asking for.
+ */
+type NoticeItemId = Exclude<keyof typeof inventory, 'profile' | 'removedProfile'>;
 
 // The terms and the privacy notice as a page will show them (tasks 3.2 and
 // 3.3 of add-terms-and-privacy-notice, as the reviews of the first draft and
@@ -610,7 +618,9 @@ describe('the privacy notice', () => {
 
   describe('every record, in the full list', () => {
     const records = section(notice, 'everyRecord');
-    const itemIds = Object.keys(inventory) as (keyof typeof inventory)[];
+    // The items this version describes: one a later version adds is left out
+    // until a version does (add-member-profiles, decision 7).
+    const itemIds = noticeInventory().map(([id]) => id) as NoticeItemId[];
 
     it('is rendered from the inventory: every item is there, with what it holds', () => {
       for (const id of itemIds) {
@@ -777,9 +787,17 @@ describe('the privacy notice', () => {
     });
 
     it('has wording for every place, purpose, outcome, group and item of the inventory, and for nothing else', () => {
+      // A purpose only an item of a later version has is worded with that version.
+      const described = noticeInventory().map(([, item]) => item);
+      const noticePurposes = purposes.filter((purpose) =>
+        described.some((item) => (item.purposes as readonly string[]).includes(purpose)),
+      );
+      expect(purposes.filter((purpose) => !noticePurposes.includes(purpose))).toEqual([
+        'recogniseEachOther',
+      ]);
       const expected = [
         ...storagePlaces.map((place) => `site.privacy.place.${place}`),
-        ...purposes.map((purpose) => `site.privacy.purpose.${purpose}`),
+        ...noticePurposes.map((purpose) => `site.privacy.purpose.${purpose}`),
         ...deletionOutcomes.map((outcome) => `site.privacy.outcome.${outcome}`),
         ...itemIds.flatMap((id) => [
           `site.privacy.item.${id}.name`,
@@ -1336,7 +1354,7 @@ describe('the privacy notice', () => {
       const named = (lines?.kind === 'list' ? lines.items : []).flatMap(({ text }) =>
         text.slice(text.indexOf(': ') + 2, -1).split('; '),
       );
-      for (const id of Object.keys(inventory) as (keyof typeof inventory)[]) {
+      for (const id of noticeInventory().map(([id]) => id) as NoticeItemId[]) {
         const name = t(`site.privacy.item.${id}.name`);
         expect(named.filter((entry) => entry === name).length, id).toBe(1);
       }

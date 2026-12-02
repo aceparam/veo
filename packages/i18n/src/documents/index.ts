@@ -55,6 +55,7 @@ export {
   DocumentTextError,
   documentWordCount,
   longestSentence,
+  noticeInventory,
   realSources,
 } from './rendering.ts';
 export type { StatedNumberName } from './stated-numbers.ts';
@@ -72,6 +73,7 @@ export type {
 export {
   anyDraftVersion,
   currentVersion,
+  dateInIndia,
   documentHistory,
   documentIds,
   documentPageMeta,
@@ -79,7 +81,11 @@ export {
   documentVersionSettings,
   documentVersionVariables,
   isDraftVersion,
+  PROFILES_ON,
+  profileAgreementNeedsRenewal,
+  profilesSwitchProblems,
   publishedDateOf,
+  versionCovers,
   versionedDocuments,
   versionHistoryProblems,
   versionProblem,

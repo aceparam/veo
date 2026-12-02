@@ -132,6 +132,34 @@ export const storedColumns = {
     attempted_at: { item: 'closedAccountRecord', holds: 'whichNoticesWeEmailedYou' },
     sent_at: { item: 'closedAccountRecord', holds: 'whichNoticesWeEmailedYou' },
   },
+  // A member's profile and the copy of one the operator removed
+  // (add-member-profiles, decisions 2 and 7). Both items name the notice
+  // version that will describe them, so the notice in force is unchanged
+  // while profiles are off and these tables are empty.
+  profile: {
+    // What members see and use in a profile's address: it identifies the
+    // person to everyone who can see the profile.
+    id: { item: 'profile', holds: 'profileIdentifier' },
+    member_id: { item: 'account', holds: 'accountIdentifier' },
+    display_name: { item: 'profile', holds: 'displayName' },
+    former_employer: { item: 'profile', holds: 'formerEmployer' },
+    role: { item: 'profile', holds: 'role' },
+    year_left: { item: 'profile', holds: 'yearLeft' },
+    hidden_at: { item: 'profile', holds: 'whetherHidden' },
+    created_at: { item: 'profile', holds: 'timeCreatedAndChanged' },
+    updated_at: { item: 'profile', holds: 'timeCreatedAndChanged' },
+  },
+  removed_profile: {
+    // Made for the copy, not the profile's own id, so it links to nothing.
+    id: rowIdentifier,
+    display_name: { item: 'removedProfile', holds: 'displayName' },
+    former_employer: { item: 'removedProfile', holds: 'formerEmployer' },
+    role: { item: 'removedProfile', holds: 'role' },
+    year_left: { item: 'removedProfile', holds: 'yearLeft' },
+    reason: { item: 'removedProfile', holds: 'reasonRemoved' },
+    removed_at: { item: 'removedProfile', holds: 'timeRemoved' },
+    purge_after: { item: 'removedProfile', holds: 'dateTheCopyIsDeleted' },
+  },
   // The migration tool's own record. The service keeps it in a schema called
   // `drizzle`; a test file keeps it in its own schema, which is where the
   // walk finds it.

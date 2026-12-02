@@ -3,7 +3,7 @@ import type { ErrorCode, RouteName } from '@app/contract';
 import { revokeInvitation } from '../../src/modules/invitations/index.ts';
 import { defaultLimitSizes } from '../../src/modules/rate-limits/index.ts';
 import type { TestApp, TestAppOptions } from './app.ts';
-import { CURRENT_AGREEMENTS } from './app.ts';
+import { CURRENT_AGREEMENTS, TEST_DOCUMENTS } from './app.ts';
 import {
   androidApp,
   call,
@@ -20,6 +20,7 @@ import {
 export interface PreparedCall {
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: unknown;
+  readonly params?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -34,6 +35,8 @@ export interface RouteCall {
   readonly headers?: Readonly<Record<string, string>>;
   /** The JSON body to send. Left out for a route that takes none. */
   readonly body?: unknown;
+  /** The values of the path's parameters, for a route that has some. */
+  readonly params?: Readonly<Record<string, string>>;
   /**
    * Runs against the API before the call, for what cannot be written down in
    * advance, such as a session that has to exist first. What it returns is
@@ -77,6 +80,37 @@ const UNKNOWN_CODE = '012345';
 
 /** Nothing is allowed from any network origin, so the first request is one too many. */
 const NO_REQUESTS_ALLOWED: TestAppOptions = { limits: { requestsPerNetworkOrigin: 0 } };
+
+/** Profiles on, as the routes behind the switch need for anything but `not_available`. */
+const PROFILES_ON: TestAppOptions = { profilesOn: true };
+
+/** Profiles on, and no save or read allowed, so the first is one too many. */
+const NO_PROFILE_REQUESTS_ALLOWED: TestAppOptions = {
+  profilesOn: true,
+  limits: { profileSavesPerMember: 0, profileReadsPerMember: 0 },
+};
+
+/** A profile id of the right form that names no profile. */
+const UNKNOWN_PROFILE_ID = '00000000-0000-4000-8000-000000000000';
+
+/** A profile the contract accepts, with the agreement to show it at the configured versions. */
+const NEW_PROFILE = {
+  displayName: 'Asha Rao',
+  agreement: {
+    terms: TEST_DOCUMENTS.terms.version,
+    privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+  },
+};
+
+/** A member who has just created a profile: the header that carries their session, and the profile's id. */
+async function memberWithProfile(
+  testApp: TestApp,
+): Promise<{ headers: Record<string, string>; id: string }> {
+  const person = await signUp(testApp, { client: androidApp });
+  const saved = await call(testApp, 'saveProfile', { client: person.client, body: NEW_PROFILE });
+  const { id } = (await saved.json()) as { id: string };
+  return { headers: { Authorization: person.client.Authorization ?? '' }, id };
+}
 
 /**
  * A member who has just signed up, as the header that carries their session.
@@ -193,6 +227,56 @@ export const routeFixtures: Readonly<Record<RouteName, RouteFixture>> = {
     failures: {
       invalid_request: { prepare: asMember, body: {} },
       code_not_accepted: { prepare: asMember, body: { code: UNKNOWN_CODE } },
+    },
+  },
+
+  // Profiles (add-member-profiles). A member's own profile can be read and
+  // deleted while profiles are off; the other routes need them on.
+  profile: {
+    handler: 'implemented',
+    success: { prepare: asMember },
+    failures: { too_many_requests: { app: NO_PROFILE_REQUESTS_ALLOWED, prepare: asMember } },
+  },
+  saveProfile: {
+    handler: 'implemented',
+    success: { app: PROFILES_ON, body: NEW_PROFILE, prepare: asMember },
+    failures: {
+      // No agreement to show the profile.
+      invalid_request: { app: PROFILES_ON, body: { displayName: 'Asha Rao' }, prepare: asMember },
+      not_available: { body: NEW_PROFILE, prepare: asMember },
+      too_many_requests: { app: NO_PROFILE_REQUESTS_ALLOWED, body: NEW_PROFILE, prepare: asMember },
+    },
+  },
+  deleteProfile: { handler: 'implemented', success: { prepare: asMember }, failures: {} },
+  members: {
+    handler: 'implemented',
+    success: {
+      app: PROFILES_ON,
+      prepare: async (testApp) => ({ headers: (await memberWithProfile(testApp)).headers }),
+    },
+    failures: {
+      not_available: { prepare: asMember },
+      too_many_requests: { app: NO_PROFILE_REQUESTS_ALLOWED, prepare: asMember },
+    },
+  },
+  member: {
+    handler: 'implemented',
+    success: {
+      app: PROFILES_ON,
+      params: { profileId: UNKNOWN_PROFILE_ID },
+      prepare: async (testApp) => {
+        const { headers, id } = await memberWithProfile(testApp);
+        return { headers, params: { profileId: id } };
+      },
+    },
+    failures: {
+      not_found: { app: PROFILES_ON, params: { profileId: UNKNOWN_PROFILE_ID }, prepare: asMember },
+      not_available: { params: { profileId: UNKNOWN_PROFILE_ID }, prepare: asMember },
+      too_many_requests: {
+        app: NO_PROFILE_REQUESTS_ALLOWED,
+        params: { profileId: UNKNOWN_PROFILE_ID },
+        prepare: asMember,
+      },
     },
   },
 };

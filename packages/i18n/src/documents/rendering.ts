@@ -5,10 +5,11 @@ import { deploymentFacts } from '../facts/deployment-facts.ts';
 import type { InventoryItem, InventoryItemId } from '../facts/inventory.ts';
 import { inventory } from '../facts/inventory.ts';
 import type { ContractPeriodName, PeriodRef } from '../facts/periods.ts';
-import { contractPeriods } from '../facts/periods.ts';
+import { contractPeriods, laterContractPeriods } from '../facts/periods.ts';
 import type {
   CountryCode,
   Fact,
+  NoticeAddition,
   NotStated,
   OpenEnded,
   Period,
@@ -31,7 +32,13 @@ import type {
   DocumentId,
   VersionedDocument,
 } from './versions.ts';
-import { currentVersion, documentHistory, isDraftVersion, publishedDateOf } from './versions.ts';
+import {
+  currentVersion,
+  documentHistory,
+  isDraftVersion,
+  publishedDateOf,
+  versionCovers,
+} from './versions.ts';
 
 /**
  * How a document becomes something a page can show: the shapes a rendered
@@ -103,7 +110,8 @@ export interface RenderedChange {
   readonly kind: ChangeKind;
   readonly whatChanged: string;
   readonly agreedWordingChanged: boolean;
-  readonly freshAgreementNeeded: boolean;
+  /** As in the version's entry: `true` for everyone, `'profiles'` for members with a profile. */
+  readonly freshAgreementNeeded: boolean | 'profiles';
 }
 
 /** The version a rendered document is at, and how it stands to the one before. */
@@ -201,6 +209,44 @@ export const realSources: DocumentSources = {
   statedNumbers,
   history: documentHistory,
 };
+
+/**
+ * The inventory items the current version of the privacy notice describes:
+ * every item but those that a later version adds (`fromNotice`) and no
+ * version so far does (decision 7 of `add-member-profiles`). The notice is
+ * rendered from these alone, so storing something new, with its item, does
+ * not change the notice in force.
+ */
+export function noticeInventory(
+  sources: Pick<DocumentSources, 'inventory' | 'history'> = realSources,
+): [InventoryItemId, InventoryItem][] {
+  const version = currentVersion('privacyNotice', sources.history).version;
+  return (Object.entries(sources.inventory) as [InventoryItemId, InventoryItem][]).filter(
+    ([, item]) =>
+      item.fromNotice === undefined ||
+      versionCovers('privacyNotice', item.fromNotice, version, sources.history),
+  );
+}
+
+/**
+ * The periods of the contract the current version of the notice states:
+ * every one but those a later version adds (`laterContractPeriods`) and no
+ * version so far does. Its fingerprint covers these.
+ */
+export function noticeContractPeriods(
+  sources: Pick<DocumentSources, 'contractPeriods' | 'history'> = realSources,
+): Partial<Record<ContractPeriodName, Period>> {
+  const version = currentVersion('privacyNotice', sources.history).version;
+  const later: Readonly<Partial<Record<ContractPeriodName, NoticeAddition>>> = laterContractPeriods;
+  return Object.fromEntries(
+    (Object.entries(sources.contractPeriods) as [ContractPeriodName, Period][]).filter(([name]) => {
+      const addition = later[name];
+      return (
+        addition === undefined || versionCovers('privacyNotice', addition, version, sources.history)
+      );
+    }),
+  );
+}
 
 /** What whoever renders a document may say. */
 export interface RenderOptions {

@@ -7,6 +7,7 @@
 import { Server } from 'node:http';
 
 import { serve } from '@hono/node-server';
+import { PROFILES_ON } from '@app/i18n/documents';
 
 import { createApp } from './app.ts';
 import { createBackgroundTasks } from './modules/background/index.ts';
@@ -16,6 +17,7 @@ import { ConfigurationError, loadConfiguration } from './modules/configuration/i
 import { createDatabase } from './modules/database/index.ts';
 import { handleWhatNothingCaught } from './modules/last-resort/index.ts';
 import { createLogger } from './modules/logging/index.ts';
+import { profilesStartProblems } from './modules/profiles/index.ts';
 import {
   defaultLimitSizes,
   trustedHeaderOrigin,
@@ -60,6 +62,20 @@ const logger = createLogger();
 handleWhatNothingCaught({ logger });
 
 const configuration = readConfiguration();
+
+// Profiles are switched on in the code (PROFILES_ON); the service does not
+// start with them on unless the documents in force allow it.
+const profileProblems = profilesStartProblems({
+  on: PROFILES_ON,
+  now: systemClock(),
+  documents: configuration.documents,
+});
+if (profileProblems.length > 0) {
+  console.error(
+    `The API cannot start. Profiles are switched on (PROFILES_ON in packages/i18n/src/documents/versions.ts), and: ${profileProblems.join('; ')}.`,
+  );
+  process.exit(1);
+}
 const database = createDatabase({
   url: configuration.databaseUrl,
   onConnectionProblem: (reason) => logger.warn('database_unreachable', { reason }),

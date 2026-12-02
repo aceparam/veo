@@ -4,14 +4,24 @@ import { accountResponseSchema, deleteAccountRequestSchema } from './account.ts'
 import { configResponseSchema } from './config.ts';
 import type { ErrorCode } from './errors.ts';
 import { healthResponseSchema, readinessResponseSchema } from './health.ts';
+import { opaqueIdSchema } from './identifiers.ts';
+import {
+  membersResponseSchema,
+  ownProfileResponseSchema,
+  profileInputShapeSchema,
+  profileSchema,
+} from './profile.ts';
 import { sessionResponseSchema, verifySignInCodeRequestSchema } from './session.ts';
 import { checkInvitationRequestSchema, signInCodeRequestSchema } from './sign-in.ts';
 
 /** Every route lives under this prefix. Changes within a version are additive only. */
 export const API_PREFIX = '/v1';
 
-/** The HTTP methods a route can use. `GET` reads; `POST` and `DELETE` change something. */
-export const routeMethods = ['GET', 'POST', 'DELETE'] as const;
+/**
+ * The HTTP methods a route can use. `GET` reads; `POST`, `PUT` and `DELETE`
+ * change something. `PUT` replaces or creates the one thing a path names.
+ */
+export const routeMethods = ['GET', 'POST', 'PUT', 'DELETE'] as const;
 export type RouteMethod = (typeof routeMethods)[number];
 
 /**
@@ -24,9 +34,23 @@ export type EmptyResponse = z.infer<typeof emptyResponseSchema>;
 /** The name of the empty success in the OpenAPI document. */
 const EMPTY_RESPONSE = 'EmptyResponse';
 
+/** One parameter of a route's path, such as `profileId` in `/v1/members/{profileId}`. */
+export interface PathParameter {
+  readonly description: string;
+  /** Always a plain string schema: a path parameter is opaque, like any identifier. */
+  readonly schema: z.ZodType<string>;
+}
+
 export interface RouteDefinition {
   readonly method: RouteMethod;
+  /**
+   * The path. A parameter is written `{name}`, as OpenAPI writes it, and is
+   * listed in `params`; a client fills it in, encoded, and the server reads
+   * it by that name.
+   */
   readonly path: `${typeof API_PREFIX}/${string}`;
+  /** The parameters of the path, by name. Left out for a path that has none. */
+  readonly params?: Readonly<Record<string, PathParameter>>;
   readonly summary: string;
   /** Whether the request must carry the client platform and version headers. */
   readonly clientIdentification: 'required' | 'not_required';
@@ -223,6 +247,95 @@ export const routes = {
     // codes can be requested, so this route has no limit of its own.
     errors: ['invalid_request', 'code_not_accepted'],
   },
+  profile: {
+    method: 'GET',
+    path: `${API_PREFIX}/profile`,
+    summary: "Return the signed-in member's own profile, or null when there is none.",
+    clientIdentification: 'required',
+    minimumVersionEnforced: true,
+    session: 'required',
+    success: {
+      status: 200,
+      name: 'OwnProfileResponse',
+      description:
+        "The member's own profile. Answered whether or not profiles are on, so a member can always see what they saved.",
+      schema: ownProfileResponseSchema,
+    },
+    errors: ['too_many_requests'],
+  },
+  saveProfile: {
+    method: 'PUT',
+    path: `${API_PREFIX}/profile`,
+    summary:
+      "Create or change the signed-in member's profile. A field left out keeps its value; null clears it.",
+    clientIdentification: 'required',
+    minimumVersionEnforced: true,
+    session: 'required',
+    request: { name: 'SaveProfileRequest', schema: profileInputShapeSchema },
+    success: {
+      status: 200,
+      name: 'Profile',
+      description: 'The profile as stored, which every signed-in member can now see.',
+      schema: profileSchema,
+    },
+    // `invalid_request` also when the agreement to show the profile is needed and missing.
+    errors: ['invalid_request', 'not_available', 'too_many_requests'],
+  },
+  deleteProfile: {
+    method: 'DELETE',
+    path: `${API_PREFIX}/profile`,
+    summary:
+      "Delete the signed-in member's profile and the agreement to show it. The account stays.",
+    clientIdentification: 'required',
+    minimumVersionEnforced: true,
+    session: 'required',
+    success: {
+      status: 200,
+      name: EMPTY_RESPONSE,
+      description:
+        'The profile is deleted, or there was none. Answered whether or not profiles are on, and never limited.',
+      schema: emptyResponseSchema,
+    },
+    errors: [],
+  },
+  members: {
+    method: 'GET',
+    path: `${API_PREFIX}/members`,
+    summary: 'List the members who have a profile, by display name.',
+    clientIdentification: 'required',
+    minimumVersionEnforced: true,
+    session: 'required',
+    success: {
+      status: 200,
+      name: 'MembersResponse',
+      description:
+        'Every member with a profile that is shown, the signed-in member included, ordered by display name. At most 500.',
+      schema: membersResponseSchema,
+    },
+    errors: ['not_available', 'too_many_requests'],
+  },
+  member: {
+    method: 'GET',
+    path: `${API_PREFIX}/members/{profileId}`,
+    params: {
+      profileId: {
+        description: 'The id of a profile, as the members list gives it.',
+        schema: opaqueIdSchema,
+      },
+    },
+    summary: "Return one member's profile.",
+    clientIdentification: 'required',
+    minimumVersionEnforced: true,
+    session: 'required',
+    success: {
+      status: 200,
+      name: 'Profile',
+      description: 'The profile.',
+      schema: profileSchema,
+    },
+    // One answer, `not_found`, for a profile that is unknown, deleted, hidden or of a suspended member.
+    errors: ['not_found', 'not_available', 'too_many_requests'],
+  },
 } as const satisfies Record<string, RouteDefinition>;
 
 export type RouteName = keyof typeof routes;
@@ -239,6 +352,11 @@ export const apiPaths = {
   account: routes.account.path,
   requestAccountDeletionCode: routes.requestAccountDeletionCode.path,
   deleteAccount: routes.deleteAccount.path,
+  profile: routes.profile.path,
+  saveProfile: routes.saveProfile.path,
+  deleteProfile: routes.deleteProfile.path,
+  members: routes.members.path,
+  member: routes.member.path,
 } as const satisfies Record<RouteName, string>;
 
 /**
@@ -247,6 +365,25 @@ export const apiPaths = {
  */
 export function routeKey(route: Pick<RouteDefinition, 'method' | 'path'>): string {
   return `${route.method} ${route.path}`;
+}
+
+/** The names of the parameters a path holds, in the order they appear: `['profileId']`. */
+export function pathParameterNames(path: string): string[] {
+  return [...path.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)].map((match) => match[1] ?? '');
+}
+
+/**
+ * A route's path with each parameter filled in, encoded so that a value can
+ * never add a segment, a query or a fragment. Throws when a parameter the
+ * path holds is not given: a programming error.
+ */
+export function fillPath(path: string, params: Readonly<Record<string, string>> = {}): string {
+  return path.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, (_whole, name: string) => {
+    const value = Object.hasOwn(params, name) ? params[name] : undefined;
+    if (value === undefined) throw new Error(`The path ${path} needs the parameter ${name}.`);
+    // `.` and `..` would otherwise be read as "this" and "the one above".
+    return encodeURIComponent(value).replace(/\./g, '%2E');
+  });
 }
 
 /**

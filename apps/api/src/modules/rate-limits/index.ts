@@ -23,12 +23,18 @@ export interface LimitSizes {
   readonly requestsPerNetworkOrigin: number;
   /** Wrong attempts after which a code stops working. */
   readonly wrongAttemptsPerCode: number;
+  /** Times one member may save their profile (decision 8 of `add-member-profiles`). */
+  readonly profileSavesPerMember: number;
+  /** Times one member may read profiles: their own, the members list or one profile. */
+  readonly profileReadsPerMember: number;
 }
 
 export const defaultLimitSizes: LimitSizes = {
   codesPerAddress: 5,
   requestsPerNetworkOrigin: 20,
   wrongAttemptsPerCode: 5,
+  profileSavesPerMember: 20,
+  profileReadsPerMember: 300,
 };
 
 /** How long a count runs before it starts again. */
@@ -178,6 +184,9 @@ export type RequestLimit =
  */
 export type CodeLimit = 'sign_in' | 'delete_account';
 
+/** What is counted per member: saving a profile, and reading profiles. */
+export type MemberLimit = 'profile_save' | 'profile_read';
+
 export type LimitDecision =
   | { readonly allowed: true }
   | {
@@ -195,6 +204,12 @@ export interface RateLimiter {
   countRequest(limit: RequestLimit, request: Request): Promise<LimitDecision>;
   /** Counts one code requested for an email address. The address must be the normalised one. */
   countCode(limit: CodeLimit, email: string): Promise<LimitDecision>;
+  /**
+   * Counts one request of a signed-in member. What is stored is the keyed
+   * hash of the limit's name and the account identifier, as for an address:
+   * never the identifier itself.
+   */
+  countMember(limit: MemberLimit, memberId: string): Promise<LimitDecision>;
 }
 
 export interface RateLimiterOptions {
@@ -211,8 +226,8 @@ export interface RateLimiterOptions {
  * instances.
  *
  * A count is one row. Its key is a keyed hash of the limit's name and of the
- * email address or network address it counts for, so neither address is ever
- * stored. A network address is counted as `networkOriginSubject` gives it:
+ * email address, network address or account identifier it counts for, so
+ * none of them is ever stored. A network address is counted as `networkOriginSubject` gives it:
  * an IPv6 address by its /64. The hash key changes every day (UTC), which also starts every
  * count again at midnight.
  */
@@ -258,6 +273,11 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
     },
     countCode(limit, email) {
       return count(`address:${limit}`, email, sizes.codesPerAddress);
+    },
+    countMember(limit, memberId) {
+      const size =
+        limit === 'profile_save' ? sizes.profileSavesPerMember : sizes.profileReadsPerMember;
+      return count(`member:${limit}`, memberId, size);
     },
   };
 }

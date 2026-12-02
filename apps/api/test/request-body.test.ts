@@ -6,7 +6,12 @@ import { z } from 'zod';
 
 import { parseInput, readJsonBody } from '../src/modules/errors/index.ts';
 import type { TestApp } from './support/app.ts';
-import { createTestApp, TEST_NETWORK_ORIGIN_HEADER, webClient } from './support/app.ts';
+import {
+  createTestApp,
+  TEST_DOCUMENTS,
+  TEST_NETWORK_ORIGIN_HEADER,
+  webClient,
+} from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema } from './support/database.ts';
 import {
   androidApp,
@@ -161,11 +166,12 @@ describe('a request for a code sent as plain text, with the client headers', () 
 describe('every route that takes a body', () => {
   const withBody = (Object.keys(routes) as RouteName[]).filter((name) => 'request' in routes[name]);
 
-  it('is each of the four the contract gives a request body', () => {
+  it('is each of the five the contract gives a request body', () => {
     expect(withBody.sort()).toEqual([
       'checkInvitation',
       'deleteAccount',
       'requestSignInCode',
+      'saveProfile',
       'verifySignInCode',
     ]);
   });
@@ -173,7 +179,8 @@ describe('every route that takes a body', () => {
   it.each(refusedTypes)(
     'refuses a good body sent as %s, and does nothing',
     async (_name, contentType) => {
-      const testApp = createTestApp();
+      // Profiles on, so that saving one gets as far as reading its body.
+      const testApp = createTestApp({ profilesOn: true });
       const invitationCode = await invite(testApp);
       const joining = newEmail();
       await requestCode(testApp, signUpRequest(joining, invitationCode));
@@ -184,6 +191,13 @@ describe('every route that takes a body', () => {
         requestSignInCode: { email: member.email },
         verifySignInCode: { email: joining, code: latestCode(testApp, joining) },
         deleteAccount: { code: forDeletion },
+        saveProfile: {
+          displayName: 'Asha Rao',
+          agreement: {
+            terms: TEST_DOCUMENTS.terms.version,
+            privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+          },
+        },
       };
       const before = {
         members: await count('member'),
@@ -198,7 +212,7 @@ describe('every route that takes a body', () => {
         const response = await testApp.app.request(route.path, {
           method: route.method,
           headers: {
-            ...(name === 'deleteAccount' ? member.client : browser),
+            ...(name === 'deleteAccount' || name === 'saveProfile' ? member.client : browser),
             [TEST_NETWORK_ORIGIN_HEADER]: 'not-json-caller',
             ...(contentType === null ? {} : { 'Content-Type': contentType }),
           },
@@ -214,7 +228,11 @@ describe('every route that takes a body', () => {
       expect(
         (await db.execute(sql`select id, attempts from sign_in_code order by id`)).rows,
       ).toEqual(before.codes.rows);
-      expect(await count('rate_limit')).toBe(before.limits);
+      // One count was started: saving a profile is counted against the
+      // member's allowance before its body is read (the order of checks of
+      // add-member-profiles, decision 3). Nothing else was counted.
+      expect(await count('rate_limit')).toBe(before.limits + 1);
+      expect(await count('profile')).toBe(0);
       expect(testApp.emails.sent).toHaveLength(before.sent);
       expect((await call(testApp, 'account', { client: member.client })).status).toBe(200);
     },

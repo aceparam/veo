@@ -328,7 +328,11 @@ describe('the documents in the configuration', () => {
 });
 
 describe('the sign-in and account routes', () => {
-  const definitions: Record<string, RouteDefinition> = routes;
+  // The profile routes of add-member-profiles are held in test/profile.test.ts.
+  const profileRoutes = new Set(['profile', 'saveProfile', 'deleteProfile', 'members', 'member']);
+  const definitions: Record<string, RouteDefinition> = Object.fromEntries(
+    Object.entries(routes).filter(([name]) => !profileRoutes.has(name)),
+  );
 
   it('are the seven the design names, each at its method and path', () => {
     expect(

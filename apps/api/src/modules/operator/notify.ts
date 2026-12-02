@@ -220,7 +220,11 @@ function configuredVersion(
       `The configured version of ${document}, ${configured}, is a draft: it never takes effect, so there is nothing to tell members. Publish an approved version first (runbook, section 23.2). Nothing was sent.`,
     );
   }
-  if (entry.freshAgreementNeeded) {
+  // A version that asks only members with a profile to agree again does so
+  // in the app before their next save, and everyone is still told by email
+  // (decision 5 of add-member-profiles). One that asks everyone cannot be
+  // announced by email alone.
+  if (entry.freshAgreementNeeded === true) {
     throw new NotifyUsageError(
       `The configured version of ${document}, ${configured}, needs members to agree again in the app: an email alone is not enough for it, and nothing for that is built. Nothing was sent.`,
     );

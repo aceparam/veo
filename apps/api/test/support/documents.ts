@@ -46,6 +46,12 @@ export const TEST_HISTORY: DocumentHistory = {
     approved(TEST_DOCUMENTS.terms.version, 'site.terms.changeLog.conditionsNamed'),
     // Refused: members must agree again in the app first.
     approved('2026-12-05', 'site.terms.changeLog.afterReview', { freshAgreementNeeded: true }),
+    // Sent: members with a profile agree again in the app before their next
+    // save, and everyone is told by email (add-member-profiles, decision 5).
+    approved('2026-12-07', 'site.terms.changeLog.afterReview', {
+      adds: ['profiles'],
+      freshAgreementNeeded: 'profiles',
+    }),
     // Refused: a correction is sent to nobody.
     approved('2026-12-06', 'site.terms.changeLog.afterReview', { kind: 'correction' }),
     // Refused: a draft never takes effect.

@@ -711,6 +711,18 @@ describe('members:notify', () => {
       expect(await rows()).toEqual([]);
     });
 
+    it('sends a version that asks only members with a profile to agree again in the app', async () => {
+      const testApp = createTestApp();
+      await members(testApp, 1);
+      const sender = createTestEmailSender();
+      const result = await notify(testApp, sender, [...CHANGE, '--confirmed'], undefined, {
+        versions: { ...CONFIGURED, terms: '2026-12-07' },
+      });
+      expect(result.complaints).toEqual([]);
+      expect(result.exitCode).toBe(0);
+      expect(sender.sent).toHaveLength(1);
+    });
+
     it('refuses where the service is configured with no versions', async () => {
       const testApp = createTestApp();
       const result = await notify(testApp, null, [...CHANGE, '--dry-run'], undefined, {

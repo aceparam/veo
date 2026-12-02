@@ -6,6 +6,7 @@ import {
   INVITATION_RETENTION_DAYS,
   LIMIT_COUNT_RETENTION_HOURS,
   PENDING_CODE_RETENTION_HOURS,
+  REMOVED_PROFILE_RETENTION_DAYS,
   SESSION_IDLE_DAYS,
   SESSION_MAX_DAYS,
   SIGN_IN_CODE_LIFETIME_MINUTES,
@@ -13,7 +14,7 @@ import {
 
 import type { FactIdOfKind } from './deployment-facts.ts';
 import { deploymentFacts } from './deployment-facts.ts';
-import type { NotStated, OpenEnded, Period, SettingPeriod } from './types.ts';
+import type { NoticeAddition, NotStated, OpenEnded, Period, SettingPeriod } from './types.ts';
 
 /**
  * The periods the service itself enforces, by the name each has in
@@ -35,10 +36,21 @@ export const contractPeriods = {
   INVITATION_LIFETIME_DAYS: { amount: INVITATION_LIFETIME_DAYS, unit: 'days' },
   INVITATION_RETENTION_DAYS: { amount: INVITATION_RETENTION_DAYS, unit: 'days' },
   CLOSED_ACCOUNT_RETENTION_DAYS: { amount: CLOSED_ACCOUNT_RETENTION_DAYS, unit: 'days' },
+  REMOVED_PROFILE_RETENTION_DAYS: { amount: REMOVED_PROFILE_RETENTION_DAYS, unit: 'days' },
 } as const satisfies Record<string, Period>;
 
 /** The name of a period the service enforces. */
 export type ContractPeriodName = keyof typeof contractPeriods;
+
+/**
+ * The periods that no version of the notice states until a version adds
+ * what they belong to (see `noticeAdditions`). The notice states every
+ * other period, and its fingerprint covers them all; one of these joins
+ * the fingerprint with the version that adds it.
+ */
+export const laterContractPeriods = {
+  REMOVED_PROFILE_RETENTION_DAYS: 'profiles',
+} as const satisfies Partial<Record<ContractPeriodName, NoticeAddition>>;
 
 /**
  * Which length of time is meant, by reference: a constant of the contract,

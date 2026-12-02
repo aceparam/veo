@@ -1,6 +1,7 @@
 import type { Documents, FeatureFlags, MinimumVersions } from '@app/contract';
 import {
   documentVersionSchema,
+  FEATURE_PROFILES,
   emailAddressSchema,
   featureFlagsSchema,
   versionSchema,
@@ -211,6 +212,13 @@ const environmentSchema = z.object({
         json = undefined;
       }
       const flags = featureFlagsSchema.safeParse(json);
+      if (flags.success && Object.hasOwn(flags.data, FEATURE_PROFILES)) {
+        context.addIssue({
+          code: 'custom',
+          message: `must be a JSON object of flag names that does not name "${FEATURE_PROFILES}": that switch is PROFILES_ON in the code, which the service reports itself`,
+        });
+        return z.NEVER;
+      }
       if (flags.success) return flags.data;
       context.addIssue({
         code: 'custom',

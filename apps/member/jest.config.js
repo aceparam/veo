@@ -4,7 +4,8 @@
 // `e2e/` and `playwright.config.ts`.
 const shared = {
   transformIgnorePatterns: [
-    'node_modules/(?!(.pnpm|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation))',
+    // @formatjs: the Intl.Segmenter polyfill of the native build, shipped as ES modules.
+    'node_modules/(?!(.pnpm|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation|@formatjs/.*))',
   ],
   setupFilesAfterEnv: ['<rootDir>/src/test-support/setup.ts'],
   // Browser tests belong to Playwright.

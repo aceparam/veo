@@ -46,3 +46,12 @@ export const PENDING_CODE_RETENTION_HOURS = 24;
  * purge deletes a count well before that.
  */
 export const LIMIT_COUNT_RETENTION_HOURS = 24;
+
+/**
+ * For how many days a profile the operator removed for breaking the terms is
+ * kept, readable by the operator alone, before it is deleted (decision 2 of
+ * `add-member-profiles`). A profile the member deletes is deleted at once.
+ * The privacy notice states this number only from the version that
+ * describes profiles.
+ */
+export const REMOVED_PROFILE_RETENTION_DAYS = 180;

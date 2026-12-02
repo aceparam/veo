@@ -184,6 +184,7 @@ describe('creating the tables in a test file', () => {
       'former_member_notice_closed_account_id_closed_account_id_fk',
       'invitation_used_by_member_id_member_id_fk',
       'member_notice_member_id_member_id_fk',
+      'profile_member_id_member_id_fk',
       'session_member_id_member_id_fk',
       'sign_in_code_invitation_id_invitation_id_fk',
     ]);

@@ -1,5 +1,8 @@
-import type { RouteName } from '@app/contract';
-import { routes } from '@app/contract';
+import type { RouteDefinition, RouteName } from '@app/contract';
+import { FEATURE_PROFILES, routes, segmenterGraphemeCounter } from '@app/contract';
+import { createTranslator } from '@app/i18n';
+import type { DocumentHistory } from '@app/i18n/documents';
+import { PROFILES_ON } from '@app/i18n/documents';
 import type { MiddlewareHandler } from 'hono';
 import { Hono } from 'hono';
 
@@ -24,6 +27,13 @@ import type { LimitSizes, NetworkOriginResolver } from './modules/rate-limits/in
 import { createRateLimiter } from './modules/rate-limits/index.ts';
 import type { AppContext, AppEnv } from './modules/request-context/index.ts';
 import { requestIdentifier, requestLogging } from './modules/request-context/index.ts';
+import {
+  createDeleteProfileHandler,
+  createMemberHandler,
+  createMembersHandler,
+  createOwnProfileHandler,
+  createSaveProfileHandler,
+} from './modules/profiles/index.ts';
 import { purgeStaleData } from './modules/retention/index.ts';
 import type { EmailSender } from './modules/sign-in/index.ts';
 import {
@@ -32,7 +42,12 @@ import {
   createVerifySignInCodeHandler,
 } from './modules/sign-in/index.ts';
 import type { SignedInHandler } from './modules/signed-in/index.ts';
-import { createSignOutHandler, requireSignedIn } from './modules/signed-in/index.ts';
+import {
+  createSignOutHandler,
+  limitPerMember,
+  requireFeature,
+  requireSignedIn,
+} from './modules/signed-in/index.ts';
 
 export interface AppDependencies {
   readonly configuration: Pick<
@@ -71,6 +86,14 @@ export interface AppDependencies {
   readonly lastPurgeAt: () => Date | null;
   /** Replaces the time allowed for sending an email. For tests. */
   readonly emailSendTimeoutMs?: number;
+  /**
+   * Whether profiles are on. The service runs with `PROFILES_ON`, which
+   * `main.ts` refuses to start with unless the documents in force allow it;
+   * a test switches them itself.
+   */
+  readonly profilesOn?: boolean;
+  /** The versions of the documents. The catalogue's unless a test gives its own. */
+  readonly documentHistory?: DocumentHistory;
 }
 
 export type App = Hono<AppEnv>;
@@ -84,6 +107,14 @@ type MemberRouteName = {
 
 /** The routes anyone may call. */
 type OpenRouteName = Exclude<RouteName, MemberRouteName>;
+
+/**
+ * A route's path in the form Hono registers it: `/v1/members/{profileId}`
+ * becomes `/v1/members/:profileId`.
+ */
+export function honoPath(path: RouteDefinition['path']): string {
+  return path.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, ':$1');
+}
 
 /**
  * Marks every answer under a path, errors included, as not to be stored by
@@ -112,14 +143,24 @@ const neverStored: MiddlewareHandler<AppEnv> = async (c, next) => {
 export function createApp(dependencies: AppDependencies): App {
   const { configuration, logger, db, clock, limits, background, emailSender } = dependencies;
   const app = new Hono<AppEnv>();
+  const profilesOn = dependencies.profilesOn ?? PROFILES_ON;
 
   app.use('*', requestIdentifier());
   app.use('*', requestLogging(logger));
   app.use('*', failureGuard(logger));
-  // Sign-in, invitation and account answers are personal: never stored.
-  for (const path of ['/v1/sign-in/*', '/v1/invitations/*', '/v1/account', '/v1/account/*']) {
-    app.use(path, neverStored);
-  }
+  // Sign-in, invitation and account answers are personal: never stored. So
+  // is every answer of a route the contract says needs a session, refusals
+  // included, so that a route added later cannot forget it.
+  const personalPaths = new Set([
+    '/v1/sign-in/*',
+    '/v1/invitations/*',
+    '/v1/account',
+    '/v1/account/*',
+    ...Object.values<RouteDefinition>(routes)
+      .filter((route) => route.session === 'required')
+      .map((route) => honoPath(route.path)),
+  ]);
+  for (const path of personalPaths) app.use(path, neverStored);
   app.use('*', browserAccess(configuration));
   app.use('*', clientGate(configuration.minimumVersions));
 
@@ -158,7 +199,11 @@ export function createApp(dependencies: AppDependencies): App {
   const openRoutes: Record<OpenRouteName, RouteHandler> = {
     health: healthHandler,
     readiness: createReadinessHandler(dependencies.database, dependencies.lastPurgeAt),
-    config: createConfigHandler(configuration),
+    // The profiles flag is the switch in the code, whatever else is configured.
+    config: createConfigHandler({
+      ...configuration,
+      featureFlags: { ...configuration.featureFlags, [FEATURE_PROFILES]: profilesOn },
+    }),
     checkInvitation: createCheckInvitationHandler({ db, clock, limiter }),
     requestSignInCode: createRequestSignInCodeHandler({
       ...codes,
@@ -166,15 +211,35 @@ export function createApp(dependencies: AppDependencies): App {
     }),
     verifySignInCode: createVerifySignInCodeHandler({ db, clock, limiter, limits, logger, key }),
   };
+  // Profiles (add-member-profiles): after the session, the switch, then the
+  // member's hourly allowance, then the handler. A member's own profile can
+  // be read and deleted while profiles are off; deleting is never limited.
+  const profiles = {
+    db,
+    clock,
+    countGraphemes: segmenterGraphemeCounter(),
+    productName: configuration.productName ?? createTranslator('en').t('product.name'),
+    documents: configuration.documents,
+    ...(dependencies.documentHistory ? { history: dependencies.documentHistory } : {}),
+  };
+  const profilesFeature = requireFeature(profilesOn);
+  const saves = limitPerMember(limiter, 'profile_save');
+  const reads = limitPerMember(limiter, 'profile_read');
+
   const memberRoutes: Record<MemberRouteName, SignedInHandler> = {
     signOut: createSignOutHandler({ db, clock }),
     account: createAccountHandler({ db }),
     requestAccountDeletionCode: createDeletionCodeHandler(codes),
     deleteAccount: createDeleteAccountHandler({ db, clock, limits, logger, key }),
+    profile: limitPerMember(limiter, 'profile_read', profilesOn)(createOwnProfileHandler(profiles)),
+    saveProfile: profilesFeature(saves(createSaveProfileHandler(profiles))),
+    deleteProfile: createDeleteProfileHandler(profiles),
+    members: profilesFeature(reads(createMembersHandler(profiles))),
+    member: profilesFeature(reads(createMemberHandler(profiles))),
   };
 
   for (const name of Object.keys(openRoutes) as OpenRouteName[]) {
-    app.on(routes[name].method, routes[name].path, openRoutes[name]);
+    app.on(routes[name].method, honoPath(routes[name].path), openRoutes[name]);
   }
   // Every handler in this table is reached only through the check for a session.
   const signedIn = requireSignedIn({
@@ -183,7 +248,7 @@ export function createApp(dependencies: AppDependencies): App {
     memberAppOrigin: configuration.memberAppOrigin,
   });
   for (const name of Object.keys(memberRoutes) as MemberRouteName[]) {
-    app.on(routes[name].method, routes[name].path, signedIn(memberRoutes[name]));
+    app.on(routes[name].method, honoPath(routes[name].path), signedIn(memberRoutes[name]));
   }
 
   return app;

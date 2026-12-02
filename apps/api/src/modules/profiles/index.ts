@@ -1,0 +1,335 @@
+import type {
+  Documents,
+  GraphemeCounter,
+  MemberListEntry,
+  MembersResponse,
+  OwnProfileResponse,
+  Profile,
+} from '@app/contract';
+import {
+  currentYearInIndia,
+  MEMBERS_LIST_MAX,
+  profileInputSchema,
+  REMOVED_PROFILE_RETENTION_DAYS,
+} from '@app/contract';
+import type { DocumentHistory } from '@app/i18n/documents';
+import {
+  currentVersion,
+  dateInIndia,
+  documentHistory,
+  profileAgreementNeedsRenewal,
+  profilesSwitchProblems,
+} from '@app/i18n/documents';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+
+import type { ProfileAgreementVersions } from '../accounts/index.ts';
+import {
+  activeMemberIds,
+  deleteProfileAgreement,
+  lockMemberById,
+  readProfileAgreement,
+  recordProfileAgreement,
+} from '../accounts/index.ts';
+import type { Clock } from '../clock/index.ts';
+import type { Db, Executor } from '../database/index.ts';
+import { InvalidRequestError, parseInput, readJsonBody, sendError } from '../errors/index.ts';
+import type { SignedInHandler } from '../signed-in/index.ts';
+import { profile } from './schema.ts';
+
+export type { RemovalReason } from './schema.ts';
+export { removalReasons } from './schema.ts';
+
+/**
+ * How long a profile the operator removed is kept, for the operator alone,
+ * before the purge deletes it. The privacy notice that describes profiles
+ * states the contract's number.
+ */
+export const REMOVED_PROFILE_RETENTION_MS = REMOVED_PROFILE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+/**
+ * A profile's id as the database makes it: a UUID. The contract keeps ids
+ * opaque, so this is the API's own business: an id of any other form names
+ * no profile, and is answered without asking the database.
+ */
+const PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export interface ProfilesOptions {
+  readonly db: Db;
+  readonly clock: Clock;
+  /** Counts characters as people see them. */
+  readonly countGraphemes: GraphemeCounter;
+  /** The name the product runs under, which no display name may be. */
+  readonly productName: string;
+  /**
+   * The documents the service serves, whose versions a member agrees to
+   * when they agree to show a profile. `null` when none is configured; no
+   * profile can then be created.
+   */
+  readonly documents: Documents | null;
+  /** The versions of the documents, to know when a version asks for fresh agreement. */
+  readonly history?: DocumentHistory;
+}
+
+/**
+ * What stops the service starting with profiles on, one sentence each and
+ * empty when nothing does, or when they are off (decision 6): the terms or
+ * the privacy notice in force is a draft, has not taken effect today in
+ * India or does not describe profiles; or the service is configured with no
+ * documents, or with versions other than those in force, which are the ones
+ * a member agrees to when they create a profile. The build of a deployment
+ * applies the first three as well.
+ */
+export function profilesStartProblems(input: {
+  readonly on: boolean;
+  readonly now: Date;
+  readonly documents: Documents | null;
+  readonly history?: DocumentHistory;
+}): string[] {
+  if (!input.on) return [];
+  const history = input.history ?? documentHistory;
+  const problems = profilesSwitchProblems(dateInIndia(input.now), history);
+  if (input.documents === null) {
+    problems.push('the service is configured with no documents (the DOCUMENT_ variables)');
+  } else {
+    if (input.documents.terms.version !== currentVersion('terms', history).version) {
+      problems.push('DOCUMENT_TERMS_VERSION is not the version of the terms in force');
+    }
+    if (
+      input.documents.privacyNotice.version !== currentVersion('privacyNotice', history).version
+    ) {
+      problems.push(
+        'DOCUMENT_PRIVACY_NOTICE_VERSION is not the version of the privacy notice in force',
+      );
+    }
+  }
+  return problems;
+}
+
+type ProfileRow = typeof profile.$inferSelect;
+
+/** What members see of a profile: exactly these fields, and an empty one left out. */
+function shownProfile(row: ProfileRow): Profile {
+  return {
+    id: row.id,
+    displayName: row.displayName,
+    ...(row.formerEmployer === null ? {} : { formerEmployer: row.formerEmployer }),
+    ...(row.role === null ? {} : { role: row.role }),
+    ...(row.yearLeft === null ? {} : { yearLeft: row.yearLeft }),
+  };
+}
+
+/** The member's own profile, hidden or not. */
+async function ownProfile(db: Executor, memberId: string): Promise<ProfileRow | null> {
+  const [row] = await db.select().from(profile).where(eq(profile.memberId, memberId)).limit(1);
+  return row ?? null;
+}
+
+/** A condition every profile shown to other members meets: not hidden, and its member active. */
+function shownToMembers(db: Executor) {
+  return and(isNull(profile.hiddenAt), inArray(profile.memberId, activeMemberIds(db)));
+}
+
+const SIGN_IN_AGAIN = 'Sign in to use this route.';
+
+/**
+ * `GET /v1/profile`: the signed-in member's own profile, or `null`. Read
+ * whether or not profiles are on, and whether or not it is hidden, so that
+ * a member can always see what they saved.
+ */
+export function createOwnProfileHandler(options: Pick<ProfilesOptions, 'db'>): SignedInHandler {
+  return async (c, signedIn) => {
+    const row = await ownProfile(options.db, signedIn.member.id);
+    const body: OwnProfileResponse = { profile: row ? shownProfile(row) : null };
+    return c.json(body);
+  };
+}
+
+/**
+ * `PUT /v1/profile`: creates or changes the signed-in member's profile.
+ *
+ * The request is strict: a field left out keeps its stored value, `null`
+ * clears an optional one, and the name is required when the profile is
+ * created. The text rules are the contract's, with the year in India now.
+ *
+ * In one transaction that begins by locking the member's row, as
+ * everything that changes a member does: the member must still be active;
+ * the profile agreement must be on record for the documents in force, or
+ * be given now at their versions; then the profile is written, created or
+ * updated on the member's id, so its id stays the same across edits and two
+ * first saves at once make one profile.
+ */
+export function createSaveProfileHandler(options: ProfilesOptions): SignedInHandler {
+  const history = options.history ?? documentHistory;
+  return async (c, signedIn) => {
+    const now = options.clock();
+    const input = parseInput(
+      profileInputSchema({
+        currentYear: currentYearInIndia(now),
+        countGraphemes: options.countGraphemes,
+        productName: options.productName,
+      }),
+      await readJsonBody(c),
+    );
+
+    const saved = await options.db.transaction(async (tx) => {
+      const member = await lockMemberById(tx, signedIn.member.id);
+      if (!member || member.status !== 'active') return null;
+
+      const existing = await ownProfile(tx, member.id);
+      const inForce = options.documents
+        ? {
+            terms: options.documents.terms.version,
+            privacyNotice: options.documents.privacyNotice.version,
+          }
+        : null;
+      const agreed = await readProfileAgreement(tx, member.id);
+      const problems: { field: string; message: string }[] = [];
+
+      if (input.agreement !== undefined) {
+        if (
+          inForce === null ||
+          input.agreement.terms !== inForce.terms ||
+          input.agreement.privacyNotice !== inForce.privacyNotice
+        ) {
+          problems.push({
+            field: 'agreement',
+            message: 'Not the current versions of the terms and the privacy notice.',
+          });
+        }
+      } else if (
+        inForce === null ||
+        existing === null ||
+        agreed === null ||
+        agreementIsStale(agreed, inForce, history)
+      ) {
+        problems.push({
+          field: 'agreement',
+          message: 'Agree that the profile may be shown to every signed-in member.',
+        });
+      }
+      if (existing === null && input.displayName === undefined) {
+        problems.push({ field: 'displayName', message: 'Required when the profile is created.' });
+      }
+      if (problems.length > 0) throw new InvalidRequestError(problems);
+
+      const changes = {
+        ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+        ...(input.formerEmployer === undefined ? {} : { formerEmployer: input.formerEmployer }),
+        ...(input.role === undefined ? {} : { role: input.role }),
+        ...(input.yearLeft === undefined ? {} : { yearLeft: input.yearLeft }),
+        updatedAt: now,
+      };
+      const [row] = await tx
+        .insert(profile)
+        .values({
+          memberId: member.id,
+          // Checked above: a profile is created only with a name.
+          displayName: input.displayName ?? existing?.displayName ?? '',
+          formerEmployer: input.formerEmployer ?? null,
+          role: input.role ?? null,
+          yearLeft: input.yearLeft ?? null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({ target: profile.memberId, set: changes })
+        .returning();
+      if (!row) throw new Error('Saving a profile returned no row.');
+      if (input.agreement !== undefined) {
+        await recordProfileAgreement(tx, member.id, input.agreement, now);
+      }
+      return row;
+    });
+
+    if (!saved) return sendError(c, 'sign_in_required', SIGN_IN_AGAIN);
+    return c.json(shownProfile(saved));
+  };
+}
+
+/**
+ * Whether an agreement on record no longer covers the documents in force:
+ * it was given at other versions, and a version since asks for fresh
+ * agreement (or is no longer in the list).
+ */
+function agreementIsStale(
+  agreed: ProfileAgreementVersions,
+  inForce: ProfileAgreementVersions,
+  history: DocumentHistory,
+): boolean {
+  if (agreed.terms === inForce.terms && agreed.privacyNotice === inForce.privacyNotice) {
+    return false;
+  }
+  return profileAgreementNeedsRenewal(agreed, history);
+}
+
+/**
+ * `DELETE /v1/profile`: deletes the signed-in member's profile and the
+ * agreement to show it, after locking the member's row. The account stays.
+ * Answered `{}` also when there was no profile, whether or not profiles are
+ * on, and never limited.
+ */
+export function createDeleteProfileHandler(options: Pick<ProfilesOptions, 'db'>): SignedInHandler {
+  return async (c, signedIn) => {
+    const done = await options.db.transaction(async (tx) => {
+      const member = await lockMemberById(tx, signedIn.member.id);
+      if (!member) return false;
+      await tx.delete(profile).where(eq(profile.memberId, member.id));
+      await deleteProfileAgreement(tx, member.id);
+      return true;
+    });
+    if (!done) return sendError(c, 'sign_in_required', SIGN_IN_AGAIN);
+    return c.json({});
+  };
+}
+
+/**
+ * `GET /v1/members`: every profile shown to members, the signed-in
+ * member's own included, by lower-cased display name and then id, which is
+ * the order of the list index. At most `MEMBERS_LIST_MAX`. No role, no
+ * account, no times.
+ */
+export function createMembersHandler(options: Pick<ProfilesOptions, 'db'>): SignedInHandler {
+  return async (c) => {
+    const rows = await options.db
+      .select({
+        id: profile.id,
+        displayName: profile.displayName,
+        formerEmployer: profile.formerEmployer,
+        yearLeft: profile.yearLeft,
+      })
+      .from(profile)
+      .where(shownToMembers(options.db))
+      .orderBy(asc(sql`lower(${profile.displayName})`), asc(profile.id))
+      .limit(MEMBERS_LIST_MAX);
+    const members: MemberListEntry[] = rows.map((row) => ({
+      id: row.id,
+      displayName: row.displayName,
+      ...(row.formerEmployer === null ? {} : { formerEmployer: row.formerEmployer }),
+      ...(row.yearLeft === null ? {} : { yearLeft: row.yearLeft }),
+    }));
+    const body: MembersResponse = { members };
+    return c.json(body);
+  };
+}
+
+/** The one answer for a profile that cannot be shown, whatever the reason. */
+const NO_SUCH_PROFILE = 'There is no such profile.';
+
+/**
+ * `GET /v1/members/{profileId}`: one profile shown to members. An id that is
+ * not a UUID is answered before any query; an unknown, deleted or hidden
+ * profile, or one whose member is suspended, gets the same `not_found`, so
+ * the answer does not say which.
+ */
+export function createMemberHandler(options: Pick<ProfilesOptions, 'db'>): SignedInHandler {
+  return async (c) => {
+    const profileId = c.req.param('profileId') ?? '';
+    if (!PROFILE_ID.test(profileId)) return sendError(c, 'not_found', NO_SUCH_PROFILE);
+    const [row] = await options.db
+      .select()
+      .from(profile)
+      .where(and(eq(profile.id, profileId), shownToMembers(options.db)))
+      .limit(1);
+    if (!row) return sendError(c, 'not_found', NO_SUCH_PROFILE);
+    return c.json(shownProfile(row));
+  };
+}

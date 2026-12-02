@@ -12,7 +12,7 @@ import type {
   RenderOptions,
   Stated,
 } from './rendering.ts';
-import { Rendering, sourcesFor } from './rendering.ts';
+import { noticeInventory, Rendering, sourcesFor } from './rendering.ts';
 import type { StatedNumberName } from './stated-numbers.ts';
 
 /**
@@ -177,8 +177,8 @@ function itemEntry(
   item: InventoryItem,
   withWhy = true,
 ): ListItem {
-  const name = rendering.say(`site.privacy.item.${id}.name`);
-  const holds = rendering.sayOfItem(`site.privacy.item.${id}.holds`, item, id);
+  const name = rendering.say(itemEntry.key(id, 'name'));
+  const holds = rendering.sayOfItem(itemEntry.key(id, 'holds'), item, id);
   const sentences = [
     holds.text,
     ...(item.keptWhileAccountExists
@@ -188,7 +188,9 @@ function itemEntry(
       ? [
           rendering.say('site.privacy.everyRecord.why', {
             purposes: item.purposes
-              .map((purpose) => rendering.say(`site.privacy.purpose.${purpose}`))
+              .map((purpose) =>
+                rendering.say(`site.privacy.purpose.${purpose}` as DocumentMessageKey),
+              )
               .join(rendering.say('site.privacy.listSeparator')),
           }),
         ]
@@ -199,6 +201,16 @@ function itemEntry(
     startOfSentence(name, rendering.locale),
   );
 }
+
+/**
+ * The entry of an item's name or of what it holds. An item a later version
+ * adds has no entry until that version is written, so the key is not one
+ * the compiler can check; `Rendering.say` refuses a key that is not one of
+ * the document's entries, and a test holds every item the notice renders
+ * to having both.
+ */
+itemEntry.key = (id: InventoryItemId, part: 'name' | 'holds'): DocumentMessageKey =>
+  `site.privacy.item.${id}.${part}` as DocumentMessageKey;
 
 /** A name written to stand inside a sentence, as it reads when it begins a line. */
 function startOfSentence(text: string, locale: string): string {
@@ -279,7 +291,7 @@ function outcomes(rendering: Rendering, items: Items): Block {
   for (const outcome of deletionOutcomes) {
     const names = items
       .filter(([, item]) => item.whenAccountDeleted === outcome)
-      .map(([id]) => rendering.say(`site.privacy.item.${id}.name`));
+      .map(([id]) => rendering.say(itemEntry.key(id, 'name')));
     if (names.length === 0) continue;
     lines.push({
       text: rendering.say(`site.privacy.outcome.${outcome}`, {
@@ -324,7 +336,9 @@ export function buildPrivacyNotice(
   const say = (key: DocumentMessageKey, params?: Parameters<Rendering['say']>[1]) =>
     r.say(key, params);
   const { responsibleName, responsibleCity, contactAddress } = details;
-  const items = Object.entries(sources.inventory) as [InventoryItemId, InventoryItem][];
+  // Only what this version describes: an item a later version adds is left
+  // out until one does (decision 7 of add-member-profiles).
+  const items = noticeInventory(sources);
 
   holdApproximations(r);
 

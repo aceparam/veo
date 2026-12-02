@@ -2,6 +2,7 @@ import type { ErrorCode, RouteDefinition, RouteName } from '@app/contract';
 import {
   API_PREFIX,
   apiPaths,
+  fillPath,
   errorResponseSchema,
   errorStatus,
   isErrorCode,
@@ -13,6 +14,7 @@ import type { JsonObject } from '@app/contract/openapi';
 import { buildOpenApiDocument } from '@app/contract/openapi';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { honoPath } from '../src/app.ts';
 import type { TestApp } from './support/app.ts';
 import {
   createTestApp,
@@ -82,8 +84,9 @@ async function call(
   const leaveOut = withoutSession && route.session === 'required';
   const prepared = leaveOut ? {} : ((await routeCall.prepare?.(testApp)) ?? {});
   const body = prepared.body ?? routeCall.body;
+  const path = fillPath(route.path, { ...routeCall.params, ...prepared.params });
   callNumber += 1;
-  const response = await testApp.app.request(route.path, {
+  const response = await testApp.app.request(path, {
     method: route.method,
     headers: {
       ...client,
@@ -102,14 +105,16 @@ async function call(
 describe('the routes the API serves', () => {
   it('are exactly the routes in the contract: same methods, same paths, nothing more', () => {
     expect(servedRoutes(createTestApp())).toEqual(
-      contractRoutes.map(([, route]) => routeKey(route)).sort(),
+      contractRoutes.map(([, route]) => key(route.method, honoPath(route.path))).sort(),
     );
   });
 
   it('are exactly the routes in the published OpenAPI document', () => {
     const paths = buildOpenApiDocument().paths as Record<string, JsonObject>;
     const published = Object.entries(paths)
-      .flatMap(([path, operations]) => Object.keys(operations).map((method) => key(method, path)))
+      .flatMap(([path, operations]) =>
+        Object.keys(operations).map((method) => key(method, honoPath(path as `/v1/${string}`))),
+      )
       .sort();
     expect(servedRoutes(createTestApp())).toEqual(published);
   });
@@ -124,7 +129,7 @@ describe('the routes the API serves', () => {
     for (const route of createTestApp().app.routes.filter(({ method }) => method !== 'ALL')) {
       expect(route.path.startsWith(`${API_PREFIX}/`)).toBe(true);
     }
-    expect(Object.values(apiPaths).sort()).toEqual(
+    expect(Object.values<string>(apiPaths).sort()).toEqual(
       contractRoutes.map(([, route]) => route.path).sort(),
     );
   });

@@ -5,7 +5,7 @@ import {
   privacyNoticeStatedNumbers,
 } from './privacy-notice.ts';
 import type { DocumentSources } from './rendering.ts';
-import { documentEntryKeys, realSources } from './rendering.ts';
+import { documentEntryKeys, noticeContractPeriods, realSources } from './rendering.ts';
 import type { StatedNumberName } from './stated-numbers.ts';
 import { buildTerms, termsFactIds, termsStatedNumbers } from './terms.ts';
 import type { VersionedDocument } from './versions.ts';
@@ -17,8 +17,9 @@ import { currentVersion } from './versions.ts';
  *
  * It holds the version's own label; every entry of the message catalogue
  * the document is made of, as written, placeholders and all; for the
- * privacy notice, every period the service enforces, since the notice
- * states them all, two of them in words ("about a day"); the numbers the
+ * privacy notice, every period the service enforces that the version
+ * states (all but those a later version adds), two of them in words ("about
+ * a day"); the numbers the
  * document promises; the value of every fact its text uses; and the
  * document as rendered, so that a section moved or a paragraph left out is
  * seen too. The terms state no period of the service, so a period that
@@ -59,7 +60,8 @@ export function documentFingerprintInput(
     document,
     version,
     entries,
-    periods: document === 'terms' ? {} : sources.contractPeriods,
+    // Every period the notice states: those a later version adds join it then.
+    periods: document === 'terms' ? {} : noticeContractPeriods(sources),
     statedNumbers: Object.fromEntries(numbers.map((name) => [name, sources.statedNumbers[name]])),
     facts: Object.fromEntries(factIds.map((id) => [id, sources.facts[id].value])),
     text: { title: rendered.title, sections: rendered.sections },

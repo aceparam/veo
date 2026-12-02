@@ -38,7 +38,9 @@ const DATA_MODEL_TABLES = [
   'invitation',
   'member',
   'member_notice',
+  'profile',
   'rate_limit',
+  'removed_profile',
   'session',
   'sign_in_code',
 ];
@@ -100,7 +102,7 @@ describe('migrations in the repository', () => {
     }
   });
 
-  it('has three migrations, which create the tables of the data model and nothing else', () => {
+  it('has four migrations, which create the tables of the data model and nothing else', () => {
     const journal = JSON.parse(
       readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
     ) as { entries: Array<{ tag: string }> };
@@ -113,6 +115,9 @@ describe('migrations in the repository', () => {
       // member (the founder's decision of 2026-12-01, in the second review
       // of task 3.6).
       '0002_former_member_notices',
+      // Profiles, the copy of a removed one, and the profile agreement
+      // (add-member-profiles, task 1.5).
+      '0003_profiles',
     ]);
 
     const created: string[] = [];
@@ -120,12 +125,20 @@ describe('migrations in the repository', () => {
       '0000_sign_in_and_accounts.sql',
       '0001_member_notices.sql',
       '0002_former_member_notices.sql',
+      '0003_profiles.sql',
     ]) {
       const migration = readFileSync(join(MIGRATIONS_FOLDER, name), 'utf8');
       created.push(
         ...[...migration.matchAll(/CREATE TABLE "([a-z_]+)"/g)].map((match) => match[1] ?? ''),
       );
-      expect(migration).not.toMatch(
+      // The one exception: 0003 replaces the check on the kinds of
+      // agreement with a wider one, and says it cannot be undone.
+      const widened = 'ALTER TABLE "agreement" DROP CONSTRAINT "agreement_kind_known";';
+      if (name === '0003_profiles.sql') {
+        expect(migration).toContain(widened);
+        expect(migration).toMatch(/^-- cannot-be-undone: /);
+      }
+      expect(migration.replace(widened, '')).not.toMatch(
         /\bDROP\b|\bINSERT INTO\b|^UPDATE\b|\bDELETE FROM\b|\bTRUNCATE\b/m,
       );
     }
@@ -135,7 +148,7 @@ describe('migrations in the repository', () => {
   it('applies, as committed, to a database that does not have the tables, and creates them', async () => {
     await runMigrations(url);
     expect(await tablesIn('public')).toEqual(DATA_MODEL_TABLES);
-    expect(await appliedMigrations()).toBe(3);
+    expect(await appliedMigrations()).toBe(4);
   });
 
   it('is safe to run twice: the second run changes nothing and keeps what is stored', async () => {
@@ -149,7 +162,7 @@ describe('migrations in the repository', () => {
       await runMigrations(url);
       await runMigrations(url);
 
-      expect(await appliedMigrations()).toBe(3);
+      expect(await appliedMigrations()).toBe(4);
       expect(await columnsIn('public')).toEqual(before);
       expect(
         await query(`select count from "public"."rate_limit" where key = '${marker}'`),

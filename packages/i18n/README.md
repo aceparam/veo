@@ -431,6 +431,7 @@ export const versionsForADeployment = documentVersionVariables();
 | `readDocumentDetails(settings)`, `documentDetailSettings`, `documentDetailPlaceholders`                                                                   | The details of the person responsible, the setting each is read from, and what is shown in place of a missing one.                                                                                                                                                           |
 | `privacyNoticeFactIds`, `termsFactIds`                                                                                                                    | The deployment facts each text depends on: exactly these. Pass them to `factsToConfirm`.                                                                                                                                                                                     |
 | `documentHistory`, `documentVersions()`, `documentVersionVariables()`, `documentPageMeta`, `currentVersion`, `isDraftVersion`, `versionHistoryProblems()` | The versions, held with the text, the settings a deployment's API is given, the meta elements a page names its version in, and what is wrong with the lists of versions.                                                                                                     |
+| `PROFILES_ON`, `versionCovers`, `profilesSwitchProblems`, `profileAgreementNeedsRenewal`, `dateInIndia`, `noticeInventory`                                | The profiles switch, whether a version describes an addition, what stops profiles being switched on, whether a profile agreement must be given again, today's date in India, and the inventory items the current notice describes.                                           |
 | `documentFingerprintInput(document)`, `versionProblem(document, fingerprint)`                                                                             | What a fingerprint is taken of, and whether a fingerprint is the current version's.                                                                                                                                                                                          |
 | `publicationProblems(settings, sources?)`, `longestDaysToReply(workingDays)`                                                                              | What stops a build of the public site that publishes the documents, one sentence each, naming a setting, a fact or a version and never a value (`src/documents/publication.ts`); and the most days a reply within some working days can take, seven for every five.          |
 | `deploymentProblems(settings, sources?)`, `detailProblems(settings, sources?)`, `anyDraftVersion(history?)`                                               | How a deployment's build presents the documents: as drafts with the real details while any version is a draft (held to `detailProblems` only), published once none is (held to `publicationProblems`). The founder's decision of 2026-12-01.                                 |
@@ -462,9 +463,29 @@ this repository. A build without one shows `[full name]`, `[city]`,
 
 The summary of what is kept, the item-by-item list and what becomes of each
 record when an account is deleted are rendered from the inventory. A new
-item, purpose, place, outcome or group there needs its entry under
-`site.privacy.item.*`, `.purpose.*`, `.place.*`, `.outcome.*` or `.group.*`,
-or the package does not compile.
+place, outcome or group there needs its entry under `.place.*`, `.outcome.*`
+or `.group.*`, or the package does not compile. A new item or purpose needs
+its entries under `site.privacy.item.*` and `.purpose.*` in the version
+that describes it: the renderer refuses to render a version that is
+missing one, and `test/documents.test.ts` holds every item and purpose the
+notice in force describes to having them. (They are not checked by the
+compiler, because an item a later version adds has no entry until that
+version is written; see below.)
+
+**Something stored before the notice describes it** (decision 7 of
+`add-member-profiles`). An inventory item may name, as `fromNotice`, an
+addition of `noticeAdditions` in `@app/i18n/facts` (today `profiles`), and
+an item may list in `laterHolds` what it holds only from such an addition
+(a new kind of agreement in a column it already holds). A period of the
+contract may be named in `laterContractPeriods`. None of these is in any
+version of the notice, its fingerprint or its word count until a version
+entry in `versions.ts` says it `adds` that addition; every later version
+covers it too. `noticeInventory()` and `noticeContractPeriods()` are what
+the current version describes. So code that stores something new can be
+merged while the notice in force stays exactly as it is, and the version
+that describes it is written later. An item may also say who besides the
+person responsible and the person it is about can see it (`shownTo`):
+today only the profile, shown to signed-in members.
 
 ### How a draft shows what is not confirmed
 
@@ -539,6 +560,17 @@ not. To change a text: change it; add an entry at the end of the document's
 list with a new version and `fingerprint: ''`; run the tests, which then
 give the fingerprint to store. A version whose label begins with `draft` is
 a draft, and all three are drafts until the founder approves the text.
+
+**`PROFILES_ON`**, beside the versions, is whether profiles are on (decision
+6 of `add-member-profiles`), `false` until a reviewed commit switches it.
+`profilesSwitchProblems(today)` says what stops it, one sentence each: the
+terms or the privacy notice in force is a draft, has not taken effect on
+`today` (a date in India, `dateInIndia(now)`), or does not describe profiles
+(`versionCovers(document, 'profiles')`). The API refuses to start with it on
+while there is any, and `test/profiles-addition.test.ts` fails, so CI does.
+A version's `freshAgreementNeeded` may be `'profiles'`: members with a
+profile agree again in the app before their next save
+(`profileAgreementNeedsRenewal`), and `members:notify` still emails everyone.
 
 When a text is approved, the order matters, because the label is part of
 what is fingerprinted: give the entry its dated label; store the

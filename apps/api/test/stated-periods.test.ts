@@ -8,6 +8,7 @@ import {
   INVITATION_LIFETIME_MS,
   INVITATION_RETENTION_MS,
 } from '../src/modules/invitations/index.ts';
+import { REMOVED_PROFILE_RETENTION_MS } from '../src/modules/profiles/index.ts';
 import { LIMIT_RETENTION_MS } from '../src/modules/rate-limits/index.ts';
 import {
   SESSION_ABSOLUTE_MS,
@@ -40,6 +41,8 @@ const enforced: Record<ContractPeriodName, number> = {
   INVITATION_LIFETIME_DAYS: INVITATION_LIFETIME_MS,
   INVITATION_RETENTION_DAYS: INVITATION_RETENTION_MS,
   CLOSED_ACCOUNT_RETENTION_DAYS: CLOSED_ACCOUNT_RETENTION_MS,
+  // Written now; the operator's removal and its purge use it (task 2.6 of add-member-profiles).
+  REMOVED_PROFILE_RETENTION_DAYS: REMOVED_PROFILE_RETENTION_MS,
 };
 
 describe('a period the privacy notice states', () => {

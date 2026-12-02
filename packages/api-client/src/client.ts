@@ -5,6 +5,10 @@ import type {
   DeleteAccountRequest,
   EmptyResponse,
   HealthResponse,
+  MembersResponse,
+  OwnProfileResponse,
+  Profile,
+  ProfileInput,
   SessionResponse,
   SignInCodeRequest,
   VerifySignInCodeRequest,
@@ -72,6 +76,29 @@ export interface ApiClient {
    * every session has ended; on Android and iOS, remove the stored token.
    */
   readonly deleteAccount: (input: DeleteAccountRequest) => Promise<ApiResult<EmptyResponse>>;
+
+  /**
+   * `GET /v1/profile`: the signed-in member's own profile, or `null`. Needs a
+   * session. Answered whether or not profiles are on.
+   */
+  readonly getProfile: () => Promise<ApiResult<OwnProfileResponse>>;
+  /**
+   * `PUT /v1/profile`: creates or changes the signed-in member's profile. A
+   * field left out keeps its value; `null` clears it. Fails with
+   * `invalid_request` naming each field at fault, `agreement` included when
+   * the member must agree first; with `not_available` when profiles are off;
+   * with `too_many_requests` past the hourly allowance.
+   */
+  readonly saveProfile: (input: ProfileInput) => Promise<ApiResult<Profile>>;
+  /** `DELETE /v1/profile`: deletes the profile and the agreement to show it. Never limited. */
+  readonly deleteProfile: () => Promise<ApiResult<EmptyResponse>>;
+  /** `GET /v1/members`: the members with a profile. `not_available` when profiles are off. */
+  readonly getMembers: () => Promise<ApiResult<MembersResponse>>;
+  /**
+   * `GET /v1/members/{profileId}`: one profile. `not_found` for a profile
+   * that is not there, whatever the reason; `not_available` when profiles are off.
+   */
+  readonly getMember: (profileId: string) => Promise<ApiResult<Profile>>;
 }
 
 /**
@@ -104,5 +131,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getAccount: () => send(routes.account),
     requestAccountDeletionCode: () => send(routes.requestAccountDeletionCode),
     deleteAccount: (input) => send(routes.deleteAccount, input),
+
+    getProfile: () => send(routes.profile),
+    saveProfile: (input) => send(routes.saveProfile, input),
+    deleteProfile: () => send(routes.deleteProfile),
+    getMembers: () => send(routes.members),
+    getMember: (profileId) => send(routes.member, undefined, { params: { profileId } }),
   };
 }

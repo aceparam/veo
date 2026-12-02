@@ -193,9 +193,62 @@ describe('a route table with routes that change things', () => {
   });
 });
 
+describe('a route with a parameter in its path, and a route that puts', () => {
+  const document = buildOpenApiDocument();
+  const paths = document.paths as Record<string, Record<string, JsonObject>>;
+
+  it('publishes the parameter, required and opaque, before the identification headers', () => {
+    const operation = paths['/v1/members/{profileId}']?.get;
+    expect(operation?.operationId).toBe('member');
+    expect(operation?.parameters).toEqual([
+      {
+        name: 'profileId',
+        in: 'path',
+        required: true,
+        description: 'The id of a profile, as the members list gives it.',
+        schema: {
+          type: 'string',
+          description:
+            'Opaque identifier. Store it and send it back unchanged; its internal form can change.',
+        },
+      },
+      { $ref: '#/components/parameters/ClientPlatform' },
+      { $ref: '#/components/parameters/ClientVersion' },
+    ]);
+  });
+
+  it('describes every parameter a path holds, and holds every parameter it describes', () => {
+    const definitions: Record<string, RouteDefinition> = routes;
+    for (const [name, route] of Object.entries(definitions)) {
+      const held = [...route.path.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+      expect(held.sort(), name).toEqual(Object.keys(route.params ?? {}).sort());
+    }
+    expect(() => buildOpenApiDocument({ broken: { ...routes.member, params: {} } })).toThrow(
+      '{profileId}',
+    );
+  });
+
+  it('publishes PUT /v1/profile with its strict body, beside GET and DELETE on the same path', () => {
+    expect(Object.keys(paths['/v1/profile'] ?? {}).sort()).toEqual(['delete', 'get', 'put']);
+    expect(paths['/v1/profile']?.put?.requestBody).toEqual({
+      required: true,
+      content: {
+        'application/json': { schema: { $ref: '#/components/schemas/SaveProfileRequest' } },
+      },
+    });
+  });
+
+  it('answers not_available with 404, as not_found is', () => {
+    const responses = paths['/v1/members']?.get?.responses as Record<string, JsonObject>;
+    expect(responses['404']?.description).toBe('Error with code not_available.');
+    const one = paths['/v1/members/{profileId}']?.get?.responses as Record<string, JsonObject>;
+    expect(one['404']?.description).toBe('Error with code not_available or not_found.');
+  });
+});
+
 describe('routes', () => {
   it('are told apart by method and path together', () => {
-    expect(routeMethods).toEqual(['GET', 'POST', 'DELETE']);
+    expect(routeMethods).toEqual(['GET', 'POST', 'PUT', 'DELETE']);
     expect(routeKey(routes.config)).toBe('GET /v1/config');
     const keys = Object.values(routes).map(routeKey);
     expect(new Set(keys).size).toBe(keys.length);

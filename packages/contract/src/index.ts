@@ -6,6 +6,7 @@ export * from './headers.ts';
 export * from './health.ts';
 export * from './identifiers.ts';
 export * from './periods.ts';
+export * from './profile.ts';
 export * from './routes.ts';
 export * from './session.ts';
 export * from './sign-in.ts';

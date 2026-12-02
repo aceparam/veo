@@ -1,6 +1,6 @@
 import type { AcceptedAgreements, AccountResponse, AgreementKind } from '@app/contract';
 import { agreementKinds, CLOSED_ACCOUNT_RETENTION_DAYS } from '@app/contract';
-import { count, eq, lte, sql } from 'drizzle-orm';
+import { and, count, eq, lte, sql } from 'drizzle-orm';
 
 import type { Db, Executor } from '../database/index.ts';
 import type { AppContext } from '../request-context/index.ts';
@@ -184,6 +184,87 @@ export async function countMembers(
     })
     .from(member);
   return { accounts: counted?.accounts ?? 0, suspended: counted?.suspended ?? 0 };
+}
+
+/**
+ * The identifiers of the active members, as a sub-query for another
+ * module's own tables: `inArray(table.memberId, activeMemberIds(db))`. So
+ * the `profiles` module shows only the profiles of members who are not
+ * suspended, without reading the `member` table itself.
+ */
+export function activeMemberIds(db: Executor) {
+  return db.select({ id: member.id }).from(member).where(eq(member.status, 'active'));
+}
+
+/** The versions of the terms and the privacy notice a member was shown when they agreed to show a profile. */
+export interface ProfileAgreementVersions {
+  readonly terms: string;
+  readonly privacyNotice: string;
+}
+
+/**
+ * The profile agreement stores both versions in the one `version` column,
+ * as JSON with its names in a fixed order, so that it reads back exactly.
+ */
+function storedProfileAgreementVersion(versions: ProfileAgreementVersions): string {
+  return JSON.stringify({ terms: versions.terms, privacyNotice: versions.privacyNotice });
+}
+
+function readProfileAgreementVersion(stored: string): ProfileAgreementVersions | null {
+  try {
+    const parsed = JSON.parse(stored) as Partial<Record<string, unknown>>;
+    return typeof parsed.terms === 'string' && typeof parsed.privacyNotice === 'string'
+      ? { terms: parsed.terms, privacyNotice: parsed.privacyNotice }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The member's agreement that their profile may be shown to every signed-in
+ * member, or `null` when they have not given it (decision 5 of
+ * `add-member-profiles`).
+ */
+export async function readProfileAgreement(
+  db: Executor,
+  memberId: string,
+): Promise<(ProfileAgreementVersions & { readonly acceptedAt: Date }) | null> {
+  const [row] = await db
+    .select()
+    .from(agreement)
+    .where(and(eq(agreement.memberId, memberId), eq(agreement.kind, 'profile_shown_to_members')))
+    .limit(1);
+  const versions = row ? readProfileAgreementVersion(row.version) : null;
+  return row && versions ? { ...versions, acceptedAt: row.acceptedAt } : null;
+}
+
+/**
+ * Records the profile agreement at the versions shown, replacing an earlier
+ * one. Call it inside the transaction that saves the profile, after the
+ * member's row is locked.
+ */
+export async function recordProfileAgreement(
+  db: Executor,
+  memberId: string,
+  versions: ProfileAgreementVersions,
+  now: Date,
+): Promise<void> {
+  const version = storedProfileAgreementVersion(versions);
+  await db
+    .insert(agreement)
+    .values({ memberId, kind: 'profile_shown_to_members', version, acceptedAt: now })
+    .onConflictDoUpdate({
+      target: [agreement.memberId, agreement.kind],
+      set: { version, acceptedAt: now },
+    });
+}
+
+/** Withdraws the profile agreement: deleting a profile deletes it. */
+export async function deleteProfileAgreement(db: Executor, memberId: string): Promise<void> {
+  await db
+    .delete(agreement)
+    .where(and(eq(agreement.memberId, memberId), eq(agreement.kind, 'profile_shown_to_members')));
 }
 
 /**
