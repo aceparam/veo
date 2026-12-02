@@ -341,7 +341,7 @@ each kept:
   reviewers' wording came to 1,675 words in the main part, 4,065 in the whole
   notice and 1,211 in the terms. Rather than cut reviewed wording, the limits
   rise at publication to 1,700, 4,100 and 1,250 (the 3,900 first planned was
-  not enough). The grievance decision time stated in the terms is 7 days.
+  not enough; raised again below). The grievance decision time stated in the terms is 7 days.
   Built as privacy notice draft-8 and terms draft-4 in the pending text.
 
 Built on 2026-12-02 (screens, developer):
@@ -409,6 +409,16 @@ Indian language now; when not to tell a member why on an order; whether the
 grievance officer's postal address must be published; whether deleting the
 agreement with the profile leaves too little proof of consent; whether the
 copy kept may be unlinked from the account.
+
+- **Decided by Claude (2026-12-02), after the 4.2 fixes:** the reviewed
+  wording took the pending terms to 1,306 words and the whole notice to 4,119
+  with a build's details. The limits at publication rise again, to 1,325 for
+  the terms and 4,175 for the whole notice (room for quoting the agreement
+  box), rather than cutting reviewed wording; the largest candidate for a
+  cut, the list of prohibited content, waits on the lawyer's answer about
+  whether the full list is needed. The terms also state a 24-hour
+  acknowledgement (a new stated number). `promises.plain` is the founder's
+  own wording and is left for the founder.
 
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as

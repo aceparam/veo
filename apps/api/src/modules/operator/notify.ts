@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 
 import type { DocumentHistory, DocumentVersion } from '@app/i18n/documents';
-import { documentHistory, statedNumbers } from '@app/i18n/documents';
+import { documentHistory, PROFILES_ON, statedNumbers } from '@app/i18n/documents';
 import { productNameProblem } from '@app/i18n';
 
 import { createLogger } from '../logging/index.ts';
@@ -70,6 +70,11 @@ export interface NoticeSettings {
   readonly history?: DocumentHistory;
   /** Replaces the time an email may take. For tests. */
   readonly sendTimeoutMs?: number;
+  /**
+   * Whether profiles are on: `PROFILES_ON` unless a test says. A rules
+   * reminder is sent only while they are; its dry run shows it either way.
+   */
+  readonly profilesOn?: boolean;
 }
 
 /** What the command needs of the operator's dependencies. */
@@ -119,6 +124,9 @@ export const NOTIFY_USAGE = [
   "      --kind restore --date D --since D                 (the day of the restore, the copy's day)",
   '      --kind breach --date D                            (asks what happened, what we are doing;',
   '                                        also sent to every former member whose record is kept)',
+  '      --kind rules-reminder --date D                    (the reminder of the rules for profiles,',
+  '                                        every three months while profiles are on; D is the day',
+  '                                        this round began, today or earlier)',
   `      D is a date such as 2026-12-20. R is ${soonerReasonsOf['document-change'].join(', ')}.`,
 ].join('\n');
 
@@ -144,6 +152,7 @@ const optionsOfKind: Record<NoticeKind, readonly string[]> = {
   'pilot-ending': ['date', 'sooner'],
   restore: ['date', 'since'],
   breach: ['date'],
+  'rules-reminder': ['date'],
 };
 
 const required: Record<NoticeKind, readonly string[]> = {
@@ -153,6 +162,7 @@ const required: Record<NoticeKind, readonly string[]> = {
   'pilot-ending': ['date'],
   restore: ['date', 'since'],
   breach: ['date'],
+  'rules-reminder': ['date'],
 };
 
 /**
@@ -428,6 +438,16 @@ async function requestFrom(
       request = { kind: noticeKind, date, whatHappened, whatWeAreDoing };
       break;
     }
+    case 'rules-reminder': {
+      const date = dateOf('date');
+      if (date > today) {
+        throw new NotifyUsageError(
+          '--date is the day this round of reminders began, today or earlier. Nothing was sent.',
+        );
+      }
+      request = { kind: noticeKind, date };
+      break;
+    }
   }
   return {
     request,
@@ -520,6 +540,14 @@ export async function notifyMembers(
   if (needed !== null && notices.context.documentAddresses === null) {
     throw new NotifyUsageError(
       'This notice points to a document, and the service has no document addresses (DOCUMENT_TERMS_URL, DOCUMENT_PRIVACY_NOTICE_URL). Nothing was sent.',
+    );
+  }
+  // The reminder is of the rules for profiles: while profiles are off,
+  // members cannot make one and the terms in force have no such rules.
+  const profilesOff = request.kind === 'rules-reminder' && !(notices.profilesOn ?? PROFILES_ON);
+  if (profilesOff && !dryRun) {
+    throw new NotifyUsageError(
+      'Profiles are off (PROFILES_ON), so there are no rules for profiles to remind members of. Nothing was sent. --dry-run shows the email.',
     );
   }
   const message = renderNotice(request, notices.context);
@@ -628,6 +656,9 @@ export async function notifyMembers(
 
   if (dryRun) {
     show('Dry run: nothing is sent. Each member would receive this email, to them alone:');
+    if (profilesOff) {
+      print('Profiles are off (PROFILES_ON): a real run of this reminder is refused.');
+    }
     if (overAllowance) {
       print(
         `A real run would be refused today: ${String(standing.attemptedToday)} notice emails were sent in the last 24 hours, and the allowance is ${String(notices.dailyAllowance)} a day.`,

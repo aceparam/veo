@@ -25,7 +25,7 @@ CREATE TABLE "removed_profile" (
 	"reason" text NOT NULL,
 	"removed_at" timestamp with time zone NOT NULL,
 	"purge_after" timestamp with time zone NOT NULL,
-	CONSTRAINT "removed_profile_reason_known" CHECK ("reason" in ('about_someone_else', 'presents_as_someone_else', 'accuses_or_insults', 'contact_details_or_link', 'abusive', 'under_complaint', 'court_or_authority_order', 'at_member_request'))
+	CONSTRAINT "removed_profile_reason_known" CHECK ("reason" in ('about_someone_else', 'presents_as_someone_else', 'false_or_misleading', 'accuses_or_insults', 'contact_details_link_or_another_person', 'former_employer_agreement', 'abusive_threatening_or_unlawful', 'prohibited_content', 'court_or_authority_order'))
 );
 --> statement-breakpoint
 ALTER TABLE "agreement" DROP CONSTRAINT "agreement_kind_known";--> statement-breakpoint

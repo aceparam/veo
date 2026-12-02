@@ -34,6 +34,8 @@ import { FOUNDER_ONLY_EXPLANATION, FOUNDER_ONLY_OPTION, FOUNDER_WORD } from './d
 import type { Ask } from './input.ts';
 import type { NoticeSettings } from './notify.ts';
 import { NOTIFY_USAGE, notifyMembers, NotifyUsageError } from './notify.ts';
+import type { ProfileCommand, ProfileEmailWording } from './profiles.ts';
+import { PROFILE_USAGE, ProfileUsageError, runProfileCommand } from './profiles.ts';
 
 export type { MembersCount, OverTheLimit } from './count.ts';
 export {
@@ -53,6 +55,15 @@ export {
 export type { Ask, HeldAsk, LineStreams } from './input.ts';
 export type { NoticeSettings } from './notify.ts';
 export { SEND_WORD } from './notify.ts';
+export type { ProfileCommand, ProfileEmailWording } from './profiles.ts';
+export {
+  PROFILE_CONFIRMATION_WORDS,
+  profileCommands,
+  profileEmail,
+  profileTargetOf,
+  removalReasonOptions,
+  UNDER_REVIEW,
+} from './profiles.ts';
 export { createAsk } from './input.ts';
 
 // The operator's commands. They are the only way to create or revoke an
@@ -75,6 +86,10 @@ export const operatorCommands = [
   'data:purge',
   'members:count',
   'members:notify',
+  'profile:hide',
+  'profile:show',
+  'profile:remove',
+  'profile:delete',
 ] as const;
 export type OperatorCommand = (typeof operatorCommands)[number];
 
@@ -121,14 +136,18 @@ export const USAGE = [
   '                                        limit of eleven accounts, and say whether one more invitation fits.',
   '                                        Numbers only. It changes nothing.',
   NOTIFY_USAGE,
+  PROFILE_USAGE,
   '',
-  'invite:revoke asks for the invitation code or link, and the four account commands ask for',
-  'the email address. Type it when asked, or send it as one line on standard input. Do not put',
-  'it after the command: there it would stay in the shell history.',
+  'invite:revoke asks for the invitation code or link, the four account commands ask for the',
+  "email address, and the four profile commands for it or the profile's address. Type it when",
+  'asked, or send it as one line on standard input. Do not put it after the command: there it',
+  'would stay in the shell history.',
   '',
   'Every command needs DATABASE_URL. invite:create also needs MEMBER_APP_URL and reads the three',
   'DOCUMENT_*_VERSION settings. members:notify reads the settings of the service itself, as the',
-  'service does, and sends through its email sender; with --dry-run it needs no secret.',
+  'service does, and sends through its email sender; with --dry-run it needs no secret. The',
+  'profile commands also read CONTACT_EMAIL, CONTACT_REPLY_DAYS and PRODUCT_NAME, which their',
+  'emails are worded with.',
 ].join('\n');
 
 export interface OperatorDependencies {
@@ -160,6 +179,11 @@ export interface OperatorDependencies {
    * and the daily allowance. `null` for every other command.
    */
   readonly notices: NoticeSettings | null;
+  /**
+   * What the profile commands' emails are worded with. `null` or left out
+   * for every other command.
+   */
+  readonly emailWording?: ProfileEmailWording | null;
   /** Writes one line of the command's answer. */
   readonly print: (line: string) => void;
   /** Writes one line saying what was wrong with the command. */
@@ -440,6 +464,7 @@ async function purgeCommand(
   print(`  invitations: ${removed.invitations}`);
   print(`  account events: ${removed.accountEvents}`);
   print(`  closed-account records: ${removed.closedAccounts}`);
+  print(`  copies of removed profiles: ${removed.removedProfiles}`);
 }
 
 async function countCommand(
@@ -448,6 +473,11 @@ async function countCommand(
 ): Promise<void> {
   if (rest.length > 0) throw new UsageError('members:count takes nothing after its name.');
   for (const line of membersCountLines(await countMembersAndInvitations(db, clock))) print(line);
+}
+
+function profileCommand(command: ProfileCommand) {
+  return (rest: readonly string[], dependencies: OperatorDependencies) =>
+    runProfileCommand(command, rest, dependencies);
 }
 
 const run: Record<
@@ -463,6 +493,10 @@ const run: Record<
   'data:purge': purgeCommand,
   'members:count': countCommand,
   'members:notify': notifyMembers,
+  'profile:hide': profileCommand('profile:hide'),
+  'profile:show': profileCommand('profile:show'),
+  'profile:remove': profileCommand('profile:remove'),
+  'profile:delete': profileCommand('profile:delete'),
 };
 
 /**
@@ -486,7 +520,13 @@ export async function runOperatorCommand(
   try {
     return (await run[name](rest, dependencies)) ?? 0;
   } catch (error) {
-    if (!(error instanceof UsageError) && !(error instanceof NotifyUsageError)) throw error;
+    if (
+      !(error instanceof UsageError) &&
+      !(error instanceof NotifyUsageError) &&
+      !(error instanceof ProfileUsageError)
+    ) {
+      throw error;
+    }
     dependencies.complain(error.message);
     return 1;
   }

@@ -38,6 +38,13 @@ export const statedNumbers = {
    * of versions does yet, so no rendered document states it today.
    */
   grievanceDecisionDays: 7,
+  /**
+   * Within this many hours the person responsible, as grievance officer,
+   * acknowledges a complaint about a profile (the compliance review of task
+   * 4.2 of `add-member-profiles`, 2026-12-02). Stated, like the days above,
+   * only by the terms that describe profiles.
+   */
+  grievanceAcknowledgeHours: 24,
 } as const;
 
 /** The name of one of those numbers, which is also the placeholder an entry uses for it. */

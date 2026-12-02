@@ -1,6 +1,6 @@
 import type { AcceptedAgreements, AccountResponse, AgreementKind } from '@app/contract';
 import { agreementKinds, CLOSED_ACCOUNT_RETENTION_DAYS } from '@app/contract';
-import { and, count, eq, lte, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, lte, sql } from 'drizzle-orm';
 
 import type { Db, Executor } from '../database/index.ts';
 import type { AppContext } from '../request-context/index.ts';
@@ -277,6 +277,30 @@ export async function recordProfileAgreement(
       target: [agreement.memberId, agreement.kind],
       set: { version, acceptedAt: now },
     });
+}
+
+/**
+ * The identifiers of the members whose profile agreement was given at one
+ * of these pairs of versions, as a sub-query for another module's own
+ * tables: `inArray(profile.memberId, membersWithProfileAgreement(db, current))`.
+ * So the `profiles` module shows a profile only while its member's
+ * agreement is on record and current (the privacy review of task 4.2 of
+ * `add-member-profiles`), without reading the `agreement` table itself. An
+ * empty list matches nobody.
+ */
+export function membersWithProfileAgreement(
+  db: Executor,
+  versions: readonly ProfileAgreementVersions[],
+) {
+  return db
+    .select({ id: agreement.memberId })
+    .from(agreement)
+    .where(
+      and(
+        eq(agreement.kind, 'profile_shown_to_members'),
+        inArray(agreement.version, versions.map(storedProfileAgreementVersion)),
+      ),
+    );
 }
 
 /** Withdraws the profile agreement: deleting a profile deletes it. */

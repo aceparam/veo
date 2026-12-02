@@ -32,6 +32,7 @@ export const noticeKinds = [
   'pilot-ending',
   'restore',
   'breach',
+  'rules-reminder',
 ] as const;
 export type NoticeKind = (typeof noticeKinds)[number];
 
@@ -99,6 +100,16 @@ export type NoticeRequest =
       readonly date: NoticeDate;
       readonly whatHappened: string;
       readonly whatWeAreDoing: string;
+    }
+  | {
+      /**
+       * The reminder of the rules for profiles, every three months while
+       * profiles are on (add-member-profiles). `date` is the day this round
+       * of reminders began: run again with the same date, it reaches only
+       * those not yet reached.
+       */
+      readonly kind: 'rules-reminder';
+      readonly date: NoticeDate;
     };
 
 /** What every notice is worded with besides the request: all of it from the configuration. */
@@ -133,14 +144,18 @@ const soonerKey: Record<SoonerReason, NoticeMessageKey> = {
   'pilot-cannot-continue': 'notice.sooner.pilotCannotContinue',
 };
 
-/** Which notices need the address of a document's page, and of which. */
-export function documentAddressNeeded(request: NoticeRequest): 'terms' | 'privacyNotice' | null {
+/** Which notices need the address of a document's page, and of which: both for the rules reminder. */
+export function documentAddressNeeded(
+  request: NoticeRequest,
+): 'terms' | 'privacyNotice' | 'both' | null {
   switch (request.kind) {
     case 'document-change':
       return request.document === 'terms' ? 'terms' : 'privacyNotice';
     case 'company-takeover':
     case 'pilot-ending':
       return 'privacyNotice';
+    case 'rules-reminder':
+      return 'both';
     default:
       return null;
   }
@@ -177,8 +192,11 @@ export function renderNotice(
     pilotEndNoticeDays: statedNumbers.pilotEndNoticeDays,
   };
   const needed = documentAddressNeeded(request);
-  const address = needed === null ? '' : context.documentAddresses?.[needed];
-  if (address === undefined) throw new Error('The notice needs a document address.');
+  const address =
+    needed === null || needed === 'both' ? '' : context.documentAddresses?.[needed];
+  if (address === undefined || (needed === 'both' && context.documentAddresses === null)) {
+    throw new Error('The notice needs a document address.');
+  }
   const date = formatNoticeDate(request.date);
   const sooner =
     'sooner' in request && request.sooner !== null ? [t(soonerKey[request.sooner], periods)] : [];
@@ -259,6 +277,21 @@ export function renderNotice(
         ),
       ];
       break;
+    case 'rules-reminder': {
+      // Checked above: both addresses are there.
+      const addresses = context.documentAddresses as NonNullable<NoticeContext['documentAddresses']>;
+      subject = t('notice.rulesReminder.subject');
+      body = [
+        t('notice.rulesReminder.what'),
+        t('notice.rulesReminder.consequences'),
+        t('notice.rulesReminder.offences'),
+        t('notice.rulesReminder.where', {
+          termsAddress: addresses.terms,
+          privacyNoticeAddress: addresses.privacyNotice,
+        }),
+      ];
+      break;
+    }
   }
 
   const { contact } = context;

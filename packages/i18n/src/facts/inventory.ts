@@ -389,10 +389,14 @@ export const inventory = {
     shownTo: ['signedInMembers'],
   },
   /**
-   * A profile the operator removed for breaking the terms
-   * (`removed_profile`): the four fields, the reason from the fixed list and
-   * when, not linked to the account, read by the operator alone, deleted
-   * after its period. A profile the member deletes is not kept.
+   * A profile the operator removed (`removed_profile`), for breaking a rule
+   * of the terms' "Profiles" section or on a court's or an authority's
+   * order, and for nothing else: the four fields, the reason from the fixed
+   * list (one per rule, and the order) and when, not linked to the account,
+   * read by the operator alone, deleted after its period unless a court or
+   * an authority lawfully asks for it to be kept longer. A profile the
+   * member deletes, or asks us to delete, is not kept; a profile hidden
+   * while a report is looked into stays in `profile`.
    */
   removedProfile: {
     holds: [

@@ -79,6 +79,17 @@ How to read it:
 | Count the members before an invitation (at most ten)                      | 8, 23.15 |
 | End the pilot                                                             | 23.16    |
 | Report an incident to CERT-In (within six hours)                          | 20.4     |
+| Hide a profile (the first thing for any report about one)                 | 24.1     |
+| Know the times for reports, orders and complaints about profiles          | 24.2     |
+| Answer a report or a complaint about a profile (24 hours, 7 days)         | 24.3     |
+| Show a profile again, or remove it                                        | 24.4     |
+| Delete a profile because its member asked                                 | 24.5     |
+| Act on an order or an information request about a profile                 | 24.6     |
+| Be away while profiles are on                                             | 24.7     |
+| Send the reminder of the rules for profiles (every three months)          | 24.8     |
+| Switch profiles on                                                        | 24.9     |
+| Switch profiles off                                                       | 24.10    |
+| Write my request-list lines for profiles, and the complaint register      | 24.11    |
 
 ## Never
 
@@ -121,8 +132,8 @@ These are short on purpose. Each is explained in the section named.
 15. **Never invite anyone but yourself until the privacy notice that names
     the vendors is published** (section 18).
 16. **Never paste anything about a member to the assistant or any other AI
-    tool:** not an address, not a message they wrote, not a line that names
-    them (section 18).
+    tool:** not an address, not a message they wrote, not what a profile
+    says, not a line that names them (section 18).
 17. **Never write the real domain, the name the pilot runs under, the
     server's address or the contact address in the repository,** an issue, a
     pull request or a commit message. The repository is public. The name is
@@ -134,6 +145,11 @@ These are short on purpose. Each is explained in the section named.
 19. **Never answer a demand from the police, a court or an authority
     yourself,** and never give it anything: contact the lawyer (section
     23.13).
+20. **Never leave a reported profile showing while you look into it.**
+    Hide it first, decide afterwards (section 24.1).
+21. **Never use `profile:remove` for a member who asked you to delete
+    their profile:** that is `profile:delete`, which keeps no copy (section
+    24.5).
 
 ---
 
@@ -860,7 +876,8 @@ Bad, for all four:
 - `The command failed (…).`: `sudo pilot-diagnose`, and share that.
 
 A suspended person is told nothing by the service: they are signed out, and
-codes they ask for do not arrive. **The terms promise to tell them that the
+codes they ask for do not arrive. Their profile, if they have one, is
+hidden from other members until the suspension is lifted (section 24). **The terms promise to tell them that the
 account is suspended, and why, as soon as you can:** do it yourself, from
 the contact mailbox, to them alone (section 23.11).
 
@@ -1341,10 +1358,29 @@ closed** until the steps below have put those right.
    - for each invitation you revoked since then, if you still have its link:
      `sudo pilot-operator invite:revoke`. If you do not have the link, it
      cannot be revoked again (section 8.3); it expires 14 days after it was
-     created.
+     created;
+   - for each profile you hid since then: `sudo pilot-operator
+profile:hide`, with the same reason (section 24.1);
+   - for each profile you removed since then: `sudo pilot-operator
+profile:remove`, with the same reason (section 24.4). The copy it keeps
+     is dated today; nothing more is needed;
+   - for each profile you deleted at its member's request since then:
+     `sudo pilot-operator profile:delete` (section 24.5);
+   - for each profile you showed again since then (its line has no
+     address: find the member from the email you sent them from the
+     contact mailbox): `sudo pilot-operator profile:show`. **Do not send
+     any of the emails these print:** the member already had them.
 
    `No account has that email address.` is a good answer here: that deletion
-   was already in the backup.
+   was already in the backup. So is a profile that is not found.
+
+   **Then, while profiles have ever been on, clear every profile
+   agreement,** so that no profile is shown to anybody until its member
+   has checked it and agreed again (a profile deleted in the app since the
+   backup's moment is back, and nobody can know which). **No command does
+   this yet:** it is owed before profiles are switched on (section 24.9,
+   "Before", item 5), and this step will name it. Until it exists, profiles
+   stay off.
 
 8. **What you cannot know.** A member who deleted their own account in the
    app after the backup's moment left no trace outside the database. If the
@@ -1355,7 +1391,10 @@ restore` (section 22.6): it says when, from which day the copy was, and
    that a person who deleted their account since should do it again or
    write to you. Never from the contact mailbox: there every address would
    pass through one message. This is what the specification requires when
-   a deletion cannot be identified.
+   a deletion cannot be identified. **While profiles have ever been on,
+   send it after every restore,** however recent the copy: it also tells
+   every member that their profile is shown to nobody until they check it
+   on the Your profile page and agree again.
 
    **Members who joined after the copy was made** are not in the restored
    database at all: their accounts are gone, and the restore notice cannot
@@ -1913,6 +1952,10 @@ Put each in your calendar. Each takes a few minutes.
    line, of either list, that is 180 days old or more. The calendar
    reminders of section 23.1 should already have had you do it; this look
    catches one that was missed.
+7. **While profiles are on** (section 24): the last reminder of the rules
+   is less than 85 days old, or send it now (24.8); every line of the
+   complaint register (24.11) less than 7 days old is acknowledged, and
+   every older one is decided; no reported profile is still showing.
 
 ### 17.3 Every month
 
@@ -2023,7 +2066,8 @@ more of the person's data than is needed to answer:
 
 This list is also what a restore of the database is put right from (section
 12.3, step 7), so write every deletion and suspension **you** make in it,
-on request or not, with the address, on the day you do it. A deletion a
+on request or not, with the address, on the day you do it, and every
+profile you hide, remove or delete (section 24.11). A deletion a
 member makes in the app gets no line: you are not told of it. **The privacy notice states the rule, so
 keep it exactly** (section 23.1 says how):
 
@@ -2072,12 +2116,17 @@ What exists about one person, and where:
 | A code that is waiting to be used, in scrambled form                                                                                           | At most 24 hours                      | Nothing to give.                                                                                                                                                                                                                                                                                                                           |
 | Which emails to every member they were sent (`members:notify`), and when each was handed to the email service                                  | For as long as the account exists     | No command reads these out. Tell them which notices went to every member, with their dates, from the records of each run you keep (section 23.14); each went to every member, so it says nothing about them alone.                                                                                                                         |
 | The invitation they used: its dates and your label, in scrambled form                                                                          | 30 days after it was used             | Say that it exists; the label, if you gave one, names no person.                                                                                                                                                                                                                                                                           |
-| Counts behind the hourly limits                                                                                                                | At most 24 hours                      | A coded form of the address, made with a key that changes daily. It cannot be turned back into the address, but whoever has the day's key could check a guess against it, so it is treated as personal data. No command reads them out, and nothing in them can be looked up by address: say that they exist and are deleted within a day. |
+| Counts behind the hourly limits (sign-in, and profile saves and reads)                                                                         | At most 24 hours                      | A coded form of the address, made with a key that changes daily. It cannot be turned back into the address, but whoever has the day's key could check a guess against it, so it is treated as personal data. No command reads them out, and nothing in them can be looked up by address: say that they exist and are deleted within a day. |
 | Each email the service sent them, with its text                                                                                                | 30 days, at the email service         | They have these in their own mailbox. The dashboard is expected to list them by recipient, if they ask for the list (not yet confirmed on the real service).                                                                                                                                                                               |
 | An entry on the email service's do-not-send list, if their address bounced                                                                     | Until removed                         | Look in the dashboard; say so, and remove it.                                                                                                                                                                                                                                                                                              |
 | What they wrote to the contact mailbox                                                                                                         | Until 90 days after the matter closed | It is their own correspondence; send the thread back if asked.                                                                                                                                                                                                                                                                             |
 | Log lines                                                                                                                                      | Deleted after 180 days                | They hold no member's address, network address or code; there is nothing to give.                                                                                                                                                                                                                                                          |
 | The line in your request list                                                                                                                  | Address 14 days, line 180 days        | Say that it exists and what it holds.                                                                                                                                                                                                                                                                                                      |
+| Their profile: the name, and the employer, role and year left if given; when it was made and last changed                                      | Until they delete it or the account   | They see the fields on the Your profile page. Tell them where. No command reads out the two times: say they exist.                                                                                                                                                                                                                         |
+| Whether their profile is hidden                                                                                                                | While it is hidden                    | You know from your request list (section 24.11). Say whether it is, and why.                                                                                                                                                                                                                                                               |
+| Their agreement to show a profile, with the versions and the time                                                                              | Until they delete the profile         | The "Your account" screen lists it with the other agreements. Tell them where.                                                                                                                                                                                                                                                             |
+| A copy of a profile you removed, with the rule and the date                                                                                    | 180 days from the removal             | Not linked to the account, and no command reads it out. If you removed theirs, say so, what it holds and until when; if they want its text, ask the assistant for a command, as below.                                                                                                                                                     |
+| A report or complaint someone made about their profile, in the contact mailbox                                                                 | Until 90 days after the matter closed | Say that it exists and what it was about. Never give the name or address of the person who made it; if they ask for more, ask the lawyer.                                                                                                                                                                                                  |
 | Copies of all of the above database records in the backups                                                                                     | About a week                          | Not readable one person at a time; say that they exist and for how long.                                                                                                                                                                                                                                                                   |
 
 If a request needs more than this (the exact times of each sign-in, for
@@ -2114,6 +2163,8 @@ before you delete it, unless they have already said to go ahead.
 | What remains                                                                                  | For how long                             | Can it go sooner?                                                                                                   |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | One closed-account record: the address, the dates of joining and deleting, what was agreed to | 180 days, then it is deleted by itself   | No. It is kept as the record that the account existed and what was agreed.                                          |
+| Their profile and the agreement to show it                                                    | Nothing: deleted with the account        | Already gone (backups apart).                                                                                       |
+| A copy of a profile you removed, if you removed one                                           | 180 days from the removal                | No, unless a court or an authority lawfully asks for it to be kept longer. It is not linked to the account.         |
 | One note that an account was deleted, with no address                                         | 90 days                                  | No                                                                                                                  |
 | Copies in the database's backups                                                              | About a week (gone within 8 days)        | No. Backups cannot be changed one person at a time.                                                                 |
 | The email service's own record of each email it sent them, with its text                      | Up to 30 days after each email was sent  | Only by asking the email service's support to erase them; you cannot do it yourself. Say so if they ask for sooner. |
@@ -2292,6 +2343,10 @@ All are typed in the server's console with `sudo` in front.
 | `pilot-operator data:purge`              | Deletes everything past its time, now. The service also does it every six hours. (Sections 11 and 12.3)                                                      |
 | `pilot-operator members:count`           | Counts the accounts and the open invitations, and says whether one more invitation fits the limit. Numbers only. (Sections 8 and 23.15)                      |
 | `pilot-operator members:notify --kind K` | Sends every member one email of their own (a breach: former members too): a change, a breach, a restore, the end of the pilot. Asks for `SEND`. (Section 22) |
+| `pilot-operator profile:hide`            | Hides a profile from other members at once; asks for the profile and the reason, prints the email to send. (Section 24.1)                                    |
+| `pilot-operator profile:show`            | Shows a hidden profile again, unchanged; prints the email to send. (Section 24.4)                                                                            |
+| `pilot-operator profile:remove`          | Removes a profile for breaking a rule of the terms or on an order; keeps a copy 180 days; prints the email to send. (Section 24.4)                           |
+| `pilot-operator profile:delete`          | Deletes a profile because its member asked; keeps no copy; prints the email to send. (Section 24.5)                                                          |
 | `pilot-set-secret`                       | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13)              |
 | `pilot-prepare-database`                 | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1)              |
 | `pilot-new-deploy-key`                   | Makes a new deploy key, shows it once, and shows the server's host key. The old key stops working. (Section 13.4)                                            |
@@ -2531,8 +2586,9 @@ with ten members, ask each to agree again as well.
 
 ### 22.6 A restore after which a deletion may not have been repeated
 
-Section 12.3, step 8. `--date` is the day of the restore, `--since` the day
-the backup copy was made:
+Section 12.3, step 8. While profiles have ever been on, it goes after every
+restore. `--date` is the day of the restore, `--since` the day the backup
+copy was made:
 
 ```bash
 sudo pilot-operator members:notify --kind restore --date 2026-12-10 --since 2026-12-08
@@ -2624,6 +2680,16 @@ Bad:
 | `Sent: … Not sent: 1 …` or `No answer, so not known: 1`                             | Run the same command again later (above). If it keeps failing, look at the email service's dashboard: an address may be on its do-not-send list.      |
 | `This notice points to a document, and the service has no document addresses …`     | The document settings are not set (section 3.5): nobody can sign up either. Set them first.                                                           |
 
+### 22.9 The reminder of the rules for profiles
+
+While profiles are on, at most 92 days apart (section 24.8):
+
+```bash
+sudo pilot-operator members:notify --kind rules-reminder
+```
+
+It takes no date. It goes to every member, those without a profile too.
+
 ## 23. What the documents promise, and how you keep each promise
 
 The terms and the privacy notice promise things that nothing built does for
@@ -2652,6 +2718,8 @@ The times the documents promise, which every procedure below keeps:
 | A line in your request list or incident list                    | Deleted 180 days after it was written                                    | The privacy notice, "The full list"                                   |
 | A thread in the contact mailbox                                 | Deleted 90 days after its matter closed                                  | The privacy notice                                                    |
 | Reporting an incident to CERT-In                                | Within six hours of noticing it (a vendor's email: from its arrival)     | Section 20.4: treated as applying until a lawyer says whether it does |
+| A report or complaint about a profile: acknowledged, decided    | Within 24 hours; within 7 days                                           | The terms, "Profiles"; section 24.2 has the shorter times             |
+| The reminder of the rules for profiles                          | Every three months: at most 92 days apart                                | The terms, "Profiles"; section 24.8                                   |
 
 "Write to them" below always means: from the contact mailbox, to that one
 person alone, never with anyone else in the To, Cc or Bcc lines.
@@ -2669,8 +2737,9 @@ keep them exactly as it says.
    person.
 2. **An email address goes in a line only** when you delete or suspend an
    account (on request, or for one of the reasons in 23.11, 23.12 and
-   23.16), so that it can be done again if a backup is restored (section
-   12.3). A deletion a member makes in the app gets no line.
+   23.16), or hide, remove or delete a profile (section 24.11), so that it
+   can be done again if a backup is restored (section 12.3). A deletion a
+   member makes in the app gets no line.
 3. **When you write a line,** put reminders in your calendar for the day
    14 days later ("request list: strike the address of the line of
    <date>") if the line holds an address, and for the day 180 days later
@@ -2953,6 +3022,9 @@ The documents publish no postal address and say: write and ask for one.
 
 ### 23.10 A complaint
 
+**A complaint about a profile, or about your decision on one, is not
+this:** it has shorter times (24 hours and 7 days) and is section 24.3.
+
 The privacy notice: write to the contact address and say it is a
 complaint; you reply within the reply days and give a full answer within
 30 days of receiving it. Work to **28 days**, because some months are
@@ -3074,6 +3146,10 @@ when the law makes you. Whether it does is for the lawyer.
    do, and do not tell the member about it unless the lawyer says you may.
 5. Do what the lawyer says, and write each step in the incident list.
 
+**About a profile,** two things differ: an order to take one down is
+hidden within 3 hours, before the lawyer answers, and a request for
+information must be answered within 72 hours (section 24.6).
+
 ### 23.14 Which email to every member, and when
 
 Each email is sent with `sudo pilot-operator members:notify`; section 22
@@ -3089,6 +3165,7 @@ gives each command.
 | A restore, after which a deletion may not have been done again                 | `restore`                     | Before the service is opened again                               | 22.6    |
 | Members' details were, or may have been, lost, changed or seen by someone else | `breach` (former members too) | Without delay, within the first hour where possible              | 22.7    |
 | The pilot ends                                                                 | `pilot-ending`                | 30 days ahead where possible                                     | 22.8    |
+| Profiles are on: the reminder of the rules                                     | `rules-reminder`              | The day profiles go on, then at most 92 days apart               | 22.9    |
 
 A correction of spelling or layout is sent to nobody. After each run, keep
 its record (the line `sudo journalctl -t pilot-notices` shows, with the
@@ -3208,3 +3285,371 @@ its time is up.
    the weekly look of the mailbox and your lists. What to do with the
    server and the database after that is not yet planned: ask the
    assistant.
+
+## 24. Profiles
+
+A member may make a profile: a name and, only if they choose, a former
+employer, a role and the year they left. Every signed-in member can see it.
+Nobody else can. You may hide a profile at once, show it again, or remove
+it; a member may ask you to delete theirs. The terms' section "Profiles"
+holds the rules, and makes you the grievance officer who answers
+complaints about profiles.
+
+**Profiles are off until you switch them on** (24.9), and they cannot be
+switched on before the terms and the privacy notice that describe them are
+published and in force. Until then nothing in this section applies.
+
+**The commands of this section were written into this book while they
+were being built** (`profile:hide`, `profile:show`, `profile:remove`,
+`profile:delete`, and `members:notify --kind rules-reminder`). Like
+everything else here they have never run on the real server. If a question
+or an answer is not as described, stop, `sudo pilot-diagnose`, and share
+that.
+
+Four rules for every command of this section:
+
+- **Never type an address after the command.** Each asks for the profile
+  at a question: the member's email address, or the profile's address (the
+  line that starts `https://app.<domain>/members/`). Type or paste it
+  there. Then type `clear`.
+- **Never paste what a profile says, or a report about one, to the
+  assistant or any other AI tool** (rule 16 of "Never"). Say what kind of
+  thing it is in your own words.
+- Each command writes one line in the system journal: what was done and
+  the reason, never the address or what the profile said.
+- Each prints the email to send the member. **Send it yourself, from the
+  contact mailbox, to that member alone** (To only, never Cc or Bcc),
+  unless the lawyer has told you the law stops you telling them (24.6).
+  The member's address is the one the command shows, or the one you typed.
+
+### 24.1 Hide a profile
+
+The first thing you do with **any** report about a profile. Hiding takes
+effect at once, deletes nothing, and can be undone with `profile:show`.
+You do not need to have decided anything to hide.
+
+1. Open the server's console (section 1).
+2. Type:
+
+   ```bash
+   sudo pilot-operator profile:hide
+   ```
+
+3. It asks for the profile. Paste the profile's address from the report
+   (or type the member's email address), and press Enter.
+4. It asks why, from a fixed list:
+   - the rule of the terms the report says it breaks, if the report says
+     which;
+   - a court's or an authority's order, only for an order (24.6);
+   - a report not yet read closely, if you do not know yet, or the rule
+     should not be repeated to the member.
+5. It asks you to confirm. Confirm.
+6. Good: it says the profile is hidden, and prints the email to send. No
+   other member can see the profile from their next request; the member
+   still sees it on their Your profile page and can change or delete it.
+7. Send the printed email (the four rules above).
+8. Type `clear`.
+9. Write the line in the request list (24.11), with the time.
+
+Bad:
+
+- It says no profile was found: check the address. A profile the member
+  deleted, or one already removed, is not found; that is a good answer
+  (write it in the line).
+- `The command failed (…)`: `sudo pilot-diagnose`, and share that.
+
+**Suspending an account hides its profile** by itself (section 9), and
+lifting the suspension shows it again, unchanged.
+
+### 24.2 The times you keep
+
+The intermediary rules set short times for a service on which members show
+each other what they write. Until the lawyer has said which apply to you,
+keep all of them. The clock starts **when the email arrives**, not when you
+read it.
+
+| What                                                                       | Time                                                                       |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| A profile that pretends to be someone (impersonation)                      | Hidden within **2 hours**                                                  |
+| An order from a court or an authority to take a profile down               | Hidden within **3 hours** (24.6)                                           |
+| **Every other report about a profile**                                     | Treated as a **36-hour** item: hidden at once, and within 36 hours at most |
+| Telling the person who complained that you have their complaint            | Within **24 hours**                                                        |
+| Deciding a report or a complaint, and telling both people what you decided | Within **7 days** (the terms state it)                                     |
+| A request for information from a government body                           | Within **72 hours**, through the lawyer (24.6)                             |
+| The reminder of the rules to every member                                  | At most **92 days** apart (24.8)                                           |
+
+**Hide first, decide afterwards.** Every report is treated as a 36-hour
+item, because some kinds of report must be acted on within 36 hours and
+you cannot always tell at once which kind it is. So hide the profile as
+soon as you read the report (24.1), and only then work out whether it
+breaks a rule.
+
+**So that the 2 and 3 hours can be kept,** while profiles are on turn on
+notifications for the contact mailbox on your phone, and read each new
+email when it arrives. Nobody alone can do that at night or on a flight:
+24.7 says what to do when you cannot, and whether one person may answer
+more slowly at night is a question for the lawyer before profiles go on.
+
+### 24.3 A report or a complaint about a profile
+
+A report arrives in the contact mailbox, usually through "Report this
+profile": an email whose text is the profile's address. A complaint about
+**your decision** on a profile (from its member, or from the person who
+reported it) is handled the same way.
+
+1. **Write the line in the complaint register** (24.11) with the time it
+   arrived.
+2. **Hide the profile now** (24.1), unless it is already hidden. For a
+   complaint against your decision to remove a profile, there is nothing
+   to hide.
+3. **Acknowledge within 24 hours.** Reply to the person who wrote, to them
+   alone: that you have their report, that the profile is hidden while you
+   look into it, and that they will have your decision by the date 7 days
+   from its arrival. Write the time in the line.
+4. **Look at it, by the 7th day.** Read the profile (open its address,
+   signed in on your phone) and the terms' section "Profiles". Ask
+   yourself only: does it break one of the rules there? If you need help,
+   describe it to the assistant in your own words, never by pasting it. If
+   it is about a crime, a threat to someone, or a child, call the lawyer the
+   same day.
+5. **Decide:**
+   - **It breaks a rule:** remove it (24.4). The member is emailed which
+     rule.
+   - **It does not:** show it again (24.4). The member is emailed that it
+     is shown again.
+   - **You cannot tell, or a lawyer is needed:** leave it hidden, ask the
+     lawyer, and still give both people an answer by the 7th day, even if
+     it is that the profile stays hidden while you take advice.
+6. **Tell the person who complained** what you decided, to them alone, by
+   the 7th day. Do not tell them anything else about the member.
+7. Write the time of the decision and what it was in the line. The
+   contact mailbox keeps the thread until 90 days after the matter is
+   closed (section 17.2, step 5).
+
+A member who **disagrees with your decision** writes to the contact
+address; that is a new complaint, from step 1, and you look at it again
+within 7 days.
+
+If the report says that **someone's details were exposed** through the
+service, section 20 applies as well.
+
+### 24.4 Show a profile again, or remove it
+
+**Show again** (the report was not upheld, or the order was withdrawn):
+
+```bash
+sudo pilot-operator profile:show
+```
+
+It asks for the profile, then for confirmation, and prints the email to
+send: that the profile is shown again, as it was. Send it, `clear`, and
+write the line (24.11).
+
+**Remove** (it breaks a rule of the terms, or a court or an authority
+ordered it removed and the lawyer has confirmed the order):
+
+```bash
+sudo pilot-operator profile:remove
+```
+
+1. It asks for the profile. Paste its address or type the member's email
+   address.
+2. It asks for the reason, from a fixed list: **one rule of the terms'
+   section "Profiles", or a court's or an authority's order.** Choose the
+   rule the profile breaks. There is no other reason: a member who asks you
+   to delete their profile is 24.5, not this; a report you are still
+   looking into is a hidden profile, not a removed one.
+3. It asks you to confirm. Confirm.
+4. Good: it says the profile is removed and prints the email to send,
+   which names the rule (or says there was an order), that the account
+   stays, and that a copy is kept for 180 days that only you can read.
+   The profile and the member's agreement to show it are deleted, and the
+   copy is kept apart from the account.
+5. Send the email (the four rules at the top of section 24), `clear`, and
+   write the line (24.11).
+
+The copy is deleted by itself 180 days after the removal. **If a court or
+an authority lawfully asks you to keep one longer,** tell the assistant
+before the 180 days are up, in those words and nothing about the person:
+nothing keeps it longer today.
+
+Removing a profile leaves the account. If the member keeps breaking the
+rules, suspending or ending the membership is section 23.11.
+
+### 24.5 A member asks you to delete their profile
+
+A member can delete their own profile on the Your profile page, which
+deletes it with their agreement and keeps no copy. If they cannot, or ask
+you to do it:
+
+1. Make sure the request comes from the account's own address (section
+   19.2).
+2. Type:
+
+   ```bash
+   sudo pilot-operator profile:delete
+   ```
+
+   It asks for the profile, then for confirmation. Good: it says the
+   profile and its agreement are deleted and **no copy is kept**, and
+   prints the email to send.
+
+3. Send it, `clear`, and write the line in the request list (24.11), with
+   the address, so that a restore can delete it again.
+
+Never use `profile:remove` for a member's own request: that keeps a copy
+for 180 days, and the privacy notice says a profile deleted at the
+member's request is not kept.
+
+### 24.6 An order, or a request for information, from a court or an authority
+
+Section 23.13 still applies: answer nothing about its substance, give
+nothing, and call the lawyer the same day. Two things are different for a
+profile:
+
+- **An order to take a profile down: hide it within 3 hours of its
+  arrival** (24.1, the reason "a court's or an authority's order"). Hiding
+  gives nothing away and can be undone. Then call the lawyer. Remove it
+  (24.4) only once the lawyer has confirmed that the order is genuine and
+  what it asks for. **Ask the lawyer whether you may tell the member;**
+  until they say you may, do not send the printed email. Write in the line
+  that it was not sent and why ("lawyer"), never what the order said.
+- **A request for information** (who wrote a profile, what it said, an
+  address) **must be answered within 72 hours.** Call the lawyer at once
+  and tell them the deadline and when it arrived. Give nothing without the
+  lawyer's advice. If no lawyer can be reached within a day, try another
+  (23.13, step 2), and write each attempt in the incident list.
+
+Write each in the incident list with its time of arrival (section 23.13,
+step 3), and the profile action in the request list (24.11).
+
+### 24.7 When you cannot answer in time
+
+The times of 24.2 assume you read the contact mailbox through the day.
+
+- **For a few hours** (asleep, at work): when you next read the mailbox,
+  hide every reported profile first, before reading anything else closely.
+- **For more than about a day** (travel, illness, no network), and nobody
+  else can act for you (nobody else may: the service is run by you
+  alone): **switch profiles off before you go** (24.10), and on again when
+  you are back. Profiles are hidden, not deleted, and come back unchanged.
+- **If you are taken away without warning** and come back to reports,
+  hide each reported profile at once, then work through them in the order
+  they arrived, and write in each line when you hid it.
+
+### 24.8 The reminder of the rules, every three months
+
+The terms promise every member a reminder of the rules for profiles every
+three months: that breaking them can lead to removal or suspension, that
+some breaches are offences that must be reported to the authorities, and
+where the terms and the privacy notice are. Every member gets it, those
+without a profile too.
+
+1. **The first one** goes out on the day you switch profiles on, after
+   your own profile is made (24.9).
+2. **Then at most 92 days apart.** When you send one, put a reminder in
+   your calendar for 85 days later ("profiles: rules reminder due").
+3. To send it:
+
+   ```bash
+   sudo pilot-operator members:notify --kind rules-reminder --dry-run
+   ```
+
+   Read the email it shows. Then the same without `--dry-run`, and `SEND`
+   when asked. Everything in section 22 applies: one email each, never from
+   the contact mailbox, and run it again the same way if not everybody was
+   reached.
+
+4. **Keep the record of the run** (section 22, with the saved copies of
+   the versions in force that day). The weekly look (section 17.2) checks
+   that the last one is less than 85 days old.
+
+While profiles are switched off, no reminder is sent. When you switch them
+back on, send one the same day if the last one is more than 85 days old.
+
+### 24.9 Switch profiles on
+
+**Before** (all of them; write each date in your table):
+
+1. **The terms and the privacy notice that describe profiles are published
+   and in force:** approved by you, deployed, their copies saved (23.3),
+   and the day they take effect has come. The build refuses to switch
+   profiles on otherwise, and says why.
+2. **The change email went to every member at least 14 days before that
+   day** (22.1), and you kept its record.
+3. **A qualified lawyer has read both versions** and answered the
+   questions the assistant listed for them. Tell the assistant only the
+   date and the two versions read ("the lawyer read terms <version> and
+   the privacy notice <version> on <date>"), to be recorded in the change.
+   What the lawyer said stays with you.
+4. **Each member has been asked which language they want the documents
+   in**, through the private channel you sent their invitation in (section
+   8.2). Write down only how many chose each language, in your own notes,
+   never who. If anyone chose a language other than English, tell the
+   assistant before going on: the documents in that language come first.
+5. **The commands of this section are deployed**, and the restore of
+   section 12.3 has its step that clears every profile agreement (step 7):
+   if that step still says no command does it, profiles stay off.
+6. **Notifications of the contact mailbox are on** on your phone (24.2).
+7. You have read 24.1 to 24.8.
+
+**Then:**
+
+1. Ask the assistant for the commit that switches profiles on
+   (`PROFILES_ON` in the code). It is reviewed like any change.
+2. Deploy it (section 3), on or after the day the documents take effect.
+   If the build stops with a line about the documents, nothing was
+   switched on: read the line, and do not go on until it is fixed.
+3. **Make your own profile first,** on your phone: Your profile, tick the
+   box, save. Then open Members: you are listed.
+4. **Practise 24.1 on your own profile:** hide it, then show it again with
+   `profile:show`. You do not need to send yourself the emails. Write the
+   two lines as "drill". You should be able to do this from the book
+   alone; if a step was unclear, tell the assistant which.
+5. Ask one member you have told to check, on their phone, that they can
+   see your profile.
+6. Send the first reminder of the rules (24.8).
+
+### 24.10 Switch profiles off
+
+For a long absence (24.7), a fault, or if the lawyer says so.
+
+1. Ask the assistant for the commit that switches profiles off.
+2. Deploy it (section 3).
+3. Good: on your phone, Members and Your profile's link to it are gone;
+   your own profile can still be seen and deleted on the Your profile
+   page. Every profile is kept, hidden from other members, and comes back
+   unchanged when profiles are switched on again (24.9, steps 1, 2 and 6
+   of "Then").
+
+Reports may still arrive about what was shown before: answer them as in
+24.3. No reminder is sent while profiles are off. If profiles are to stay
+off for good, ask the assistant for new versions of the documents (23.2).
+
+### 24.11 The lines you write
+
+All in your **request list** (sections 19.1 and 23.1), with its rules: an
+address only where this says, struck out after 14 days, every line
+deleted after 180 days, calendar reminders as in 23.1. Write the **time**
+as well as the date: the times of 24.2 are in hours.
+
+**A profile action**, one line each, with the member's email address (it
+is what a restore of the database repeats the action from, section 12.3):
+
+| Action                           | The line                                                           |
+| -------------------------------- | ------------------------------------------------------------------ |
+| Hidden (24.1)                    | date and time, "profile hidden", the reason in a word, the address |
+| Shown again (24.4)               | date and time, "profile shown", no address                         |
+| Removed (24.4)                   | date and time, "profile removed", the rule or "order", the address |
+| Deleted at the member's request  | date and time, "profile deleted on request", the address           |
+| The email to the member not sent | add "email not sent: lawyer" to that line                          |
+
+**The complaint register:** one line for each report or complaint about a
+profile, with **no address** (the thread in the contact mailbox holds the
+profile's address):
+
+| Received (date, time) | Kind (report, complaint about a decision) | Acknowledged (time) | Hidden (time) | Decided (time) | Outcome |
+| --------------------- | ----------------------------------------- | ------------------- | ------------- | -------------- | ------- |
+
+It is the evidence that each time of 24.2 was kept. If one was missed,
+write by how much and why in the same line.

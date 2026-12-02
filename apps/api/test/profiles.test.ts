@@ -637,6 +637,97 @@ describe('the members list and one profile (task 2.3)', () => {
   });
 });
 
+describe('a profile is shown only while a current agreement exists (review of task 4.2)', () => {
+  /** What another member can see of one profile: whether it is listed, and the answer for it. */
+  async function seenBy(testApp: TestApp, viewer: Person, id: string) {
+    const { members } = await json<{ members: Profile[] }>(
+      await call(testApp, 'members', { client: viewer.client }),
+    );
+    const one = await call(testApp, 'member', { client: viewer.client, params: { profileId: id } });
+    return { listed: members.some((entry) => entry.id === id), status: one.status };
+  }
+
+  it('shows nobody a profile whose agreement was cleared, as after a restored backup, until its member agrees again', async () => {
+    const testApp = createTestApp(ON);
+    const asha = await signUp(testApp);
+    const viewer = await signUp(testApp);
+    const saved = await createProfile(testApp, asha, { displayName: 'Asha Rao', role: 'Clerk' });
+    expect(await seenBy(testApp, viewer, saved.id)).toEqual({ listed: true, status: 200 });
+
+    // The restore procedure clears every profile agreement before reopening.
+    await db.execute(sql`delete from agreement where kind = 'profile_shown_to_members'`);
+    expect(await seenBy(testApp, viewer, saved.id)).toEqual({ listed: false, status: 404 });
+    // The answer is the one for a profile that does not exist.
+    const unknown = await call(testApp, 'member', {
+      client: viewer.client,
+      params: { profileId: UNKNOWN_PROFILE_ID },
+    });
+    const hidden = await call(testApp, 'member', {
+      client: viewer.client,
+      params: { profileId: saved.id },
+    });
+    expect(await refusal(hidden)).toEqual(await refusal(unknown));
+    // Its member still sees it, unchanged, and is asked to agree before saving.
+    expect(await json(await call(testApp, 'profile', { client: asha.client }))).toEqual({
+      profile: saved,
+    });
+    const refused = await save(testApp, asha, { role: 'Clerk' });
+    expect((await refusal(refused)).fields?.map(({ field }) => field)).toEqual(['agreement']);
+    expect((await save(testApp, asha, { agreement: AGREEMENT })).status).toBe(200);
+    expect(await seenBy(testApp, viewer, saved.id)).toEqual({ listed: true, status: 200 });
+  });
+
+  it('shows nobody a profile agreed to at versions a later version asks members with a profile to agree to again', async () => {
+    const covering = (version: string, fresh: DocumentVersion['freshAgreementNeeded']) =>
+      ({
+        version,
+        effectiveDate: '2026-12-01',
+        fingerprint: 'f'.repeat(64),
+        kind: 'change',
+        whatChanged: 'site.terms.changeLog.first',
+        agreedWordingChanged: false,
+        freshAgreementNeeded: fresh,
+        adds: ['profiles'],
+      }) as DocumentVersion;
+    const history = (next: DocumentVersion): DocumentHistory => ({
+      ...documentHistory,
+      terms: [...documentHistory.terms, covering(TEST_DOCUMENTS.terms.version, false), next],
+      privacyNotice: [
+        ...documentHistory.privacyNotice,
+        covering(TEST_DOCUMENTS.privacyNotice.version, false),
+      ],
+    });
+    const newTerms = { ...TEST_DOCUMENTS.terms, version: '2026-12-20' };
+    const appWith = (next: DocumentVersion) =>
+      createTestApp({
+        ...ON,
+        documentHistory: history(next),
+        configuration: { documents: { ...TEST_DOCUMENTS, terms: newTerms } },
+      });
+
+    const before = createTestApp({
+      ...ON,
+      documentHistory: history(covering('2026-12-20', false)),
+    });
+    const asha = await signUp(before);
+    const viewer = await signUp(before);
+    const saved = await createProfile(before, asha, { displayName: 'Asha Rao' });
+
+    // A later version that needs no fresh agreement: still shown.
+    const unchanged = appWith(covering('2026-12-20', false));
+    expect(await seenBy(unchanged, viewer, saved.id)).toEqual({ listed: true, status: 200 });
+
+    // One that needs it from members with a profile: shown to nobody...
+    const renewed = appWith(covering('2026-12-20', 'profiles'));
+    expect(await seenBy(renewed, viewer, saved.id)).toEqual({ listed: false, status: 404 });
+    // ... until its member agrees to the new versions.
+    expect(
+      (await save(renewed, asha, { agreement: { ...AGREEMENT, terms: '2026-12-20' } })).status,
+    ).toBe(200);
+    expect(await seenBy(renewed, viewer, saved.id)).toEqual({ listed: true, status: 200 });
+  });
+});
+
 describe('the limits per member (task 2.4)', () => {
   it('refuses the 21st save in an hour with the time to wait, and saves nothing', async () => {
     const testApp = createTestApp(ON);

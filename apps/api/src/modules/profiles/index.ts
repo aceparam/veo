@@ -20,13 +20,15 @@ import {
   profileAgreementNeedsRenewal,
   profilesSwitchProblems,
 } from '@app/i18n/documents';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 
-import type { ProfileAgreementVersions } from '../accounts/index.ts';
+import type { Member, ProfileAgreementVersions } from '../accounts/index.ts';
 import {
   activeMemberIds,
   deleteProfileAgreement,
+  lockMemberByEmail,
   lockMemberById,
+  membersWithProfileAgreement,
   readProfileAgreement,
   recordProfileAgreement,
 } from '../accounts/index.ts';
@@ -34,7 +36,8 @@ import type { Clock } from '../clock/index.ts';
 import type { Db, Executor } from '../database/index.ts';
 import { InvalidRequestError, parseInput, readJsonBody, sendError } from '../errors/index.ts';
 import type { SignedInHandler } from '../signed-in/index.ts';
-import { profile } from './schema.ts';
+import type { RemovalReason } from './schema.ts';
+import { profile, removedProfile } from './schema.ts';
 
 export type { RemovalReason } from './schema.ts';
 export { removalReasons } from './schema.ts';
@@ -52,6 +55,11 @@ export const REMOVED_PROFILE_RETENTION_MS = REMOVED_PROFILE_RETENTION_DAYS * 24 
  * no profile, and is answered without asking the database.
  */
 const PROFILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Whether text is in the form of a profile's id. Nothing else is asked of the database. */
+export function isProfileId(text: string): boolean {
+  return PROFILE_ID.test(text);
+}
 
 export interface ProfilesOptions {
   readonly db: Db;
@@ -124,9 +132,55 @@ async function ownProfile(db: Executor, memberId: string): Promise<ProfileRow | 
   return row ?? null;
 }
 
-/** A condition every profile shown to other members meets: not hidden, and its member active. */
-function shownToMembers(db: Executor) {
-  return and(isNull(profile.hiddenAt), inArray(profile.memberId, activeMemberIds(db)));
+/**
+ * Every pair of versions of the terms and the privacy notice at which a
+ * profile agreement still covers the documents in force: those of the
+ * service's documents, and any earlier pair no later version asks members
+ * with a profile to agree to again (`profileAgreementNeedsRenewal`). The
+ * same rule decides when a save needs the agreement again
+ * (`agreementIsStale`).
+ */
+export function currentProfileAgreements(
+  documents: Documents | null,
+  history: DocumentHistory = documentHistory,
+): ProfileAgreementVersions[] {
+  const current: ProfileAgreementVersions[] = [];
+  for (const terms of history.terms) {
+    for (const privacyNotice of history.privacyNotice) {
+      const pair = { terms: terms.version, privacyNotice: privacyNotice.version };
+      if (!profileAgreementNeedsRenewal(pair, history)) current.push(pair);
+    }
+  }
+  if (documents !== null) {
+    const inForce = {
+      terms: documents.terms.version,
+      privacyNotice: documents.privacyNotice.version,
+    };
+    if (
+      !current.some(
+        (pair) => pair.terms === inForce.terms && pair.privacyNotice === inForce.privacyNotice,
+      )
+    ) {
+      current.push(inForce);
+    }
+  }
+  return current;
+}
+
+/**
+ * A condition every profile shown to other members meets: not hidden, its
+ * member active, and its member's agreement to show it on record and
+ * current. A profile whose agreement is missing, for example after a
+ * restored backup's agreements were cleared, or was given at versions that
+ * since need fresh agreement, is shown to nobody else until its member
+ * checks it and agrees again (the privacy review of task 4.2).
+ */
+function shownToMembers(db: Executor, agreements: readonly ProfileAgreementVersions[]) {
+  return and(
+    isNull(profile.hiddenAt),
+    inArray(profile.memberId, activeMemberIds(db)),
+    inArray(profile.memberId, membersWithProfileAgreement(db, agreements)),
+  );
 }
 
 const SIGN_IN_AGAIN = 'Sign in to use this route.';
@@ -287,7 +341,10 @@ export function createDeleteProfileHandler(options: Pick<ProfilesOptions, 'db'>)
  * the order of the list index. At most `MEMBERS_LIST_MAX`. No role, no
  * account, no times.
  */
-export function createMembersHandler(options: Pick<ProfilesOptions, 'db'>): SignedInHandler {
+export function createMembersHandler(
+  options: Pick<ProfilesOptions, 'db' | 'documents' | 'history'>,
+): SignedInHandler {
+  const agreements = currentProfileAgreements(options.documents, options.history);
   return async (c) => {
     const rows = await options.db
       .select({
@@ -297,7 +354,7 @@ export function createMembersHandler(options: Pick<ProfilesOptions, 'db'>): Sign
         yearLeft: profile.yearLeft,
       })
       .from(profile)
-      .where(shownToMembers(options.db))
+      .where(shownToMembers(options.db, agreements))
       .orderBy(asc(sql`lower(${profile.displayName})`), asc(profile.id))
       .limit(MEMBERS_LIST_MAX);
     const members: MemberListEntry[] = rows.map((row) => ({
@@ -320,16 +377,141 @@ const NO_SUCH_PROFILE = 'There is no such profile.';
  * profile, or one whose member is suspended, gets the same `not_found`, so
  * the answer does not say which.
  */
-export function createMemberHandler(options: Pick<ProfilesOptions, 'db'>): SignedInHandler {
+export function createMemberHandler(
+  options: Pick<ProfilesOptions, 'db' | 'documents' | 'history'>,
+): SignedInHandler {
+  const agreements = currentProfileAgreements(options.documents, options.history);
   return async (c) => {
     const profileId = c.req.param('profileId') ?? '';
     if (!PROFILE_ID.test(profileId)) return sendError(c, 'not_found', NO_SUCH_PROFILE);
     const [row] = await options.db
       .select()
       .from(profile)
-      .where(and(eq(profile.id, profileId), shownToMembers(options.db)))
+      .where(and(eq(profile.id, profileId), shownToMembers(options.db, agreements)))
       .limit(1);
     if (!row) return sendError(c, 'not_found', NO_SUCH_PROFILE);
     return c.json(shownProfile(row));
   };
+}
+
+// ── The operator's commands (decision 9 and the review of task 4.2) ────────
+//
+// What `profile:hide`, `profile:show`, `profile:remove` and `profile:delete`
+// do, each inside the command's transaction after the member's row is
+// locked, as everything that changes a member does. None of these returns
+// or writes anything the profile says: the commands print nothing of it.
+
+/** Which profile an operator's command is about: by its member's email address, or by its id. */
+export type ProfileTarget =
+  | { readonly by: 'email'; readonly email: string }
+  | { readonly by: 'id'; readonly id: string };
+
+/** A profile an operator's command acts on, with its member's row locked. */
+export interface ProfileForOperator {
+  readonly member: Member;
+  readonly profileId: string;
+  readonly hidden: boolean;
+}
+
+/**
+ * Finds the profile a command is about and locks its member's row until
+ * the transaction ends; `null` when there is no such member or profile.
+ * Call it inside the command's transaction, before anything else.
+ */
+export async function lockProfileForOperator(
+  tx: Executor,
+  target: ProfileTarget,
+): Promise<ProfileForOperator | null> {
+  let member: Member | null;
+  if (target.by === 'email') {
+    member = await lockMemberByEmail(tx, target.email);
+  } else {
+    if (!PROFILE_ID.test(target.id)) return null;
+    const [owner] = await tx
+      .select({ memberId: profile.memberId })
+      .from(profile)
+      .where(eq(profile.id, target.id))
+      .limit(1);
+    if (!owner) return null;
+    member = await lockMemberById(tx, owner.memberId);
+  }
+  if (!member) return null;
+  // Read again once the member's row is locked: the profile may have gone.
+  const [row] = await tx
+    .select({ id: profile.id, hiddenAt: profile.hiddenAt })
+    .from(profile)
+    .where(eq(profile.memberId, member.id))
+    .limit(1);
+  if (!row || (target.by === 'id' && row.id !== target.id)) return null;
+  return { member, profileId: row.id, hidden: row.hiddenAt !== null };
+}
+
+/** Hides a profile from every other member from the next request. Its member still sees it. */
+export async function hideProfile(tx: Executor, profileId: string, now: Date): Promise<void> {
+  await tx.update(profile).set({ hiddenAt: now }).where(eq(profile.id, profileId));
+}
+
+/** Shows a hidden profile again, unchanged. */
+export async function showProfile(tx: Executor, profileId: string): Promise<void> {
+  await tx.update(profile).set({ hiddenAt: null }).where(eq(profile.id, profileId));
+}
+
+/**
+ * Removes a profile for breaking a rule of the terms, or on an order: a
+ * copy of its four fields goes to `removed_profile` with the reason and
+ * `purge_after` 180 days on, tied to nothing; the profile and its member's
+ * agreement to show it are deleted. Returns when the copy is deleted.
+ */
+export async function removeProfile(
+  tx: Executor,
+  found: ProfileForOperator,
+  reason: RemovalReason,
+  now: Date,
+): Promise<Date> {
+  const purgeAfter = new Date(now.getTime() + REMOVED_PROFILE_RETENTION_MS);
+  const [row] = await tx.select().from(profile).where(eq(profile.id, found.profileId)).limit(1);
+  if (!row) throw new Error('A locked profile could not be read.');
+  await tx.insert(removedProfile).values({
+    displayName: row.displayName,
+    formerEmployer: row.formerEmployer,
+    role: row.role,
+    yearLeft: row.yearLeft,
+    reason,
+    removedAt: now,
+    purgeAfter,
+  });
+  await tx.delete(profile).where(eq(profile.id, found.profileId));
+  await deleteProfileAgreement(tx, found.member.id);
+  return purgeAfter;
+}
+
+/**
+ * Deletes a profile because its member asked: as the app's own delete does,
+ * the profile and the agreement go, and no copy is kept.
+ */
+export async function deleteProfileOnRequest(
+  tx: Executor,
+  found: ProfileForOperator,
+): Promise<void> {
+  await tx.delete(profile).where(eq(profile.id, found.profileId));
+  await deleteProfileAgreement(tx, found.member.id);
+}
+
+/** How many profiles there are, and how many of them are hidden: numbers only, for `members:count`. */
+export async function countProfiles(
+  db: Executor,
+): Promise<{ readonly profiles: number; readonly hidden: number }> {
+  const [counted] = await db
+    .select({ profiles: count(), hidden: count(profile.hiddenAt) })
+    .from(profile);
+  return { profiles: counted?.profiles ?? 0, hidden: counted?.hidden ?? 0 };
+}
+
+/** Deletes the copies of removed profiles whose 180 days are over. Returns how many. */
+export async function purgeRemovedProfiles(db: Executor, now: Date): Promise<number> {
+  const deleted = await db
+    .delete(removedProfile)
+    .where(lte(removedProfile.purgeAfter, now))
+    .returning({ id: removedProfile.id });
+  return deleted.length;
 }

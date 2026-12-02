@@ -614,7 +614,7 @@ package's entry points do not export it either. It holds:
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `documentEntries`                                  | Entries of `src/documents/en.ts` the new versions reword, under the key they replace, and the entries they add.                     |
 | `versions`                                         | The entries `privacyNotice` `draft-8` and `terms` `draft-4` will have at the end of their lists, with fingerprints.                 |
-| `noticeEntries`                                    | Entries of `src/notices/en.ts` that change with them: the breach email's list of what is held.                                      |
+| `noticeEntries`                                    | Entries of `src/notices/en.ts` that change with them: both breach emails' lists of what is held, and the restore email's last line. |
 | `screenEntries`                                    | Entries of `src/en.ts` that change with them: the delete screen says the profile goes too.                                          |
 | `limits`                                           | The limits the published documents are held to where they differ from `documentLimits`: main part 1,700, notice 4,100, terms 1,250. |
 | `pendingHistory`, `pendingSources`                 | The history with the two versions appended, and the sources the documents are rendered from once published.                         |
@@ -622,9 +622,10 @@ package's entry points do not export it either. It holds:
 
 The renderers already know the sections and sentences a later version adds:
 a section listed in their `laterSections` (the notice's "Your profile", the
-terms' "Profiles"), an item's `shownTo` sentence, and the days within which
-a complaint about a profile is decided (`statedNumbers.grievanceDecisionDays`,
-stated only by terms that describe profiles). Each appears only in a version
+terms' "Profiles"), an item's `shownTo` sentence, and the hours within which
+a complaint about a profile is acknowledged and the days within which it is
+decided (`statedNumbers.grievanceAcknowledgeHours` and
+`grievanceDecisionDays`, stated only by terms that describe profiles). Each appears only in a version
 that covers its addition, so the documents in force render, fingerprint and
 count exactly as before. `privacyNoticeSectionIdsAt(history)`,
 `termsSectionIdsAt(history)` and `termsStatedNumbersAt(history)` give the
@@ -636,7 +637,10 @@ published text is held to: no digit, no product name, none of the claims,
 only in the terms' "Your data", the profile item shown to signed-in members
 and the removed copy to nobody, the stored fingerprints, and the documents
 in force unchanged. It writes out the limits the pending text is still
-over; the list must be empty before it is published.
+over; the list must be empty before it is published. After the fixes of the
+review of task 4.2 it is not: the terms are over 1,250 and, with a build's
+details, the whole notice is over 4,100, and the founder decides whether to
+raise the limits or cut.
 
 **Publishing it is one commit**, made when the founder approves the text:
 
@@ -656,7 +660,11 @@ over; the list must be empty before it is published.
    `member.profile.agreement.label`, in the notice's "What you agree to"
    (a shared entry of the notice, like `member.signUp.emailUse.label`), and
    pin its words in `test/agreed-wording.test.ts` at the notice's version.
-   The fingerprint then changes: store the one the test gives.
+   Its words, as decided in the review of task 4.2: "I agree to the rules
+   for profiles in the terms, and that {productName} may store my profile
+   and show it to every signed-in member, as the privacy notice says." The
+   fingerprint then changes, and the notice grows by those words: store the
+   fingerprint the test gives, and count the words against the limits.
 6. Move the tests of `test/pending-profiles.test.ts` that still apply into
    `test/documents.test.ts` and `test/profiles-addition.test.ts` (the notice
    in force is then draft-8), and delete the pending file and its test.

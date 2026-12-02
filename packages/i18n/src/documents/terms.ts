@@ -77,14 +77,15 @@ export const termsStatedNumbers = [
 
 /**
  * The numbers the current version of the terms in a history states: those
- * above, and from the version that adds profiles the days within which a
- * complaint about a profile is decided. The fingerprint covers these.
+ * above, and from the version that adds profiles the hours within which a
+ * complaint about a profile is acknowledged and the days within which it is
+ * decided. The fingerprint covers these.
  */
 export function termsStatedNumbersAt(
   history: DocumentHistory = documentHistory,
 ): readonly StatedNumberName[] {
   return termsCoverProfiles(history)
-    ? [...termsStatedNumbers, 'grievanceDecisionDays']
+    ? [...termsStatedNumbers, 'grievanceAcknowledgeHours', 'grievanceDecisionDays']
     : termsStatedNumbers;
 }
 
@@ -167,15 +168,20 @@ export function buildTerms(
                 { text: later('site.terms.profiles.notContactDetails') },
                 { text: later('site.terms.profiles.notPrivate') },
                 { text: later('site.terms.profiles.notAbusive') },
+                { text: later('site.terms.profiles.notProhibited') },
               ],
             },
             r.paragraph(later('site.terms.profiles.licence'), later('site.terms.profiles.noCopy')),
             r.paragraph(later('site.terms.profiles.notChecked')),
-            r.paragraph(later('site.terms.profiles.removal', { contactAddress })),
+            r.paragraph(
+              later('site.terms.profiles.removal'),
+              later('site.terms.profiles.reminder'),
+            ),
             r.paragraph(
               later('site.terms.profiles.complaints', {
                 contactAddress,
                 responsibleName,
+                grievanceAcknowledgeHours: r.stated('grievanceAcknowledgeHours'),
                 grievanceDecisionDays: r.stated('grievanceDecisionDays'),
               }),
             ),

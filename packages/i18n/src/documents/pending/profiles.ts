@@ -49,14 +49,17 @@ export const documentEntries = {
   'site.privacy.inShort.kept':
     'We ask only for your email address, and record what you agreed to and when you sign in. A profile is your choice.',
   'site.privacy.inShort.whoCanSee':
-    'On our side only {responsibleName} can see your details; every signed-in member sees your profile.',
+    'On our side only {responsibleName} can see your details; every signed-in member can see your profile.',
   'site.privacy.group.whileYouHaveAnAccount':
     'For as long as you have an account we keep your email address, what you agreed to and your profile, if you make one.',
   'site.privacy.group.withinADay':
     'Unused codes and counts of sign-in and profile requests are deleted within a day.',
   // The removed copy is in this group: kept for a time, tied to no account.
+  // A copy is kept only of a profile removed under the terms or on an order
+  // (the legal, privacy and compliance reviews of task 4.2, B1 and P2); a
+  // profile deleted at its member's request is deleted with no copy.
   'site.privacy.group.afterDeletion':
-    'After you delete your account one record is kept for {closedDays} days. A profile we remove for breaking our terms is kept for {removedDays} days.',
+    'After you delete your account one record is kept for {closedDays} days. A profile we remove for breaking our terms, or on an official order, is kept for {removedDays} days.',
   // Without "never" (the claims list): a name is asked for, on a profile.
   'site.privacy.whatWeKeep.notKept':
     'We do not ask for your phone number, date of birth or location, or for a name unless you make a profile, and there are no passwords.',
@@ -64,30 +67,42 @@ export const documentEntries = {
     "Apart from your profile, which every signed-in member can see, one person on our side can see your details: {responsibleName}. No other person works on {productName}. {responsibleName} does not look at members' details as a matter of course, but can when it is needed to run the service or answer you.",
   'site.privacy.whoCanSee.sharing':
     'We do not sell your details. Apart from showing your profile to members, we give them to nobody except the companies named in this notice, which need them to run the service, and in two other cases. We give details to a court or an authority when the law makes us. And we may show a lawyer or a court the record of what you agreed to if there is a dispute with you.',
-  // The removal email and the three-monthly reminder of the rules (legal B2,
-  // compliance S2 and S4), in a sentence of their own: the first is already
-  // the longest of the notice.
+  // The email on hiding or removing a profile and the three-monthly reminder
+  // of the rules (legal B2, privacy S2, compliance P3 and S2), in a sentence
+  // of their own: the first is already the longest of the notice.
   'site.privacy.essentialMessages.what':
-    'Essential messages are: codes to sign in or to confirm deleting your account; notice of a change to the terms, this notice or our name; notice that the pilot is ending or a company is taking over; telling you if something has gone wrong with your details; and messages about your own account, such as a suspension. They also include a reminder of the rules for profiles every three months and, if we remove your profile, an email saying why. We also answer what you write to us. We send nothing else: no newsletters and no advertising.',
+    'Essential messages are: codes to sign in or to confirm deleting your account; notice of a change to the terms, this notice or our name; notice that the pilot is ending or a company is taking over; telling you if something has gone wrong with your details; and messages about your own account, such as a suspension. They also include a reminder of the rules for profiles every three months and, if we hide or remove your profile, an email saying why. We also answer what you write to us. We send nothing else: no newsletters and no advertising.',
   // The counts per member are under a keyed hash of the account number.
   'site.privacy.codedForm.how':
     'To count sign-in attempts and profile requests we do not store an email address, an internet address or an account number. We store a coded form of each, made with a key that changes every day. The coded form cannot be turned back, but someone with our key could check a guess against it, so we treat it as personal data and delete it within a day.',
+  // Privacy review of task 4.2 (S1).
   'site.privacy.item.agreements.holds':
-    'Each box you ticked when you joined or when you first saved a profile, the versions you were shown and the time.',
+    'Each box you ticked when you joined or agreed to show a profile, the versions you were shown and the time.',
   'site.privacy.item.limitCounts.name': 'counts of sign-in and profile requests',
   'site.privacy.item.limitCounts.holds':
     'A coded form of an email address, an internet address or an account number, the hour the count began and the count. Deleted within a day.',
+  // A complaint about a profile reaches the contact mailbox (compliance P4).
+  'site.privacy.item.contactMessages.holds':
+    'Your email address, name and messages between us, and any complaint someone makes about your profile, with its address. Deleted {threadDays} days after the matter is closed.',
+  // A hidden, removed or deleted profile is a line of the list, so that a
+  // restore can apply it again (privacy S3, compliance P4; the runbook's
+  // section 24.11).
+  'site.privacy.item.requestList.holds':
+    'A list of requests and of things that went wrong: the date, what was asked and what was done. When we delete or suspend your account, or hide, remove or delete your profile, whether you asked or not, the line also holds your email address for {addressDays} days, so that we can do it again if we restore a backup copy. Then we strike the address out. The line itself is deleted after {lineDays} days.',
 
   // ── The privacy notice: what profiles add ───────────────────────────────
   // The privacy review's wording for the section (2026-12-02), with the
   // note and the city it named left out: a profile has four fields.
   'site.privacy.yourProfile.heading': 'Your profile',
   'site.privacy.yourProfile.what':
-    'A profile is your choice. It holds a name you choose and, only if you add them, your former employer, your role and the year you left. We use it for one purpose: so that other members can recognise you. We do not check what it says.',
+    'A profile is your choice. It holds a name you choose and, only if you add them, your former employer, your role and the year you left. We use it for one purpose: so that other members can recognise you. We do not check that it is true.',
   'site.privacy.yourProfile.who':
     'Every signed-in member can see all of it, and so can tell that you are a member, even members who have no profile of their own. Nobody who is not signed in can see it, and search engines are told not to show it. We record nothing about who looks at it.',
+  // Privacy review of task 4.2 (B2): a profile is shown only while a current
+  // agreement exists, so after a restore it is shown to nobody until its
+  // member agrees again. How long backup copies keep it is in their item.
   'site.privacy.yourProfile.choices':
-    'You agree to this in the app when you first save a profile. Change it or delete it on the Your profile page at any time; deleting it withdraws your agreement and your account stays. We keep only the latest version. Backup copies keep it for about a week longer.',
+    'You agree to this in the app when you first save a profile. Change or delete it on the Your profile page at any time; deleting it withdraws and deletes your agreement; your account stays. We keep only the latest version. If we restore a backup copy, your profile is shown to nobody until you check it and agree again.',
   // The inventory's `shownTo`, as a sentence after what an item holds.
   'site.privacy.shownTo.signedInMembers':
     'Every signed-in member can see it, unless we have hidden it or your account is suspended.',
@@ -96,10 +111,12 @@ export const documentEntries = {
   'site.privacy.item.profile.holds':
     'If you make one: what the section on your profile says it holds, a number for it, whether we have hidden it, and when it was made and last changed. No earlier versions.',
   // Kept because a rule may ask for it (IT Rules 3(1)(g), pending the
-  // lawyer): the item's purposes say so in its "Why".
+  // lawyer): the item's purposes say so in its "Why". Only for a profile
+  // removed under the terms or on an order, and longer only if a court or
+  // an authority lawfully asks (the reviews of task 4.2: B1, P2, P5).
   'site.privacy.item.removedProfile.name': 'a profile we removed',
   'site.privacy.item.removedProfile.holds':
-    'If we remove your profile for breaking our terms: what it said, and why and when we removed it, not linked to your account. Only {responsibleName} can read it. Kept for {removedDays} days, then deleted.',
+    'If we remove your profile for breaking our terms, or on an official order: what it said, and why and when we removed it, not linked to your account. Only {responsibleName} can read it. Kept for {removedDays} days, then deleted, unless a court or an authority lawfully asks us to keep it longer.',
   'site.privacy.changeLog.profiles':
     'A draft that adds profiles: what one holds, who can see it, the agreement to show it, and the copy we keep of a profile we remove.',
 
@@ -108,8 +125,9 @@ export const documentEntries = {
   // may be learnt there, and the rule outlasts leaving (S6).
   'site.terms.whatYouMustNotDo.findMembers':
     'try to find out whether someone is a member, except from what {productName} shows you, or tell anyone outside it that someone is one without their permission',
+  // With the permission exception (legal review of task 4.2, S4).
   'site.terms.leaving.ends':
-    'When your account is deleted, this agreement ends. Three things carry on: you still must not tell others who is a member or what a profile said, the section on what we promise still applies, and we may still use feedback you gave.',
+    "When your account is deleted, this agreement ends. Three things carry on. You still must not tell others who is a member, or what a profile said, without that member's permission. The section on what we promise still applies, and we may still use feedback you gave.",
   // The legal review's "Profiles" section (S1). The terms speak of personal
   // data only in "Your data", so the list says "anything about another
   // person" where the review said "others' details".
@@ -121,36 +139,66 @@ export const documentEntries = {
   'site.terms.profiles.notFalse':
     'write anything you know to be false or misleading, including about where you worked or when you left',
   'site.terms.profiles.notAccusing': 'accuse or insult a person or an organisation',
+  // Legal review of task 4.2, nits: an email or postal address, and an
+  // agreement with a former employer.
   'site.terms.profiles.notContactDetails':
-    'add a phone number, an address, a link, or anything about another person',
-  'site.terms.profiles.notPrivate': 'write anything your exit agreement asks you to keep private',
+    'add a phone number, an email or postal address, a link, or anything about another person',
+  'site.terms.profiles.notPrivate':
+    'write anything an agreement with a former employer asks you to keep private',
   'site.terms.profiles.notAbusive': 'write anything abusive, threatening or unlawful',
+  // The categories of IT Rules 3(1)(b) that a profile could fall into
+  // (compliance review of task 4.2, S1). Whether the list must be given in
+  // full is a question for the lawyer.
+  'site.terms.profiles.notProhibited':
+    "write anything that belongs to someone else or infringes their rights, is obscene, harms a child, promotes hatred or violence against any group, threatens India's unity, security or public order, or contains harmful code",
+  // The copies kept are the removed profile and the backups (legal S2).
   'site.terms.profiles.licence':
-    'What you write stays yours. You let us store it and show it to signed-in members, only to run {productName}, until you or we remove it.',
+    'What you write stays yours. You let us store it and show it to signed-in members, only to run {productName}, until you or we remove it, and keep copies as the privacy notice says.',
   'site.terms.profiles.noCopy':
-    'Do not copy, screenshot or pass on outside {productName} what a profile says, unless that member agrees.',
+    "Do not copy, screenshot or pass on outside {productName} what a profile says without that member's permission.",
   'site.terms.profiles.notChecked':
-    'We do not check what profiles say. An employer named on a profile is named by that member, and {productName} is not connected with any employer.',
+    'We do not check that what profiles say is true. An employer named on a profile is named by that member, and {productName} is not connected with any employer.',
+  // The reasons the operator's commands offer are the rules above and an
+  // order (legal B2, privacy B1, compliance P2); hiding sends an email too,
+  // unless the law forbids telling the member (legal B2, compliance P3).
+  // Disagreeing with a decision is a complaint, in the paragraph below.
   'site.terms.profiles.removal':
-    'If a profile breaks these terms, we may hide it at once while we look into it, or remove it, and we will tell its member by email why. To disagree, write to {contactAddress}.',
-  // The grievance officer of the intermediary rules (legal B2, compliance
-  // S2). The hour-based timelines are the runbook's, not the terms'.
+    'If a profile breaks these terms, or a court or an authority orders it, we may hide or remove it. We will email its member why, unless the law stops us.',
+  // The reminder the 2026 amendment of the IT Rules asks for (compliance S2).
+  'site.terms.profiles.reminder':
+    'Every three months we email you a reminder of these rules. Breaking them can lead to removal or suspension, and some breaches are offences we must report to the authorities.',
+  // The grievance officer of the intermediary rules (legal B2 and S1,
+  // compliance S2 and S3): complaints about a profile and about our decision
+  // on one. The shorter timelines of the rules (36 hours for unlawful
+  // content, 2 hours for impersonation, 3 hours for an order, 72 hours for
+  // an information request) are the runbook's, not the terms'. Whether to
+  // add a sentence on appeal to the Grievance Appellate Committee is a
+  // question for the lawyer (design.md, review of task 4.2), not text.
   'site.terms.profiles.complaints':
-    'To complain about a profile, use "Report this profile" on it or write to {contactAddress}. {responsibleName} handles these complaints as our grievance officer and decides each within {grievanceDecisionDays} days.',
+    'To complain about a profile, or about our decision on one, use "Report this profile" on it or write to {contactAddress}. {responsibleName} handles these complaints as our grievance officer, acknowledges each within {grievanceAcknowledgeHours} hours, and tells you the decision within {grievanceDecisionDays} days.',
   'site.terms.changeLog.profiles':
     'A draft that adds profiles: what you may write on yours, what we may do with it, and how to complain about one.',
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
  * The emails to every member (`../../notices/en.ts`) that change with these
- * versions: the breach email names everything held, which now includes a
- * profile (compliance S4). A former member's profile was deleted with the
- * account, and a removed copy is tied to no account, so that email is
- * unchanged.
+ * versions. The breach email names everything held, which now includes a
+ * profile and the copy of one we removed, in a sentence of its own because
+ * either may or may not exist (compliance S4, privacy S4). A former
+ * member's profile was deleted with the account, but a copy we removed is
+ * kept for its own period, so that email names it too. After a restore,
+ * every profile is shown to nobody until its member agrees again (privacy
+ * B2), and a profile deleted in the app since the backup is back: the
+ * restore email, sent to every member after any restore while profiles
+ * exist, says so (the runbook's restore procedure).
  */
 export const noticeEntries = {
   'notice.breach.whatItMeans':
-    'What we hold about you is your email address, when you joined and signed in, the versions of what you agreed to and which notices we sent you; your profile, if you made one; your messages, if you wrote to us; and, at our email service, the emails we sent you in the last {emailServiceDays} days. "What happened", above, says which of these were affected. Depending on what happened, someone who should not have seen them may have, or they may have been changed or lost. Someone may now know that you are a member. They could write to you pretending to be us.',
+    'What we hold about you is your email address, when you joined and signed in, the versions of what you agreed to and which notices we sent you, and, at our email service, the emails we sent you in the last {emailServiceDays} days. We may also hold your profile or our copy of one we removed, and your messages if you wrote to us. "What happened", above, says which of these were affected. Depending on what happened, someone who should not have seen them may have, or they may have been changed or lost. Someone may now know that you are a member. They could write to you pretending to be us.',
+  'notice.breach.formerMember.whatItMeans':
+    'What we still hold about you is the record of your deleted account: your email address, when you joined and when you deleted it, and the versions of what you agreed to; and, at our email service, the emails we sent you in the last {emailServiceDays} days. We may also hold our copy of a profile of yours that we removed, and your messages if you wrote to us. "What happened", above, says which of these were affected. Depending on what happened, someone who should not have seen them may have, or they may have been changed or lost. Someone may now know that you were a member. They could write to you pretending to be us.',
+  'notice.restore.otherwise':
+    'If you did not, you do not need to do anything about your account. If you had a profile, or deleted one between those days, it is shown to nobody until you check it on the Your profile page and agree again. You can delete it there.',
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
@@ -180,7 +228,7 @@ export const versions = {
   terms: {
     version: 'draft-4',
     effectiveDate: null,
-    fingerprint: '37148b1370a70105a86b125a82c8d6ffbeeef0b79e5598d8257fd59a35aae476',
+    fingerprint: '7725636e075efadd6932138c435e7fb3f04960d398855507de0b58c0be5a57c8',
     kind: 'change',
     whatChanged: entry('site.terms.changeLog.profiles'),
     agreedWordingChanged: false,
@@ -190,7 +238,7 @@ export const versions = {
   privacyNotice: {
     version: 'draft-8',
     effectiveDate: null,
-    fingerprint: 'dfc41b9f73096cf5d2a8e9aab4e16d2de9b5c5b25930ac4dd6034b5d960f0b23',
+    fingerprint: '7db8e0467ef7b42a39353a755fd76b818b1fa4e76d648d12b51fca01f281eeda',
     kind: 'change',
     whatChanged: entry('site.privacy.changeLog.profiles'),
     agreedWordingChanged: false,
@@ -207,6 +255,12 @@ export const versions = {
  * 1,700 words (from 1,500), the whole notice 4,100 (from 3,700) and the
  * terms 1,250 (from 1,000). `documentLimits` takes them, with the floors of
  * its tests, when this text is published.
+ *
+ * The fixes of the review of task 4.2 (2026-12-02) took the text over them
+ * again: the terms by 40 words (56 with a build's details) and, with a
+ * build's details only, the whole notice by 19. The reviewed wording was
+ * kept, and `test/pending-profiles.test.ts` writes out the overrun; the
+ * founder settles it (raise these, or cut) before the text is published.
  */
 export const limits = {
   noticeMainWords: 1700,

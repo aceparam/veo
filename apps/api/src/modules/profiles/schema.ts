@@ -68,25 +68,32 @@ export const profile = pgTable(
 
 /**
  * Why the operator removed a profile: the fixed list the email to the
- * member is chosen from (decision 9). The wording of each is in the message
- * catalogue.
+ * member is chosen from (decision 9, as the review of task 4.2 settled it).
+ * Each is a rule of the terms' "Profiles" section, in the order the terms
+ * give them, and then a court's or an authority's order: a copy is kept
+ * only of a profile removed for one of these. A member's own request is a
+ * deletion, with no copy (`profile:delete`), and a complaint still being
+ * looked into is what hiding is for, so neither is a reason here. The
+ * wording of each is in the notices' catalogue (`notice.profile.rule.*`).
  */
 export const removalReasons = [
   'about_someone_else',
   'presents_as_someone_else',
+  'false_or_misleading',
   'accuses_or_insults',
-  'contact_details_or_link',
-  'abusive',
-  'under_complaint',
+  'contact_details_link_or_another_person',
+  'former_employer_agreement',
+  'abusive_threatening_or_unlawful',
+  'prohibited_content',
   'court_or_authority_order',
-  'at_member_request',
 ] as const;
 export type RemovalReason = (typeof removalReasons)[number];
 
 /**
- * A profile the operator removed for breaking the terms: the four fields,
- * the reason and when, kept for 180 days for the operator alone and then
- * deleted by the purge. It is not linked to the member or to the profile it
+ * A profile the operator removed for breaking a rule of the terms, or on a
+ * court's or an authority's order: the four fields, the reason and when,
+ * kept for 180 days for the operator alone and then deleted by the purge,
+ * unless a court or an authority lawfully asks for it to be kept longer. It is not linked to the member or to the profile it
  * was, so deleting the account does not reach it, as the privacy notice
  * that describes profiles says. A profile the member deletes is never
  * copied here.
