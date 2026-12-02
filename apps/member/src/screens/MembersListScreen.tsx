@@ -1,14 +1,14 @@
 import type { MemberListEntry } from '@app/contract';
 import { Link } from 'expo-router';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import type { ListRenderItem, ViewToken } from 'react-native';
+import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '../components/AppButton';
 import { AppLink } from '../components/AppLink';
 import { AppText } from '../components/AppText';
-import { useScreenAnnouncement } from '../components/ScreenAnnouncer';
+import { useAnnounce } from '../components/ScreenAnnouncer';
 import { ScreenLayoutContext } from '../components/ScreenLayout';
 import { t } from '../i18n';
 import { useMembers } from '../profiles/MembersContext';
@@ -67,16 +67,16 @@ const keyOf = (member: MemberListEntry) => member.id;
  * `Screen` gives: clear of notches, a readable column, the main landmark,
  * text that grows, and the screen announced when it appears.
  *
- * What the list holds comes from the `members` layout, which keeps it in
- * memory, so going back to it does not load it again; the place the person
- * had scrolled to is kept there too.
+ * The `members` layout keeps it, and what it holds, while a profile opened
+ * from it is shown, hiding it meanwhile; so going back to it neither loads
+ * it again nor loses the place the person had scrolled to.
  */
-export function MembersListScreen() {
-  const { state, load, firstShown } = useMembers();
+export function MembersListScreen({ hidden = false }: { readonly hidden?: boolean }) {
+  const { state, load } = useMembers();
   const list = useRef<FlatList<MemberListEntry>>(null);
-  const restored = useRef(firstShown.current === 0);
-  const attempts = useRef(0);
+  const offset = useRef(0);
   const title = t('member.members.title');
+  const announce = useAnnounce();
 
   useEffect(() => {
     if (state.status === 'idle') load();
@@ -88,49 +88,23 @@ export function MembersListScreen() {
       : state.status === 'failed'
         ? state.problem
         : t('member.members.loading');
-  useScreenAnnouncement(announcement);
-
-  // Which entry is at the top of the display, remembered as the person
-  // scrolls. The list asks for this callback once, so it never changes.
-  const remember = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
-    const top = viewableItems[0]?.index;
-    if (typeof top !== 'number') return;
-    // Put back: from now on, what the person does is remembered.
-    if (!restored.current && top === firstShown.current) restored.current = true;
-    console.log('DBG viewable', top, restored.current, firstShown.current);
-    else if (restored.current) firstShown.current = top;
-  }).current;
-  // Back from a profile: the entry that was at the top is put there again.
-  // Entries further down are drawn only once the list gets near them, so
-  // until it is drawn the list moves to the last one it has, which draws
-  // more, and tries again.
-  const scrollBack = useCallback(() => {
-    if (restored.current) return;
-    attempts.current += 1;
-    console.log('DBG scrollBack', attempts.current, firstShown.current);
-    if (attempts.current > 100) restored.current = true;
-    list.current?.scrollToIndex({ index: firstShown.current, viewPosition: 0, animated: false });
-  }, [firstShown]);
-  const scrollBackFailed = useCallback(
-    ({ highestMeasuredFrameIndex }: { highestMeasuredFrameIndex: number }) => {
-      console.log('DBG failed', highestMeasuredFrameIndex);
-      list.current?.scrollToIndex({ index: highestMeasuredFrameIndex, animated: false });
-      setTimeout(scrollBack, 16);
-    },
-    [scrollBack],
-  );
-  const restore = useCallback(() => {
-    if (restored.current) return;
-    scrollBack();
-  }, [scrollBack]);
+  // Said when the list appears, and again when it is shown after a profile.
   useEffect(() => {
-    // Should the place never be reached exactly, stop trying after a moment.
-    if (restored.current || state.status !== 'loaded') return undefined;
-    const done = setTimeout(() => {
-      restored.current = true;
-    }, 1500);
-    return () => clearTimeout(done);
-  }, [state.status]);
+    if (!hidden) announce(announcement);
+  }, [announce, announcement, hidden]);
+
+  const shown = useRef(!hidden);
+  shown.current = !hidden;
+  const remember = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    // Hiding the list can move it to its top; that is not the person scrolling.
+    if (shown.current) offset.current = event.nativeEvent.contentOffset.y;
+  }, []);
+  // Back from a profile: the list stayed as it was, drawn and measured, while
+  // it was hidden; it is put back at the place the person left it.
+  useEffect(() => {
+    if (hidden || offset.current === 0) return;
+    list.current?.scrollToOffset({ offset: offset.current, animated: false });
+  }, [hidden]);
 
   const members = state.status === 'loaded' ? state.members : [];
   const header = (
@@ -165,7 +139,10 @@ export function MembersListScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safeArea} testID="members-screen">
+    <SafeAreaView
+      style={[styles.safeArea, hidden && styles.hidden]}
+      testID={hidden ? undefined : 'members-screen'}
+    >
       <View role="main" style={styles.main}>
         <ScreenLayoutContext.Provider value="form">
           <FlatList
@@ -175,9 +152,8 @@ export function MembersListScreen() {
             keyExtractor={keyOf}
             ListHeaderComponent={header}
             contentContainerStyle={styles.content}
-            onViewableItemsChanged={remember}
-            onContentSizeChange={restore}
-            onScrollToIndexFailed={scrollBackFailed}
+            onScroll={remember}
+            scrollEventThrottle={16}
             initialNumToRender={12}
             maxToRenderPerBatch={12}
             windowSize={9}
@@ -191,6 +167,8 @@ export function MembersListScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
+  // Out of sight and out of reach of the keyboard and screen readers.
+  hidden: { display: 'none' },
   main: { flex: 1 },
   content: { padding: spacing.large, gap: spacing.medium },
   column: {

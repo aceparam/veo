@@ -114,7 +114,9 @@ test.describe('"Your profile"', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.saved'));
     await expect(status).toHaveText(t('member.profile.saved'));
-    expect(api.requestsTo('PUT /v1/profile').map((request) => request.postDataJSON())).toEqual([
+    expect(
+      api.requestsTo('PUT /v1/profile').map((request) => request.postDataJSON() as unknown),
+    ).toEqual([
       {
         displayName: 'Asha Rao',
         formerEmployer: 'Example Bank',
@@ -311,7 +313,6 @@ test.describe('the members list', () => {
     page,
   }) => {
     const api = await stubApi(page, { profilesOn: true, others: manyProfiles(500) });
-    page.on('console', (m) => { if (m.text().startsWith('DBG')) console.log(m.text()); });
     await page.goto('/members');
     await expect(page.getByTestId('members-count')).toHaveText(
       t('member.members.count.many', { count: 500 }),
@@ -328,16 +329,11 @@ test.describe('the members list', () => {
       await page.waitForTimeout(30);
     }
     await target.scrollIntoViewIfNeeded();
-    console.log('DEBUG before scrollTop', await scroller.evaluate((e) => [e.scrollTop, e.scrollHeight]));
     await press(page, target);
     await expect(page.getByTestId('member-profile-screen')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Member 200' })).toBeVisible();
-
-    const before = await page.evaluate(() => document.querySelector('[data-testid="members-screen"] [data-testid="screen-scroll"]'));
     await page.goBack();
     await expect(page.getByTestId('members-screen')).toBeVisible();
-    await page.waitForTimeout(500);
-    console.log('DEBUG after back scrollTop', await scroller.evaluate((e) => [e.scrollTop, e.scrollHeight]), before);
     await expect(page.getByRole('link', { name: /^Member 200\b/ })).toBeInViewport();
     expect(api.requestsTo('GET /v1/members')).toHaveLength(1);
     expect(

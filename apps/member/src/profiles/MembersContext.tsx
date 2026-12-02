@@ -5,7 +5,7 @@
 // device: leaving `/members` forgets it.
 import type { MemberListEntry } from '@app/contract';
 import { FEATURE_PROFILES } from '@app/contract';
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 
 import { problemMessage } from '../forms/problems';
@@ -21,8 +21,6 @@ interface MembersValue {
   readonly state: MembersState;
   /** Loads the list. Does nothing while a load is under way. */
   readonly load: () => void;
-  /** The entry at the top of the display when the person left the list, to put them back there. */
-  readonly firstShown: RefObject<number>;
 }
 
 const MembersContext = createContext<MembersValue | null>(null);
@@ -31,7 +29,6 @@ export function MembersProvider({ children }: { readonly children: ReactNode }) 
   const { api, featureSwitchedOff } = useShell();
   const [state, setState] = useState<MembersState>({ status: 'idle' });
   const loading = useRef(false);
-  const firstShown = useRef(0);
 
   const load = useCallback(() => {
     if (loading.current) return;
@@ -55,7 +52,7 @@ export function MembersProvider({ children }: { readonly children: ReactNode }) 
     });
   }, [api, featureSwitchedOff]);
 
-  const value = useMemo(() => ({ state, load, firstShown }), [state, load]);
+  const value = useMemo(() => ({ state, load }), [state, load]);
   return <MembersContext.Provider value={value}>{children}</MembersContext.Provider>;
 }
 

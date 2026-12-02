@@ -25,6 +25,7 @@ import {
   createInvitationStep,
   deleteAccountStep,
   firstSignInStep,
+  profileStep,
   randomAddress,
   SESSION_COOKIE,
   sessionIsHiddenStep,
@@ -344,7 +345,7 @@ test.describe('a person with an invitation, against the real API', () => {
     stack = undefined;
   });
 
-  test('joins, stays signed in, signs out, signs in again and deletes the account', async ({
+  test('joins, stays signed in, signs out, signs in again, makes and deletes a profile, and deletes the account', async ({
     page,
   }, testInfo) => {
     test.setTimeout(120_000);
@@ -549,6 +550,7 @@ test.describe('a person with an invitation, against the real API', () => {
 
     await signOutStep(page, arrangement, address, secret);
     const codeScreenForMember = await signInAgainStep(page, arrangement, address, secret);
+    await profileStep(page);
     await deleteAccountStep(page, arrangement, address);
 
     await test.step('the account is gone: the address is treated as any other, and is sent nothing', async () => {

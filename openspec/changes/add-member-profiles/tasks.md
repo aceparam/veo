@@ -20,21 +20,21 @@
 
 ## 3. Member app
 
-- [ ] 3.1 Web: the "Your profile" screen (notice of who sees it, optional fields empty, the unticked agreement box, edit, delete with confirmation), linked from account and home; verify by component tests and browser tests at desktop and phone size
-- [ ] 3.2 Web: accessibility of the three screens to WCAG 2.2 AA: reflow at 320 px, text spacing, autocomplete purposes, errors in text with focus moved, status announced, focus not hidden by the keyboard, 24 px targets; verify by the browser accessibility tests at phone size and large text
-- [ ] 3.3 Web: the members list as a virtualized list held in `members/_layout`, and the single-profile screen with "not checked" and "Report this profile"; verify by browser tests including 500 stubbed profiles at phone size with the CPU slowed four times (longest freeze at most 200 ms), going back without a reload, and a deleted profile
-- [ ] 3.4 Web: hide every profile control while the flag is off, and return home on `not_available`; verify by browser tests both ways
-- [ ] 3.5 Web: a lint rule or test forbidding `dangerouslySetInnerHTML` and `dataDetectorType` in the member app, and browser tests showing markup, a `javascript:` address, a web address and a phone number as plain text
+- [x] 3.1 Web: the "Your profile" screen (notice of who sees it, optional fields empty, the unticked agreement box, edit, delete with confirmation), linked from account and home; verify by component tests and browser tests at desktop and phone size
+- [x] 3.2 Web: accessibility of the three screens to WCAG 2.2 AA: reflow at 320 px, text spacing, autocomplete purposes, errors in text with focus moved, status announced, focus not hidden by the keyboard, 24 px targets; verify by the browser accessibility tests at phone size and large text
+- [x] 3.3 Web: the members list as a virtualized list held in `members/_layout`, and the single-profile screen with "not checked" and "Report this profile"; verify by browser tests including 500 stubbed profiles at phone size with the CPU slowed four times (longest freeze at most 200 ms), going back without a reload, and a deleted profile. Longest freeze with 500 profiles at four-times-slowed CPU: 106 to 157 ms over six runs
+- [x] 3.4 Web: hide every profile control while the flag is off, and return home on `not_available`; verify by browser tests both ways
+- [x] 3.5 Web: a lint rule or test forbidding `dangerouslySetInnerHTML` and `dataDetectorType` in the member app, and browser tests showing markup, a `javascript:` address, a web address and a phone number as plain text
 - [ ] 3.6 Web: the static page for `/members/[id]` and the Caddy rewrite; verify a profile's address fetched without a session holds no profile text; request a security-engineer review of the Caddyfile change
-- [ ] 3.7 Web: the full journey (agree, create, see in the list, edit, delete, delete the account) against the real API in the integration and one-origin tests, at phone size
-- [ ] 3.8 Mobile: the same screens compile into the Android debug build in CI; record that no Android phone or iPhone has run them, and add the list's scrolling on a low-cost Android phone to the owed on-device checks
+- [ ] 3.7 Web: the full journey (agree, create, see in the list, edit, delete, delete the account) against the real API in the integration and one-origin tests, at phone size. Integration test done at both sizes (agree, create, list, open, edit, delete, recreate, delete the account); the one-origin journey adds profiles once `PROFILES_ON` is true, since the image refuses the local test switch
+- [ ] 3.8 Mobile: the same screens compile into the Android debug build in CI; record that no Android phone or iPhone has run them, and add the list's scrolling on a low-cost Android phone to the owed on-device checks. Not compiled here (no Android SDK); CI's Android job compiles it
 
 ## 4. Documents and operations
 
 - [ ] 4.1 Raise the privacy notice's whole-word cap to 3,900; draft the privacy notice and terms versions that cover profiles (decision 12), including the rewording of the sentences that become false, the essential messages, the breach email and the delete screen; verify the document tests and the claims list pass
 - [ ] 4.2 Have the legal-counsel, privacy-specialist and compliance-officer personas review the drafted text; record what each raises in `design.md`
 - [ ] 4.3 Runbook: switching profiles on and off; reporting, hiding and removing a profile with the intermediary timelines (acknowledge in 24 hours, decide in 7 days, impersonation within 2 hours by hiding, a court or authority order within 3 hours); the three-monthly rules reminder; the restore procedure re-applying profile deletions and removals before reopening; a copy of a member's data including the profile and agreement; verify the founder can follow "hide a profile" without help
-- [ ] 4.4 Measure the member web export: the first page grows by at most 3 kB compressed and each new route script stays under 10 kB; record the numbers
+- [x] 4.4 Measure the member web export: the first page grows by at most 3 kB compressed and each new route script stays under 10 kB; record the numbers. Measured on 2026-12-02 at gzip -9: first page 424,358 bytes against 422,496 before (+1.9 kB); route scripts 3.3, 2.2, 1.4 and 0.2 kB
 - [ ] 4.5 Update `CLAUDE.md`: the profile among the stored personal data, the switch, and the owed items (paging and compression of the list past about 100 members, a confusable-name check, report and block in the app before a store release)
 
 ## 5. Founder

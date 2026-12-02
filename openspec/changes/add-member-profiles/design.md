@@ -344,6 +344,23 @@ each kept:
   not enough). The grievance decision time stated in the terms is 7 days.
   Built as privacy notice draft-8 and terms draft-4 in the pending text.
 
+Built on 2026-12-02 (screens, developer):
+
+- The members list stays drawn, hidden, in `members/_layout` while a profile
+  is open, rather than being drawn again from the held data, because a
+  virtualized list drawn again cannot restore an exact position. Each entry
+  says "not checked", and so does a note at the top.
+- `GET /v1/account` lists `agreements.profileShownToMembers` while the member
+  has a profile.
+- `PROFILES_ON_FOR_LOCAL_TESTS` switches profiles on for the integration test
+  only; the configuration refuses it with a real email sender or an address
+  other machines can reach, so no deployment can accept it. For the security
+  review (task 2.7), with a suggestion that the build tools refuse it too.
+- Former employer and role get no autocomplete purpose, because a phone
+  would fill in the current employer.
+- Still to do at publication: pin the agreement box and the "who sees it"
+  wording in the privacy notice's fingerprint.
+
 ### The drafted documents: review of task 4.2 (2026-12-02)
 
 Legal-counsel, privacy-specialist and compliance-officer read terms draft-4

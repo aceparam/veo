@@ -1,6 +1,8 @@
-import { MembersListScreen } from '../../screens/MembersListScreen';
-
-/** The members list. The layout decides who may see it and holds what it shows. */
+/**
+ * The members list. The `members` layout draws it, so that it stays as it is
+ * while a profile opened from it is shown; this route only gives it its
+ * address.
+ */
 export default function MembersRoute() {
-  return <MembersListScreen />;
+  return null;
 }

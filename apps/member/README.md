@@ -47,8 +47,24 @@ from `@app/api-client`.
 | `/invitation`     | Sign-up unavailable  | Shown instead when the configuration has no `documents`: nobody can agree to documents the app cannot show.                                                                                |
 | `/account`        | Account              | The email address, the date of joining, the three agreements with dates and versions, links to the terms and the privacy notice, the address to write to, sign out, and the way to delete. |
 | `/delete-account` | Delete account       | What is removed, what is kept, for how long and why, before any code is asked for. Then code entry for the deletion code, then the confirmation.                                           |
+| `/profile`        | Your profile         | Profiles on only. Who sees a profile, the four fields (all but the name optional, empty and marked so), the unticked agreement box before the first save, save, and delete after asking.   |
+| `/members`        | Members              | Profiles on only. The members with a profile, as the API orders them, each saying it is not checked. A virtualized list in its own frame, held by `members/_layout`.                       |
+| `/members/<id>`   | One profile          | Profiles on only. Each field as plain text, "not checked", and "Report this profile" (a `mailto:` holding only the profile's address). One message for a profile that cannot be shown.     |
 
 `/account` and `/delete-account` take a person who is not signed in to `/`.
+`/profile` and everything under `/members` take anyone to `/` who is not
+signed in, and everyone while `featureFlags.profiles` is off. Home and the
+account screen link to them only while it is on, and make no request for
+them. When the API answers a profile request `not_available` (profiles were
+switched off while the app was open), the shell turns the flag off for the
+rest of the run (`featureSwitchedOff`), so every profile control goes and the
+person is back home. The list stays drawn, hidden, while a profile opened
+from it is shown, so going back neither loads it again nor loses the place.
+No profile route imports anything another route needs, so their code stays
+out of the script every page loads; nothing of a profile is stored on the
+device. A profile's own address (`/members/<id>`) is served only once the
+web server rewrites it to that route's page (task 3.6 of
+`add-member-profiles`); `expo serve` answers it "Not Found".
 `/invitation` takes a signed-in person to `/`. Any other address leads to `/`.
 
 The invitation link is `<member app address>/invitation#<code>`. The code is
@@ -135,6 +151,7 @@ src/app/          Routes (Expo Router): index, invitation, account, delete-accou
 src/shell/        AppShell (start-up, the session, the shell states), the build-time configuration, the session token store, useApi, useSession and useFeatureFlag.
 src/flows/        The steps that share an address: SignInFlow, InvitationFlow, DeleteAccountFlow.
 src/screens/      One file per screen.
+src/profiles/     What only the profile routes use: the profile form's checks and wording, and the members list held by members/_layout.
 src/components/   Screen, AppText, AppButton, AppLink, TextField, Checkbox, FormMessage and the screen announcer.
 src/forms/        What forms share: the messages for failures, sending one thing at a time, and counting characters as people see them (countGraphemes: the .ts file loads an Intl.Segmenter polyfill for Hermes, the .web.ts file loads nothing).
 src/theme/        Colour, spacing and text tokens.
