@@ -23,11 +23,25 @@ import {
 import { purgeStaleData } from '../retention/index.ts';
 import { endAllSessions } from '../sessions/index.ts';
 import { discardCodesFor } from '../sign-in/index.ts';
+import {
+  checkThePilotLimit,
+  countMembersAndInvitations,
+  membersCountLines,
+  overTheLimitLine,
+  withinThePilotLimit,
+} from './count.ts';
 import { FOUNDER_ONLY_EXPLANATION, FOUNDER_ONLY_OPTION, FOUNDER_WORD } from './documents-gate.ts';
 import type { Ask } from './input.ts';
 import type { NoticeSettings } from './notify.ts';
 import { NOTIFY_USAGE, notifyMembers, NotifyUsageError } from './notify.ts';
 
+export type { MembersCount, OverTheLimit } from './count.ts';
+export {
+  overTheLimitLine,
+  PILOT_ACCOUNT_LIMIT,
+  PILOT_MEMBERS_BESIDES_THE_FOUNDER,
+  withinThePilotLimit,
+} from './count.ts';
 export type { ConfiguredVersions, GateSources } from './documents-gate.ts';
 export {
   FOUNDER_ONLY_EXPLANATION,
@@ -59,6 +73,7 @@ export const operatorCommands = [
   'account:end-sessions',
   'account:delete',
   'data:purge',
+  'members:count',
   'members:notify',
 ] as const;
 export type OperatorCommand = (typeof operatorCommands)[number];
@@ -72,6 +87,17 @@ export function needsMemberAppUrl(command: OperatorCommand): boolean {
   return command === 'invite:create';
 }
 
+/**
+ * `invite:create --gate` prints one of these and creates nothing: whether
+ * an invitation may only be for the founder right now. The server's
+ * wrapper reads it.
+ */
+export const GATE_OPTION = '--gate';
+export const GATE_ANSWERS = {
+  founderOnly: 'founder-only: yes',
+  open: 'founder-only: no',
+} as const;
+
 export const USAGE = [
   'Commands:',
   `  invite:create --count N [--label x] [--founder-only]`,
@@ -82,12 +108,18 @@ export const USAGE = [
   '                                        While the documents are drafts or not yet published, it makes',
   `                                        one invitation, for the founder alone: it asks you to type ${FOUNDER_WORD},`,
   `                                        or, where nobody can be asked, needs ${FOUNDER_ONLY_OPTION}.`,
+  '                                        It refuses, and creates nothing, when the accounts and the open',
+  "                                        invitations, with these, would be more than the pilot's limit of eleven.",
+  `  invite:create ${GATE_OPTION}                  Print "${GATE_ANSWERS.founderOnly}" or "${GATE_ANSWERS.open}" and create nothing.`,
   '  invite:revoke                         Revoke an invitation that has not been used.',
   '  account:suspend                       Suspend an account and end its sessions.',
   '  account:restore                       Lift the suspension of an account.',
   '  account:end-sessions                  End every session of an account.',
   '  account:delete                        Delete an account, as its owner can from the app. This cannot be undone.',
   '  data:purge                            Delete everything that has been kept as long as it may be.',
+  "  members:count                         Count the accounts and the open invitations against the pilot's",
+  '                                        limit of eleven accounts, and say whether one more invitation fits.',
+  '                                        Numbers only. It changes nothing.',
   NOTIFY_USAGE,
   '',
   'invite:revoke asks for the invitation code or link, and the four account commands ask for',
@@ -186,7 +218,7 @@ async function createInvitationsCommand(
   dependencies: OperatorDependencies,
 ): Promise<void> {
   const { db, clock, memberAppUrl, print, ask } = dependencies;
-  let options: { count?: string; label?: string; 'founder-only'?: boolean };
+  let options: { count?: string; label?: string; 'founder-only'?: boolean; gate?: boolean };
   try {
     options = parseArgs({
       args: [...rest],
@@ -194,12 +226,24 @@ async function createInvitationsCommand(
         count: { type: 'string' },
         label: { type: 'string' },
         'founder-only': { type: 'boolean' },
+        gate: { type: 'boolean' },
       },
       allowPositionals: false,
       strict: true,
     }).values;
   } catch {
     throw new UsageError(`Use: invite:create --count N [--label x] [${FOUNDER_ONLY_OPTION}]`);
+  }
+
+  // What the server's wrapper asks before it runs invite:create, so that it
+  // can write the line that records an invitation made under the gate (the
+  // compliance review of task 3.6). One fixed line; nothing is created.
+  if (options.gate === true) {
+    if (Object.keys(options).length > 1) {
+      throw new UsageError(`${GATE_OPTION} takes nothing else. Nothing was created.`);
+    }
+    print(dependencies.invitationsForTheFounderOnly ? GATE_ANSWERS.founderOnly : GATE_ANSWERS.open);
+    return;
   }
 
   const { count, label } = options;
@@ -219,6 +263,13 @@ async function createInvitationsCommand(
   if (memberAppUrl === null) {
     throw new UsageError('invite:create needs MEMBER_APP_URL, to print the invitation links.');
   }
+
+  // The pilot's limit (decision 1 of add-terms-and-privacy-notice), counted
+  // before the founder is asked anything, so that nobody types FOUNDER for
+  // an invitation that will be refused. It is counted again, under a lock,
+  // in the transaction that creates the invitations. No option overrides it.
+  const early = await checkThePilotLimit(db, clock, Number(count));
+  if (early) throw new UsageError(overTheLimitLine(early));
 
   // Nobody is invited on a draft (task 5.2 of add-terms-and-privacy-notice).
   if (dependencies.invitationsForTheFounderOnly) {
@@ -245,11 +296,15 @@ async function createInvitationsCommand(
   }
 
   const now = clock();
-  const codes = await createInvitations(db, {
-    count: Number(count),
-    now,
-    ...(label === undefined ? {} : { label }),
-  });
+  const outcome = await withinThePilotLimit(db, now, Number(count), (tx) =>
+    createInvitations(tx, {
+      count: Number(count),
+      now,
+      ...(label === undefined ? {} : { label }),
+    }),
+  );
+  if ('refused' in outcome) throw new UsageError(overTheLimitLine(outcome.refused));
+  const codes = outcome.created;
   const expires = new Date(now.getTime() + INVITATION_LIFETIME_MS).toISOString();
   print(
     `Created ${codes.length} ${codes.length === 1 ? 'invitation' : 'invitations'}. Each works once, until ${expires}.`,
@@ -387,6 +442,14 @@ async function purgeCommand(
   print(`  closed-account records: ${removed.closedAccounts}`);
 }
 
+async function countCommand(
+  rest: readonly string[],
+  { db, clock, print }: OperatorDependencies,
+): Promise<void> {
+  if (rest.length > 0) throw new UsageError('members:count takes nothing after its name.');
+  for (const line of membersCountLines(await countMembersAndInvitations(db, clock))) print(line);
+}
+
 const run: Record<
   OperatorCommand,
   (rest: readonly string[], dependencies: OperatorDependencies) => Promise<void | number>
@@ -398,6 +461,7 @@ const run: Record<
   'account:end-sessions': endSessionsCommand,
   'account:delete': deleteCommand,
   'data:purge': purgeCommand,
+  'members:count': countCommand,
   'members:notify': notifyMembers,
 };
 

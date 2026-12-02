@@ -213,12 +213,8 @@ describe('a fact that is still to confirm', () => {
       'emailCompany.trackingOff: founder, 1.5',
       'emailCompany.oneUserWithTwoStepSignIn: founder, 1.5',
       'emailCompany.sendOnlyCredential: founder, 1.5',
-      'dnsCompany.country: whoever does the task, 1.4',
       // As planned in the checklist, like the host's region.
       'dnsCompany.receivesMemberData: founder, 5.2',
-      'codeHost.country: whoever does the task, 1.4',
-      'certificateAuthority.country: whoever does the task, 1.4',
-      'certificateAuthority.publicLogs: whoever does the task, 1.4',
       'contactMailbox.provider: founder, 1.8',
       'contactMailbox.providerCountry: founder, 1.8',
       'contactMailbox.region: founder, 1.8',

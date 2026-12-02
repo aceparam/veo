@@ -16,11 +16,15 @@
  * address with the reply time (`email.contact.*` of `../en.ts`). No email
  * holds a link but the address of a document on the public site, and none
  * holds the member's address or anything else about them: every member is
- * sent the same words.
+ * sent the same words, and every former member sent a breach notice the
+ * same words as each other.
  *
  * Placeholders: `{productName}` as everywhere; `{date}` and `{since}` are
  * dates written out in full ("5 December 2026"); `{documentName}` is
  * `notice.document.*`; `{address}` is the address of a document's page;
+ * `{whatChanged}` is the change-log line of the version a change announces;
+ * `{closedAccountDays}`, `{emailServiceDays}` and `{pilotEndNoticeDays}`
+ * are the periods of `@app/contract` and the documents' stated numbers;
  * `{newName}`, `{companyName}` and `{companyAddress}` are what the operator
  * typed, held to the rules in the API; `{reason}` is `notice.sooner.*`;
  * `{whatHappened}` and `{whatWeAreDoing}` are the operator's own sentences,
@@ -28,28 +32,50 @@
  */
 export const noticesEn = {
   // ── The frame of every notice ──────────────────────────────────────────
-  'notice.opening': 'This is a message to every member. It is not about anything you did.',
+  'notice.opening': 'This is a message to every member, not to you alone.',
   'notice.why':
-    'You are sent this because you have a {productName} account, and our terms or privacy notice promise to tell you. We send it to each member separately: nobody else can see your address.',
+    'You are sent this because you have a {productName} account, and our terms or privacy notice promise to tell you. We send it to each member separately, so no other member can see your address.',
+
+  // The frame of the one notice that also goes to former members: a breach,
+  // sent to every address in a closed-account record still kept (decided
+  // by the founder on 2026-12-01).
+  'notice.formerMember.opening':
+    'This is a message to every member and former member, not to you alone.',
+  'notice.formerMember.why':
+    'You are sent this because you deleted a {productName} account in the last {closedAccountDays} days, and we still keep a record of it, as our privacy notice says. We send it to each person separately, so nobody else can see your address.',
 
   // Why a change takes effect sooner than members were promised.
   'notice.sooner.safety': 'It takes effect sooner than usual because it is needed for safety.',
   'notice.sooner.law': 'It takes effect sooner than usual because a law demands it.',
   'notice.sooner.companyFailed':
     'It takes effect sooner than usual because a company we depend on has failed.',
+  // Only for the end of the pilot, whose notice is promised "where we can".
+  'notice.sooner.pilotCannotContinue':
+    "We are giving less than {pilotEndNoticeDays} days' notice because we cannot keep the pilot running that long.",
 
   // The two documents, as a notice names them.
   'notice.document.terms': 'the terms',
   'notice.document.privacyNotice': 'the privacy notice',
 
+  // Every change and every ending can be left: wherever the Your account
+  // page is offered, a suspended member, who cannot sign in, is told they
+  // can write instead.
+  'notice.leave.before':
+    'If you do not agree, you can delete your account from the Your account page before {date}, or write to us and we will delete it.',
+
   // ── A document changes ─────────────────────────────────────────────────
+  // `{whatChanged}` is the line the version's entry gives the page's list
+  // "What changed" (packages/i18n/src/documents/versions.ts).
   'notice.documentChange.subject': 'A change to {documentName}',
   'notice.documentChange.what':
     'We are changing {documentName} of {productName}. The new version takes effect on {date}.',
+  'notice.documentChange.whatChanged': 'What is changing: {whatChanged}',
   'notice.documentChange.read':
     'The list headed "What changed", at the end of the page, says what is different. You can read the new version at {address}',
-  'notice.documentChange.disagree':
-    'If you do not agree, you can delete your account from the account screen before {date}. If you keep your account after that day, the new version applies to you.',
+  // Only for the terms: keeping an account accepts them. The privacy notice
+  // is not agreed to that way.
+  'notice.documentChange.termsApply':
+    'If you keep your account after that day, the new version applies to you.',
 
   // ── The name changes ───────────────────────────────────────────────────
   'notice.nameChange.subject': 'We are changing our name',
@@ -58,26 +84,16 @@ export const noticesEn = {
   'notice.nameChange.nothingElse':
     'Nothing else changes: your account, what you agreed to and who runs the service stay as they are. Emails from us will come under the new name.',
 
-  // ── The email service changes ──────────────────────────────────────────
-  'notice.emailServiceChange.subject': 'A change to who delivers our emails',
-  'notice.emailServiceChange.what':
-    'We are moving to another company to deliver our emails. The privacy notice changes on {date} to name it, say where it is and what it keeps.',
-  'notice.emailServiceChange.read': 'You can read the new privacy notice at {address}',
-
-  // ── A retention period changes ─────────────────────────────────────────
-  'notice.retentionChange.subject': 'A change to how long we keep your details',
-  'notice.retentionChange.what':
-    'We are changing how long we keep some of your details. The privacy notice changes on {date} and says what is kept and for how long.',
-  'notice.retentionChange.read': 'You can read the new privacy notice at {address}',
-
   // ── A company takes over ───────────────────────────────────────────────
   'notice.companyTakeover.subject': 'A company is taking over {productName}',
   'notice.companyTakeover.what':
     'From {date}, {productName} will be run by a company: {companyName}, {companyAddress}. It takes the place of the person who runs it now, on the same terms.',
   'notice.companyTakeover.read':
     'The terms and the privacy notice will name it from that day. The privacy notice says what the company will then hold about you: {address}',
+  'notice.companyTakeover.closedRecord':
+    'If you delete your account, the record we keep for {closedAccountDays} days afterwards passes to the company too. The person who runs it now stays answerable to you for anything that happened before that day.',
   'notice.companyTakeover.disagree':
-    'If you do not want this, you can delete your account from the account screen before {date}.',
+    'If you do not want this, you can delete your account from the Your account page before {date}, or write to us and we will delete it.',
 
   // ── The pilot ends ─────────────────────────────────────────────────────
   'notice.pilotEnding.subject': 'The {productName} pilot is ending',
@@ -86,30 +102,41 @@ export const noticesEn = {
   'notice.pilotEnding.kept':
     'The privacy notice says what is kept after an account is deleted and for how long: {address}',
   'notice.pilotEnding.sooner':
-    'You can delete your account yourself before then, from the account screen.',
+    'You can delete your account yourself before then, from the Your account page, or write to us and we will delete it.',
 
   // ── A restore after which a deletion could not be repeated ─────────────
   'notice.restore.subject': 'We restored a backup copy of our database',
   'notice.restore.what':
     'On {date} we had to restore our database from a backup copy made on {since}. We could not be sure that everything deleted between those two days has been deleted again.',
   'notice.restore.ifYouDeleted':
-    'If you deleted your account between those days and can read this, your account is back. You can delete it again from the account screen, or write to us and we will.',
-  'notice.restore.otherwise': 'If you did not, nothing has changed for you.',
+    'If you deleted your account between those days and can read this, your account is back. You can delete it again from the Your account page, or write to us and we will delete it.',
+  'notice.restore.otherwise': 'If you did not, you do not need to do anything.',
 
   // ── Details have been exposed ──────────────────────────────────────────
   // What the privacy notice promises: what happened, what it may mean for
-  // the member, what we are doing about it and what they can do.
+  // the member, what we are doing about it and what they can do. The
+  // paragraph of what it may mean names everything we hold, so that the
+  // operator's sentence of what happened can say which of it was affected;
+  // it covers a loss or a change as well as a sight.
   'notice.breach.subject': 'Something went wrong with the details we hold',
   'notice.breach.whatHappened.heading': 'What happened',
   'notice.breach.whatHappened': 'On {date} we found that {whatHappened}',
   'notice.breach.whatItMeans.heading': 'What it may mean for you',
   'notice.breach.whatItMeans':
-    'We hold your email address, when you joined and signed in, and the versions of what you agreed to. Someone who should not have seen them may have. They could write to you pretending to be us.',
+    'What we hold about you is your email address, when you joined and signed in, the versions of what you agreed to and which notices we sent you; your messages, if you wrote to us; and, at our email service, the emails we sent you in the last {emailServiceDays} days. "What happened", above, says which of these were affected. Depending on what happened, someone who should not have seen them may have, or they may have been changed or lost. Someone may now know that you are a member. They could write to you pretending to be us.',
   'notice.breach.whatWeAreDoing.heading': 'What we are doing about it',
   'notice.breach.whatWeAreDoing': '{whatWeAreDoing}',
+  'notice.breach.moreToCome':
+    'We are still finding out more, and will write again if we learn something that changes this email.',
   'notice.breach.whatYouCanDo.heading': 'What you can do',
   'notice.breach.whatYouCanDo':
-    'We never ask for your sign-in code: delete any email that does, and never type a code you did not ask for. You can delete your account at any time from the account screen. If you have a question, write to us.',
+    'We do not ask anyone to send us a sign-in code: delete any email that asks for one, and type a code only into a sign-in page you opened yourself. You can delete your account at any time from the Your account page, or write to us and we will delete it. If you have a question, write to us.',
+  // The same paragraphs for a former member: what the closed-account record
+  // holds, and no account to delete.
+  'notice.breach.formerMember.whatItMeans':
+    'What we still hold about you is the record of your deleted account: your email address, when you joined and when you deleted it, and the versions of what you agreed to; your messages, if you wrote to us; and, at our email service, the emails we sent you in the last {emailServiceDays} days. "What happened", above, says which of these were affected. Depending on what happened, someone who should not have seen them may have, or they may have been changed or lost. Someone may now know that you were a member. They could write to you pretending to be us.',
+  'notice.breach.formerMember.whatYouCanDo':
+    'We do not ask anyone to send us a sign-in code: delete any email that asks for one, and type a code only into a sign-in page you opened yourself. Your account is already deleted, and the record of it is deleted {closedAccountDays} days after you deleted it. If you have a question, write to us.',
 } as const;
 
 /** One entry of the notices' catalogue. */

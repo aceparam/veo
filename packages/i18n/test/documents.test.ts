@@ -346,12 +346,12 @@ describe('the length of the two documents', () => {
       // Longest first; two of one length in the order of the alphabet.
       .sort((a, b) => Number(b.split(':')[0]) - Number(a.split(':')[0]) || (a < b ? -1 : 1));
     expect(long).toEqual([
+      '57: Essential messages are: codes to sign in',
       '56: Kept for its usual time, because deletin',
       '50: If you start to join with an invitation ',
-      '46: Essential messages are: codes to sign in',
       '42: If your details are lost, changed or see',
       '42: The same log notes every attempt to log ',
-      '41: Two companies in the United States work ',
+      '40: Two companies in the United States work ',
       '39: That means your email address and accoun',
       "37: We open the email service's pages once a",
       '36: Your sign-ins: For each phone or browser',
@@ -455,7 +455,7 @@ describe('the privacy notice', () => {
         'The only thing we ask you for is your email address. We also keep a record of what you agreed to and of when you sign in.',
         'We use these only to run your account. No tracking, no advertising, and we do not sell your details.',
         // The region of the host's site is still to confirm, so a draft says so.
-        'Two companies in the United States work for us: one runs our server and database, at its site in Bangalore; one delivers our emails and keeps each for up to 30 days, so its records show who was sent a code. [to be confirmed]',
+        'Two companies in the United States work for us: one runs our server and database, at its site in Bangalore; one delivers our emails and keeps each for up to 30 days, so its records show who our members are. [to be confirmed]',
         'On our side only Asha Example Person can see your details.',
         'You can delete your account in the app at any time. We then keep one record, with your email address, for 180 days.',
         'Example Name is for people aged 18 or over.',
@@ -636,11 +636,11 @@ describe('the privacy notice', () => {
       }
       // Each purpose of each item, in the item's own order.
       expect(records).toContain(
-        'Why: to send you sign-in codes; to send you essential messages about your account; to keep your account safe.',
+        'Why: to send you sign-in codes; to send you essential messages about your account; to keep your account safe; to show you were told of a change.',
       );
       // The record kept after deletion: what it is evidence of first, the rule that may apply second.
       expect(records).toContain(
-        'Why: to show what you agreed to; because a rule may apply that asks for it.',
+        'Why: to show what you agreed to; because a rule may apply that asks for it; to show you were told of a change.',
       );
       // The numbers are the contract's and the facts', not the catalogue's.
       expect(records).toContain(
@@ -747,7 +747,7 @@ describe('the privacy notice', () => {
       expect(noticeText).not.toMatch(/name someone|to act for you|if you die/i);
       expect(inventory.contactMessages.holds).toEqual(['emailAddress', 'name', 'whatYouWrote']);
       expect(records).toContain(
-        'Your email address, your name and your message. Deleted 90 days after the matter is closed.',
+        'Your email address, name and messages between us. Deleted 90 days after the matter is closed.',
       );
       expect(keys.filter((key) => /nominat/i.test(key) || /someone to act/i.test(en[key]))).toEqual(
         [],
@@ -772,7 +772,7 @@ describe('the privacy notice', () => {
       );
       // What a law will ask is not stated: rules are expected, and nobody has said what they will be.
       expect(records).toContain(
-        'New Indian rules on how long records must be kept are expected, and no lawyer has yet told us what they will ask of us.',
+        'New Indian rules on how long records must be kept are expected, and we do not yet know what they will ask.',
       );
     });
 
@@ -1247,7 +1247,7 @@ describe('the privacy notice', () => {
       // what the email company receives, and each period, from the same data.
       expect(noticeText).toContain('run by one person, Asha Example Person');
       expect(noticeText).toContain(
-        'it receives your email address and the text of the email, which includes your code',
+        'it receives your email address and the text of the email, which can include a code',
       );
       expect(
         t('member.signUp.notice.delivery', {
@@ -1267,9 +1267,13 @@ describe('the privacy notice', () => {
       expect(deleting).toContain(copies);
       // The reasons come straight after the record they are about, as on the screen.
       expect(deleting.indexOf(why)).toBeLessThan(deleting.indexOf(copies));
-      // The full list shows the screen's sentence again before what follows from it.
-      expect(section(notice, 'afterDeletion')).toContain(
-        `${copies} So anything we delete, including your account, stays in the backup copies for about a week longer.`,
+      // Said once: the full list no longer repeats the screen's sentence, and
+      // starts from what follows from it.
+      const after = section(notice, 'afterDeletion');
+      expect(after).not.toContain(copies);
+      expect(noticeText.split(copies)).toHaveLength(2);
+      expect(after).toContain(
+        '\nAnything we delete stays in the backup copies for about a week longer.',
       );
     });
 
@@ -1291,15 +1295,15 @@ describe('the privacy notice', () => {
     const deleting = section(notice, 'deleting');
     const after = section(notice, 'afterDeletion');
 
-    it('says who can read the record that is kept, and what it is not used for', () => {
+    it('says who can read the record that is kept, what it is used for and what not: a former member is told if something goes wrong', () => {
       expect(deleting).toContain(
         'On our side only Asha Example Person can read this record, and only by looking in the database directly.',
       );
       expect(deleting).toContain(
-        'We do not use it to contact you or to recognise you if you join again.',
+        'We use it only to tell you if something goes wrong with your details, noting which of those emails we sent, and not to recognise you if you join again.',
       );
       expect(after).toContain(
-        'When a lawyer has told us whether the rule applies to the record we keep, we will look at its period again and change this notice if it changes.',
+        'Once a lawyer tells us whether the rule applies to this record, we will review its period and change this notice if it changes.',
       );
     });
 
@@ -1356,9 +1360,8 @@ describe('the privacy notice', () => {
   it('tells a person who is not a member what is held about them', () => {
     const text = section(notice, 'notAMember');
     expect(text).toContain('even if you are not a member');
-    expect(text).toContain('We do not store the address for this.');
     expect(text).toContain(
-      'We store a coded form of it, and of the internet address the request came from, and delete it within a day.',
+      'We do not store the address for this, only a coded form of it and of the internet address the request came from, deleted within a day.',
     );
     // Whoever holds an invitation can type any address, so this is what is true.
     expect(text).toContain(
@@ -1512,7 +1515,7 @@ describe('the privacy notice', () => {
     expect(section(notice, 'essentialMessages')).toBe(
       [
         'Essential messages',
-        'Essential messages are: codes to sign in or to confirm deleting your account; notice of a change to the terms or this notice; notice that the pilot is ending or a company is taking over; and telling you if something has gone wrong with your details. We send nothing else: no newsletters and no advertising.',
+        'Essential messages are: codes to sign in or to confirm deleting your account; notice of a change to the terms, this notice or our name; notice that the pilot is ending or a company is taking over; telling you if something has gone wrong with your details; and messages about your own account, such as a suspension. We also answer what you write to us. We send nothing else: no newsletters and no advertising.',
       ].join('\n'),
     );
   });
@@ -1680,7 +1683,7 @@ describe('the terms', () => {
     const join = section(terms, 'whoCanJoin');
     expect(join).toContain('if we invited you, you live in India and you are 18 or older');
     expect(join).toContain(
-      'By creating an account you tell us that both are true. If you move out of India, tell us.',
+      'By creating an account you tell us that the last two are true. If you move out of India, tell us.',
     );
     expect(join).toContain('we can withdraw it before it is used');
     expect(join).toContain(

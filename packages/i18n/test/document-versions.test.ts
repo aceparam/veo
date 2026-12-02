@@ -73,16 +73,18 @@ describe('the version of each thing a person agrees to', () => {
     expect(Object.keys(documentHistory)).toEqual([...versionedDocuments]);
     expect(versionHistoryProblems()).toEqual([]);
     expect(documentVersions()).toEqual({
-      // Rewritten after the reviews of the first draft.
-      terms: 'draft-2',
+      // Rewritten after the reviews of the first draft, and corrected after
+      // the second review ("the last two are true").
+      terms: 'draft-3',
       // The short notice gained a sentence after the settings were first
       // given `draft-1`, so the notice's first draft was the second version
       // of the words a person is shown; the text rewritten after its reviews
       // is the third. The fourth adds which notices were emailed to a
       // member (task 5.1). The fifth keeps the address in the list of
       // requests also when an account is closed or suspended without being
-      // asked (the founder's decision of 2026-12-01).
-      privacyNotice: 'draft-5',
+      // asked (the founder's decision of 2026-12-01). The sixth is the text
+      // corrected after the second review of 2026-12-01.
+      privacyNotice: 'draft-7',
       // Its words have not changed.
       ageDeclaration: 'draft-1',
     });
@@ -112,8 +114,8 @@ describe('the version of each thing a person agrees to', () => {
       ageDeclaration: 'DOCUMENT_AGE_DECLARATION_VERSION',
     });
     expect(documentVersionVariables()).toEqual({
-      DOCUMENT_TERMS_VERSION: 'draft-2',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-5',
+      DOCUMENT_TERMS_VERSION: 'draft-3',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-7',
       DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
     });
     // The form the deployment's settings accept (deploy/tools/settings.mjs)
@@ -128,11 +130,48 @@ describe('the version of each thing a person agrees to', () => {
       const first = rendered.id === 'terms' ? 'draft-1' : 'draft-2';
       const afterReview = rendered.id === 'terms' ? 'draft-2' : 'draft-3';
       expect(rendered.changeLog).toEqual([
-        // The notice's fifth draft: the address kept in the list of
-        // requests when an account is closed without being asked; and its
-        // fourth: which notices were emailed to a member.
+        // The terms' third draft, after the second review.
+        ...(rendered.id === 'terms'
+          ? [
+              {
+                version: 'draft-3',
+                isDraft: true,
+                effectiveDate: null,
+                kind: 'change',
+                whatChanged:
+                  'A draft that says which of the conditions for joining you confirm when you create an account.',
+                agreedWordingChanged: false,
+                freshAgreementNeeded: false,
+              },
+            ]
+          : []),
+        // The notice's seventh draft: former members told of a breach; its
+        // sixth, after the second review; its fifth: the
+        // address kept in the list of requests when an account is closed
+        // without being asked; and its fourth: which notices were emailed to
+        // a member.
         ...(rendered.id === 'privacyNotice'
           ? [
+              {
+                version: 'draft-7',
+                isDraft: true,
+                effectiveDate: null,
+                kind: 'change',
+                whatChanged:
+                  'A draft that also tells you if something goes wrong with your details after you delete your account, while we keep its record.',
+                agreedWordingChanged: false,
+                freshAgreementNeeded: false,
+              },
+              {
+                version: 'draft-6',
+                isDraft: true,
+                effectiveDate: null,
+                kind: 'change',
+                whatChanged:
+                  'A draft, corrected after a second review: every kind of essential message, and why we record which notices we emailed you.',
+                agreedWordingChanged: false,
+                freshAgreementNeeded: false,
+              },
               {
                 version: 'draft-5',
                 isDraft: true,
@@ -467,7 +506,7 @@ describe('the fingerprint of a document', () => {
       );
       expect(message).toContain('packages/i18n/src/documents/versions.ts');
       expect(message).toContain("fingerprint: ''");
-      expect(message).toContain('Do not change the entry of draft-2');
+      expect(message).toContain('Do not change the entry of draft-3');
     });
   });
 
@@ -497,7 +536,7 @@ describe('the fingerprint of a document', () => {
     });
 
     it('when a fact the text does not use changes, or when a fact is only checked again', () => {
-      expect(problemWith('privacyNotice', withFact('dnsCompany.country', 'US'))).toBeNull();
+      expect(problemWith('privacyNotice', withFact('dnsCompany.country', 'IN'))).toBeNull();
       const checkedAgain = {
         facts: {
           ...deploymentFacts,

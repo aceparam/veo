@@ -76,12 +76,13 @@ beforeAll(async () => {
 
 describe('every table and column of the database', () => {
   it('is mapped to an inventory item, or marked as not personal data with a reason', () => {
-    // The nine tables of the data model and the migration tool's record.
+    // The ten tables of the data model and the migration tool's record.
     expect([...new Set(columns.map(({ table }) => table))]).toEqual([
       MIGRATIONS_RECORD,
       'account_event',
       'agreement',
       'closed_account',
+      'former_member_notice',
       'invitation',
       'member',
       'member_notice',
@@ -194,7 +195,9 @@ describe('every table and column of the database', () => {
         .filter(([, use]) => 'notPersonalData' in use)
         .map(([column]) => `${table}.${column}`),
     );
-    // Row identifiers, and the migration tool's record. Nothing else.
+    // Row identifiers (and the closed-account record's, where a breach
+    // notice to a former member points to it), and the migration tool's
+    // record. Nothing else.
     expect(notPersonal).toEqual([
       'agreement.id',
       'closed_account.id',
@@ -202,6 +205,7 @@ describe('every table and column of the database', () => {
       'sign_in_code.id',
       'invitation.id',
       'account_event.id',
+      'former_member_notice.closed_account_id',
       '__drizzle_migrations.id',
       '__drizzle_migrations.hash',
       '__drizzle_migrations.created_at',

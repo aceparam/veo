@@ -31,22 +31,18 @@ const RECORD_DATE: IsoDate = '2026-11-29';
  */
 const DECISIONS_DATE: IsoDate = '2026-11-30';
 
+/**
+ * The day the four facts that task 1.4 of `add-terms-and-privacy-notice`
+ * covered, and no founder's task did, were read on the companies' own
+ * pages, in the second review of the text.
+ */
+const VENDOR_PAGES_DATE: IsoDate = '2026-12-01';
+
 /** To be confirmed by the founder, in a task of `deploy-invite-only-pilot`. */
 const founder = (tasks: ToConfirm['tasks'], what: string): ToConfirm => ({
   change: 'deploy-invite-only-pilot',
   tasks,
   by: 'founder',
-  what,
-});
-
-/**
- * To be confirmed by opening the company's page, in task 1.4 of
- * `add-terms-and-privacy-notice`: the record names no founder's task for it.
- */
-const pageToOpen = (what: string): ToConfirm => ({
-  change: 'add-terms-and-privacy-notice',
-  tasks: ['1.4'],
-  by: 'whoever does the task',
   what,
 });
 
@@ -401,14 +397,15 @@ export const deploymentFacts = {
   },
   'dnsCompany.country': {
     kind: 'country',
-    value: null,
+    value: 'US',
     source: {
-      read: 'record',
-      change: RECORD,
-      says: 'the company operates globally; the country it is in is not stated',
+      read: 'vendor',
+      vendor: 'Cloudflare',
+      page: 'its website terms of use, which say the websites and online services are operated by "Cloudflare, Inc., located at 101 Townsend St., San Francisco, California 94107"',
+      opened: true,
     },
-    checked: RECORD_DATE,
-    toConfirm: pageToOpen('The country the domain and DNS company is in.'),
+    checked: VENDOR_PAGES_DATE,
+    note: 'Confirmed in task 1.4 of add-terms-and-privacy-notice. The notice does not state where this company is.',
   },
   'dnsCompany.receivesMemberData': {
     kind: 'flag',
@@ -450,12 +447,13 @@ export const deploymentFacts = {
     kind: 'country',
     value: 'US',
     source: {
-      read: 'record',
-      change: RECORD,
-      says: 'United States, with no source given and the region not checked',
+      read: 'vendor',
+      vendor: 'GitHub',
+      page: 'its general privacy statement, which names GitHub, Inc., of San Francisco, California',
+      opened: true,
     },
-    checked: RECORD_DATE,
-    toConfirm: pageToOpen('The country the code host is in.'),
+    checked: VENDOR_PAGES_DATE,
+    note: 'Confirmed in task 1.4 of add-terms-and-privacy-notice. Where it keeps what it holds for us was not checked: nothing about members is there. The notice does not state where this company is.',
   },
   'codeHost.receivesMemberData': {
     kind: 'flag',
@@ -481,18 +479,19 @@ export const deploymentFacts = {
     value: "Let's Encrypt",
     source: { read: 'repository', tag: 'config', files: [PROVISIONING] },
     checked: RECORD_DATE,
-    note: 'The only issuer the CAA record (E) allows.',
+    note: 'The only issuer the CAA records of the checklist (E) allow. That holds once those records exist, and they must exist before the server first starts and asks for a certificate: until then any authority could issue one.',
   },
   'certificateAuthority.country': {
     kind: 'country',
-    value: null,
+    value: 'US',
     source: {
-      read: 'record',
-      change: RECORD,
-      says: 'the country the certificate authority is in is not stated',
+      read: 'vendor',
+      vendor: "Let's Encrypt",
+      page: 'its about page and its policy documents page, which name the Internet Security Research Group (ISRG), of San Francisco, California, as the authority that runs it; and its certification practice statement, version 6.3',
+      opened: true,
     },
-    checked: RECORD_DATE,
-    toConfirm: pageToOpen('The country the certificate authority is in.'),
+    checked: VENDOR_PAGES_DATE,
+    note: 'Confirmed in task 1.4 of add-terms-and-privacy-notice. The notice does not state where this company is.',
   },
   'certificateAuthority.receivesMemberData': {
     kind: 'flag',
@@ -511,13 +510,11 @@ export const deploymentFacts = {
     source: {
       read: 'vendor',
       vendor: "Let's Encrypt",
-      page: 'its pages on certificate transparency logs',
-      opened: false,
+      page: 'its page on certificate transparency logs, which says it submits every certificate it issues to them; read with RFC 6962, sections 1 and 3, which call such logs "publicly auditable, append-only", and RFC 9162, which replaces it',
+      opened: true,
     },
-    checked: RECORD_DATE,
-    toConfirm: pageToOpen(
-      'That certificates, which name our host names, are published in public logs and stay there for good.',
-    ),
+    checked: VENDOR_PAGES_DATE,
+    note: 'Confirmed in task 1.4 of add-terms-and-privacy-notice. Every certificate, which names our host names, goes into public logs that anyone can read and that nothing can be edited in or deleted from; a log can be closed to new entries, but what it holds stays. The notice does not state this fact; if it ever does, it says the logs "can be read by anyone and cannot be edited or deleted from", not that anything stays "for good".',
   },
 
   // ── The contact mailbox ──────────────────────────────────────────────────

@@ -336,6 +336,24 @@ describe('invite:create while the documents are drafts or not yet published (tas
     expect(await storedInvitations()).toHaveLength(1);
   });
 
+  it('says, with --gate and nothing else, whether the gate is on, and creates nothing: what the server’s wrapper asks before it records an invitation made under it', async () => {
+    const testApp = createTestApp();
+    const on = await runCommand(testApp, ['invite:create', '--gate'], undefined, gated);
+    expect(on.exitCode).toBe(0);
+    expect(on.printed).toEqual(['founder-only: yes']);
+    const off = await runCommand(testApp, ['invite:create', '--gate']);
+    expect(off.printed).toEqual(['founder-only: no']);
+    const mixed = await runCommand(
+      testApp,
+      ['invite:create', '--gate', '--count', '1'],
+      undefined,
+      gated,
+    );
+    expect(mixed.exitCode).toBe(1);
+    expect(mixed.complaints).toEqual(['--gate takes nothing else. Nothing was created.']);
+    expect(await storedInvitations()).toEqual([]);
+  });
+
   it('makes one invitation at a time, and refuses more even for the founder', async () => {
     const testApp = createTestApp();
     for (const extra of [[], ['--founder-only']]) {

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { documentsEn } from '@app/i18n/documents';
 import { noticesEn } from '@app/i18n/notices';
 
 import { deleteMemberAccount } from '../src/modules/account-deletion/index.ts';
@@ -23,6 +24,7 @@ import {
   TEST_DOCUMENTS,
 } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema } from './support/database.ts';
+import { TEST_EFFECTIVE_DATE, TEST_HISTORY } from './support/documents.ts';
 import { newEmail } from './support/flows.ts';
 import { runCommand } from './support/operator.ts';
 
@@ -35,7 +37,7 @@ const { db } = fileTestDatabase();
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member_notice, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, former_member_notice, closed_account, member_notice, member cascade`,
   ),
 );
 
@@ -48,19 +50,36 @@ const context = {
   },
 } as const;
 
-function settingsWith(sender: TestEmailSender | null, dailyAllowance = 100): NoticeSettings {
+const CONFIGURED = {
+  terms: TEST_DOCUMENTS.terms.version,
+  privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+  ageDeclaration: TEST_DOCUMENTS.ageDeclaration.version,
+};
+
+function settingsWith(
+  sender: TestEmailSender | null,
+  dailyAllowance = 100,
+  versions: NoticeSettings['versions'] = CONFIGURED,
+): NoticeSettings {
   return {
     context,
-    versions: {
-      terms: TEST_DOCUMENTS.terms.version,
-      privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
-      ageDeclaration: TEST_DOCUMENTS.ageDeclaration.version,
-    },
+    versions,
     sender,
     dailyAllowance,
+    history: TEST_HISTORY,
     sendTimeoutMs: 200,
   };
 }
+
+/** The request `CHANGE` makes: the configured version of the terms, from the catalogue. */
+const TERMS_CHANGE: NoticeRequest = {
+  kind: 'document-change',
+  document: 'terms',
+  version: TEST_DOCUMENTS.terms.version,
+  date: TEST_EFFECTIVE_DATE,
+  whatChanged: 'site.terms.changeLog.conditionsNamed',
+  sooner: null,
+};
 
 /** Members with made-up addresses, the last of them suspended. */
 async function members(testApp: TestApp, count: number, suspended = 0): Promise<string[]> {
@@ -79,17 +98,21 @@ async function members(testApp: TestApp, count: number, suspended = 0): Promise<
   return addresses;
 }
 
-const CHANGE = ['--kind', 'document-change', '--document', 'terms', '--date', '2026-12-20'];
+const CHANGE = ['--kind', 'document-change', '--document', 'terms'];
 
 function notify(
   testApp: TestApp,
   sender: TestEmailSender | null,
   args: readonly string[],
   input?: string,
-  options: { interactive?: boolean; dailyAllowance?: number } = {},
+  options: {
+    interactive?: boolean;
+    dailyAllowance?: number;
+    versions?: NoticeSettings['versions'];
+  } = {},
 ) {
   return runCommand(testApp, ['members:notify', ...args], input, {
-    notices: settingsWith(sender, options.dailyAllowance),
+    notices: settingsWith(sender, options.dailyAllowance, options.versions),
     interactive: options.interactive ?? false,
   });
 }
@@ -117,10 +140,7 @@ describe('members:notify', () => {
     expect(sender.sent).toHaveLength(3);
     expect(sender.sent.map((message) => message.to).sort()).toEqual([...addresses].sort());
     // The same words for everyone, and one recipient each.
-    const message = renderNotice(
-      { kind: 'document-change', document: 'terms', date: '2026-12-20', sooner: null },
-      context,
-    );
+    const message = renderNotice(TERMS_CHANGE, context);
     for (const sent of sender.sent) {
       expect(sent).toMatchObject({ subject: message.subject, text: message.text });
       expect(sent.idempotencyKey).toMatch(/^[0-9a-f]{64}$/);
@@ -291,7 +311,7 @@ describe('members:notify', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     release();
     const [one, two] = await both;
-    expect(one.sent + two.sent).toBe(4);
+    expect(one.members.sent + two.members.sent).toBe(4);
     expect(new Set(sender.sent.map((sent) => sent.to)).size).toBe(4);
     expect(sender.sent).toHaveLength(4);
   });
@@ -466,8 +486,6 @@ describe('members:notify', () => {
         'document-change',
         '--document',
         'privacy-notice',
-        '--date',
-        '2026-12-20',
         '--dry-run',
       ]);
       expect(otherDocument.exitCode).toBe(0);
@@ -475,11 +493,9 @@ describe('members:notify', () => {
 
       const otherDate = await notify(testApp, sender, [
         '--kind',
-        'document-change',
-        '--document',
-        'terms',
+        'pilot-ending',
         '--date',
-        '2026-12-21',
+        '2027-01-31',
         '--dry-run',
       ]);
       expect(otherDate.exitCode).toBe(0);
@@ -541,59 +557,89 @@ describe('members:notify', () => {
     expect(sender.sent[0]?.text).toContain('Example Labs, 12 Example Road, Example City 560001.');
   });
 
-  it('holds to the notice it promised: 14 days for a change, 30 for a company or the end of the pilot, unless sooner says why', async () => {
+  it('holds to the notice it promised: 30 days for a company or the end of the pilot, 14 for a new name, unless sooner says why', async () => {
     const testApp = createTestApp(); // 2026-12-01
     const sender = createTestEmailSender();
     const cases: [string[], RegExp | null][] = [
-      [
-        ['--kind', 'document-change', '--document', 'terms', '--date', '2026-12-14'],
-        /2026-12-15 or later/,
-      ],
-      [['--kind', 'document-change', '--document', 'terms', '--date', '2026-12-15'], null],
-      [
-        [
-          '--kind',
-          'document-change',
-          '--document',
-          'terms',
-          '--date',
-          '2026-12-02',
-          '--sooner',
-          'law',
-        ],
-        null,
-      ],
-      [['--kind', 'retention-change', '--date', '2026-12-10'], /2026-12-15 or later/],
+      [['--kind', 'document-change', '--document', 'terms'], null],
+      [['--kind', 'document-change', '--document', 'terms', '--sooner', 'law'], null],
       [
         ['--kind', 'company-takeover', '--company', 'Example Labs', '--date', '2026-12-30'],
         /2026-12-31 or later/,
       ],
       [['--kind', 'pilot-ending', '--date', '2026-12-30'], /2026-12-31 or later/],
       [['--kind', 'pilot-ending', '--date', '2026-12-10', '--sooner', 'company-failed'], null],
+      [
+        ['--kind', 'pilot-ending', '--date', '2026-12-10', '--sooner', 'pilot-cannot-continue'],
+        null,
+      ],
       [['--kind', 'breach', '--date', '2026-12-02'], /today or earlier/],
       [
         ['--kind', 'restore', '--date', '2026-12-01', '--since', '2026-12-02'],
         /no later than that/,
       ],
-      [['--kind', 'document-change', '--date', '2026-12-20'], /needs --document/],
+      [['--kind', 'document-change'], /needs --document/],
+      // A rename is an ordinary change (decided by the founder on
+      // 2026-12-01): 14 days, unless sooner says why.
+      [
+        ['--kind', 'name-change', '--new-name', 'Better Name', '--date', '2026-12-01'],
+        /2026-12-15 or later/,
+      ],
+      [
+        ['--kind', 'name-change', '--new-name', 'Better Name', '--date', '2026-12-14'],
+        /--date must be 2026-12-15 or later: members are told of a change of name at least 14 days before/,
+      ],
+      [['--kind', 'name-change', '--new-name', 'Better Name', '--date', '2026-12-15'], null],
       [
         [
           '--kind',
           'name-change',
-          '--date',
-          '2026-12-20',
           '--new-name',
-          'Pilot Name',
+          'Better Name',
+          '--date',
+          '2026-12-01',
           '--sooner',
           'law',
         ],
-        /does not take --sooner/,
+        null,
       ],
-      [['--kind', 'nothing'], /--kind must be one of/],
       [
-        ['--kind', 'document-change', '--document', 'terms', '--date', '2026-02-30'],
-        /must be a date/,
+        [
+          '--kind',
+          'name-change',
+          '--new-name',
+          'Better Name',
+          '--date',
+          '2026-11-30',
+          '--sooner',
+          'safety',
+        ],
+        /2026-12-01 or later/,
       ],
+      // The reason of the end of the pilot is its own.
+      [
+        [
+          '--kind',
+          'name-change',
+          '--new-name',
+          'Better Name',
+          '--date',
+          '2026-12-01',
+          '--sooner',
+          'pilot-cannot-continue',
+        ],
+        /does not take --sooner pilot-cannot-continue/,
+      ],
+      [
+        ['--kind', 'document-change', '--document', 'terms', '--sooner', 'pilot-cannot-continue'],
+        /does not take --sooner pilot-cannot-continue/,
+      ],
+      [['--kind', 'breach', '--date', '2026-12-01', '--sooner', 'law'], /does not take --sooner/],
+      [['--kind', 'nothing'], /--kind must be one of/],
+      // Folded into a change to the privacy notice.
+      [['--kind', 'retention-change', '--date', '2026-12-20'], /--kind must be one of/],
+      [['--kind', 'email-service-change', '--date', '2026-12-20'], /--kind must be one of/],
+      [['--kind', 'pilot-ending', '--date', '2026-02-30'], /must be a date/],
     ];
     for (const [args, refusal] of cases) {
       const result = await notify(
@@ -606,6 +652,98 @@ describe('members:notify', () => {
       else expect(result.complaints.join('\n'), args.join(' ')).toMatch(refusal);
     }
     expect(sender.sent).toEqual([]);
+  });
+
+  it('never suggests --sooner as a way past the notice period', async () => {
+    const testApp = createTestApp();
+    const refused = await notify(testApp, null, [
+      '--kind',
+      'pilot-ending',
+      '--date',
+      '2026-12-30',
+      '--dry-run',
+    ]);
+    expect(refused.complaints.join('\n')).toContain('Choose a later date.');
+    expect(refused.complaints.join('\n')).toContain('never to get past this check');
+    expect(refused.complaints.join('\n')).not.toContain('If it had to come sooner, say why');
+  });
+
+  describe('a change to a document', () => {
+    it('takes its date and what is changing from the configured version, and no date from the operator', async () => {
+      const testApp = createTestApp();
+      await members(testApp, 1);
+      const sender = createTestEmailSender();
+      const typed = await notify(testApp, sender, [...CHANGE, '--date', '2026-12-20', '--dry-run']);
+      expect(typed.exitCode).toBe(1);
+      expect(typed.complaints[0]).toContain('does not take --date');
+      expect(typed.complaints[0]).toContain('from the catalogue');
+
+      const sent = await notify(testApp, sender, [...CHANGE, '--confirmed']);
+      expect(sent.exitCode).toBe(0);
+      const text = sender.sent[0]?.text ?? '';
+      expect(text).toContain('The new version takes effect on 20 December 2026.');
+      expect(text.split('\n\n')).toContain(
+        `What is changing: ${documentsEn['site.terms.changeLog.conditionsNamed']}`,
+      );
+      expect(recordOf(sent.printed)).toMatchObject({
+        kind: 'document-change',
+        document: 'terms',
+        version: TEST_DOCUMENTS.terms.version,
+        date: TEST_EFFECTIVE_DATE,
+      });
+    });
+
+    it.each([
+      ['a draft', 'draft-9', /is a draft: it never takes effect/],
+      ['a version members must agree to again in the app', '2026-12-05', /agree again in the app/],
+      ['a correction', '2026-12-06', /a correction of spelling or layout/],
+      ['a version not in the catalogue', '2027-01-01', /is not in the documents' catalogue/],
+    ])('refuses %s', async (_name, version, refusal) => {
+      const testApp = createTestApp();
+      await members(testApp, 1);
+      const sender = createTestEmailSender();
+      const result = await notify(testApp, sender, [...CHANGE, '--confirmed'], undefined, {
+        versions: { ...CONFIGURED, terms: version },
+      });
+      expect(result.exitCode).toBe(1);
+      expect(result.complaints.join('\n')).toMatch(refusal);
+      expect(sender.sent).toEqual([]);
+      expect(await rows()).toEqual([]);
+    });
+
+    it('refuses where the service is configured with no versions', async () => {
+      const testApp = createTestApp();
+      const result = await notify(testApp, null, [...CHANGE, '--dry-run'], undefined, {
+        versions: null,
+      });
+      expect(result.complaints.join('\n')).toContain('configured with no document versions');
+    });
+
+    it('is refused when first sent less than 14 days before the version takes effect', async () => {
+      const testApp = createTestApp();
+      testApp.clock.set(new Date('2026-12-10T09:00:00.000Z'));
+      const result = await notify(testApp, null, [...CHANGE, '--dry-run']);
+      expect(result.complaints.join('\n')).toMatch(
+        /takes effect on 2026-12-20, and that day must be 2026-12-24 or later/,
+      );
+    });
+
+    it('checks a run again on a later day against the day it was first sent, not today', async () => {
+      const testApp = createTestApp(); // 2026-12-01: 19 days ahead
+      await members(testApp, 2);
+      const refusing = createTestEmailSender();
+      refusing.failWith(new EmailDeliveryError('refused'));
+      const first = await notify(testApp, refusing, [...CHANGE, '--confirmed']);
+      expect(first.printed).toContain('Sent: 0. Not sent: 2. No answer, so not known: 0.');
+
+      // Nine days later, eleven days before it takes effect.
+      testApp.clock.set(new Date('2026-12-10T09:00:00.000Z'));
+      const sender = createTestEmailSender();
+      const retried = await notify(testApp, sender, [...CHANGE, '--confirmed']);
+      expect(retried.complaints).toEqual([]);
+      expect(retried.exitCode).toBe(0);
+      expect(sender.sent).toHaveLength(2);
+    });
   });
 
   it('removes what it kept about a member with the account', async () => {
@@ -624,12 +762,229 @@ describe('members:notify', () => {
   });
 });
 
+describe('a breach notice to former members (decided by the founder on 2026-12-01)', () => {
+  const BREACH = ['--kind', 'breach', '--date', '2026-12-01'];
+  const WORDS = [
+    'a copy of the database was left where others could read it.',
+    'We have removed it and are finding out who opened it.',
+  ].join('\n');
+  const formerSubject = noticesEn['notice.breach.subject'];
+
+  async function formerRows() {
+    return (await db.execute<Record<string, unknown>>(sql`select * from former_member_notice`))
+      .rows;
+  }
+
+  /** Deletes the accounts of these addresses, as the app does, leaving a closed-account record each. */
+  async function deleteAccounts(testApp: TestApp, addresses: readonly string[]) {
+    for (const address of addresses) {
+      const found = await db.execute<{ id: string; email: string }>(
+        sql`select id, email from member where email = ${address}`,
+      );
+      const [member] = found.rows;
+      if (!member) throw new Error('No member.');
+      await db.transaction((tx) => deleteMemberAccount(tx, member, testApp.clock.now()));
+    }
+  }
+
+  const formerEmails = (sender: TestEmailSender) =>
+    sender.sent.filter((sent) => sent.text.startsWith(noticesEn['notice.formerMember.opening']));
+  const memberEmails = (sender: TestEmailSender) =>
+    sender.sent.filter((sent) => sent.text.startsWith(noticesEn['notice.opening']));
+
+  it('sends one email, in their own words, to every address in a closed-account record still kept, and counts them apart', async () => {
+    const testApp = createTestApp();
+    const [stays, ...leaving] = await members(testApp, 4);
+    const [gone, expired, rejoins] = leaving;
+    await deleteAccounts(testApp, leaving);
+    // A record past its time, not yet purged: not told.
+    await db.execute(
+      sql`update closed_account set purge_after = ${new Date(testApp.clock.now().getTime() - 1000).toISOString()}::timestamptz where email = ${expired ?? ''}`,
+    );
+    // An address with an account again: told as a member, once.
+    await createMember(db, {
+      email: rejoins ?? '',
+      agreements: CURRENT_AGREEMENTS,
+      now: testApp.clock.now(),
+    });
+    const sender = createTestEmailSender();
+
+    const dry = await notify(testApp, sender, [...BREACH, '--dry-run'], WORDS);
+    expect(dry.printed).toContain(
+      'It also goes to every former member whose closed-account record is kept, in words of their own: 1.',
+    );
+    expect(dry.printed).toContain(noticesEn['notice.formerMember.opening']);
+    expect(await formerRows()).toEqual([]);
+
+    const result = await notify(testApp, sender, [...BREACH, '--confirmed'], WORDS);
+    expect(result.exitCode).toBe(0);
+    expect(
+      memberEmails(sender)
+        .map((sent) => sent.to)
+        .sort(),
+    ).toEqual([stays, rejoins].sort());
+    expect(formerEmails(sender).map((sent) => sent.to)).toEqual([gone]);
+    expect(formerEmails(sender)[0]?.subject).toBe(formerSubject);
+    expect(sender.sent).toHaveLength(3);
+    expect(result.printed).toContain('Sent: 2. Not sent: 0. No answer, so not known: 0.');
+    expect(result.printed).toContain(
+      'To former members: sent: 1. Not sent: 0. No answer, so not known: 0.',
+    );
+    expect(recordOf(result.printed)).toMatchObject({
+      kind: 'breach',
+      recipients: 2,
+      sent: 2,
+      formerRecipients: 1,
+      formerSent: 1,
+      formerFailed: 0,
+      formerUncertain: 0,
+    });
+    // Nothing printed names anyone.
+    const printed = [...dry.printed, ...result.printed, ...result.complaints].join('\n');
+    for (const address of [stays, ...leaving]) expect(printed).not.toContain(address);
+  });
+
+  it('sends one email to an address that has several records', async () => {
+    const testApp = createTestApp();
+    const [address] = await members(testApp, 1);
+    await deleteAccounts(testApp, [address ?? '']);
+    await createMember(db, {
+      email: address ?? '',
+      agreements: CURRENT_AGREEMENTS,
+      now: testApp.clock.now(),
+    });
+    await deleteAccounts(testApp, [address ?? '']);
+    const sender = createTestEmailSender();
+    const result = await notify(testApp, sender, [...BREACH, '--confirmed'], WORDS);
+    expect(result.exitCode).toBe(0);
+    expect(formerEmails(sender)).toHaveLength(1);
+  });
+
+  it('sends again only to the former members a run failed to reach, adds nobody later, and never twice', async () => {
+    const testApp = createTestApp();
+    const [stays, gone] = await members(testApp, 2);
+    await deleteAccounts(testApp, [gone ?? '']);
+    const refusing = createTestEmailSender();
+    refusing.failWith(new EmailDeliveryError('refused'));
+    const failed = await notify(testApp, refusing, [...BREACH, '--confirmed'], WORDS);
+    expect(failed.exitCode).toBe(1);
+    expect(failed.printed).toContain(
+      'To former members: sent: 0. Not sent: 1. No answer, so not known: 0.',
+    );
+
+    // The member who stayed deletes their account now: they were sent the
+    // members' notice, and are not added as a former member.
+    await deleteAccounts(testApp, [stays ?? '']);
+    const sender = createTestEmailSender();
+    const retried = await notify(testApp, sender, [...BREACH, '--confirmed'], WORDS);
+    expect(retried.exitCode).toBe(0);
+    expect(retried.printed).toContain('This run sends only to 1 former member.');
+    expect(sender.sent.map((sent) => sent.to)).toEqual([gone]);
+    expect(recordOf(retried.printed)).toMatchObject({ firstRun: false, formerSent: 1 });
+
+    const third = await notify(testApp, sender, [...BREACH, '--confirmed'], WORDS);
+    expect(third.printed).toContain(
+      'Nothing to send: every member this notice is for has been sent it.',
+    );
+    expect(sender.sent).toHaveLength(1);
+  });
+
+  it('does not send again to a former member where it is not known whether it arrived, unless told to, and then with the same key', async () => {
+    const testApp = createTestApp();
+    const [, gone] = await members(testApp, 2);
+    await deleteAccounts(testApp, [gone ?? '']);
+    const silent = createTestEmailSender();
+    silent.failWith(new Error(`timeout sending to ${gone ?? ''}`));
+    const first = await notify(testApp, silent, [...BREACH, '--confirmed'], WORDS);
+    expect(first.printed).toContain(
+      'To former members: sent: 0. Not sent: 0. No answer, so not known: 1.',
+    );
+    expect([...first.printed, ...first.complaints].join('\n')).not.toContain(gone);
+
+    const sender = createTestEmailSender();
+    const plain = await notify(testApp, sender, [...BREACH, '--confirmed'], WORDS);
+    expect(plain.printed.join('\n')).toContain('add --include-uncertain');
+    expect(sender.sent).toEqual([]);
+    const included = await notify(
+      testApp,
+      sender,
+      [...BREACH, '--confirmed', '--include-uncertain'],
+      WORDS,
+    );
+    expect(included.exitCode).toBe(0);
+    expect(formerEmails(sender).map((sent) => sent.to)).toEqual([gone]);
+    expect(formerEmails(sender)[0]?.idempotencyKey).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('counts the former members against the daily allowance', async () => {
+    const testApp = createTestApp();
+    const [, gone] = await members(testApp, 2);
+    await deleteAccounts(testApp, [gone ?? '']);
+    const sender = createTestEmailSender();
+    const refused = await notify(testApp, sender, [...BREACH, '--confirmed'], WORDS, {
+      dailyAllowance: 1,
+    });
+    expect(refused.complaints[0]).toMatch(/^Refused: this run would send 2 emails/);
+    expect(sender.sent).toEqual([]);
+  });
+
+  it('warns when the former members were sent the same breach in other words', async () => {
+    const testApp = createTestApp();
+    const [, gone] = await members(testApp, 2);
+    await deleteAccounts(testApp, [gone ?? '']);
+    const sender = createTestEmailSender();
+    await notify(testApp, sender, [...BREACH, '--confirmed'], WORDS);
+    const dry = await notify(
+      testApp,
+      sender,
+      [...BREACH, '--dry-run'],
+      WORDS.replace('could read it', 'could see it'),
+    );
+    expect(dry.exitCode).toBe(3);
+    expect(dry.printed.join('\n')).toContain('It reached 1 former member;');
+  });
+
+  it('sends no other notice to former members', async () => {
+    const testApp = createTestApp();
+    const [, gone] = await members(testApp, 2);
+    await deleteAccounts(testApp, [gone ?? '']);
+    const sender = createTestEmailSender();
+    const result = await notify(testApp, sender, [
+      '--kind',
+      'pilot-ending',
+      '--date',
+      '2027-01-31',
+      '--confirmed',
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(sender.sent.map((sent) => sent.to)).not.toContain(gone);
+    expect(await formerRows()).toEqual([]);
+    expect(recordOf(result.printed)).not.toHaveProperty('formerRecipients');
+  });
+
+  it('removes what it kept about a former member with the closed-account record', async () => {
+    const testApp = createTestApp();
+    const [, gone] = await members(testApp, 2);
+    await deleteAccounts(testApp, [gone ?? '']);
+    await notify(testApp, createTestEmailSender(), [...BREACH, '--confirmed'], WORDS);
+    expect(await formerRows()).toHaveLength(1);
+    await db.execute(sql`delete from closed_account`);
+    expect(await formerRows()).toEqual([]);
+  });
+});
+
 describe('the wording of each notice', () => {
+  const privacyChange: NoticeRequest = {
+    kind: 'document-change',
+    document: 'privacy-notice',
+    version: TEST_DOCUMENTS.privacyNotice.version,
+    date: '2026-12-20',
+    whatChanged: 'site.privacy.changeLog.secondReview',
+    sooner: 'safety',
+  };
   const requests: NoticeRequest[] = [
-    { kind: 'document-change', document: 'privacy-notice', date: '2026-12-20', sooner: 'safety' },
-    { kind: 'name-change', date: '2026-12-20', newName: 'Better Name' },
-    { kind: 'email-service-change', date: '2026-12-20', sooner: null },
-    { kind: 'retention-change', date: '2026-12-20', sooner: 'law' },
+    privacyChange,
+    { kind: 'name-change', date: '2026-12-20', newName: 'Better Name', sooner: null },
     {
       kind: 'company-takeover',
       date: '2027-01-15',
@@ -672,6 +1027,92 @@ describe('the wording of each notice', () => {
     },
   );
 
+  it('opens with a line that fits every kind, and says no other member can see the address', () => {
+    expect(noticesEn['notice.opening']).toBe(
+      'This is a message to every member, not to you alone.',
+    );
+    expect(noticesEn['notice.why']).toContain(
+      'We send it to each member separately, so no other member can see your address.',
+    );
+  });
+
+  it('says what is changing, that a member can leave, and that keeping the account applies the new version only for the terms', () => {
+    const privacy = renderNotice({ ...privacyChange, sooner: null }, context).text.split('\n\n');
+    const terms = renderNotice(TERMS_CHANGE, context).text.split('\n\n');
+    expect(privacy).toContain(
+      `What is changing: ${documentsEn['site.privacy.changeLog.secondReview']}`,
+    );
+    expect(terms).toContain(
+      `What is changing: ${documentsEn['site.terms.changeLog.conditionsNamed']}`,
+    );
+    const leave =
+      'If you do not agree, you can delete your account from the Your account page before 20 December 2026, or write to us and we will delete it.';
+    expect(privacy).toContain(leave);
+    expect(terms).toContain(leave);
+    const applies = noticesEn['notice.documentChange.termsApply'];
+    expect(terms).toContain(applies);
+    expect(privacy).not.toContain(applies);
+    // A new name is a change too.
+    const renamed = renderNotice(
+      { kind: 'name-change', date: '2026-12-20', newName: 'Better Name', sooner: null },
+      context,
+    ).text;
+    expect(renamed.split('\n\n')).toContain(leave);
+  });
+
+  it('tells a suspended member, who cannot sign in, that they can write instead, wherever the Your account page is offered', () => {
+    for (const request of [TERMS_CHANGE, ...requests]) {
+      const { text } = renderNotice(request, context);
+      for (const paragraph of text.split('\n\n')) {
+        if (paragraph.includes('Your account page')) {
+          expect(paragraph, request.kind).toContain('or write to us and we will delete it');
+        }
+        expect(paragraph).not.toContain('account screen');
+      }
+    }
+  });
+
+  it('says, when a company takes over, that the 180-day record passes too and who stays answerable for before', () => {
+    const takeover = requests.find((request) => request.kind === 'company-takeover');
+    const { text } = renderNotice(takeover as NoticeRequest, context);
+    expect(text.split('\n\n')).toContain(
+      'If you delete your account, the record we keep for 180 days afterwards passes to the company too. The person who runs it now stays answerable to you for anything that happened before that day.',
+    );
+  });
+
+  it('tells members after a restore that nothing is needed of those who did not delete', () => {
+    const restore = requests.find((request) => request.kind === 'restore');
+    const { text } = renderNotice(restore as NoticeRequest, context);
+    expect(text.split('\n\n')).toContain('If you did not, you do not need to do anything.');
+  });
+
+  it('gives the end of the pilot a reason of its own for coming sooner', () => {
+    const { text } = renderNotice(
+      { kind: 'pilot-ending', date: '2026-12-10', sooner: 'pilot-cannot-continue' },
+      context,
+    );
+    expect(text.split('\n\n')).toContain(
+      "We are giving less than 30 days' notice because we cannot keep the pilot running that long.",
+    );
+  });
+
+  it('says why a new name comes sooner than 14 days, only when it does, in the words of any change', () => {
+    const ordinary = renderNotice(
+      { kind: 'name-change', date: '2026-12-20', newName: 'Better Name', sooner: null },
+      context,
+    );
+    const sooner = renderNotice(
+      { kind: 'name-change', date: '2026-12-05', newName: 'Better Name', sooner: 'law' },
+      context,
+    );
+    expect(ordinary.text).not.toContain('sooner than usual');
+    const paragraphs = sooner.text.split('\n\n');
+    expect(paragraphs[1]).toBe(
+      'Pilot Name is a temporary name. From 5 December 2026 the service will be called Better Name.',
+    );
+    expect(paragraphs[2]).toBe(noticesEn['notice.sooner.law']);
+  });
+
   it('says what the privacy notice promises after a breach: what happened, what it may mean, what we do, what you can do', () => {
     const breach = requests.at(-1) as NoticeRequest;
     const { text } = renderNotice(breach, context);
@@ -684,6 +1125,53 @@ describe('the wording of each notice', () => {
       expect(text.split('\n\n')).toContain(heading);
     }
     expect(text).toContain('On 1 December 2026 we found that a copy of the database was left');
+    const paragraphs = text.split('\n\n');
+    // Everything we hold, a loss or a change as well as a sight, and that
+    // someone may now know the person is a member.
+    const means = paragraphs[paragraphs.indexOf('What it may mean for you') + 1] ?? '';
+    for (const part of [
+      'your email address, when you joined and signed in',
+      'which notices we sent you',
+      'your messages, if you wrote to us',
+      'the emails we sent you in the last 30 days',
+      'changed or lost',
+      'Someone may now know that you are a member.',
+      'They could write to you pretending to be us.',
+    ]) {
+      expect(means).toContain(part);
+    }
+    // The fixed line after what we are doing, and the warning about codes.
+    const doing = paragraphs.indexOf('What we are doing about it');
+    expect(paragraphs[doing + 2]).toBe(
+      'We are still finding out more, and will write again if we learn something that changes this email.',
+    );
+    expect(text).toContain(
+      'We do not ask anyone to send us a sign-in code: delete any email that asks for one, and type a code only into a sign-in page you opened yourself.',
+    );
+  });
+
+  it('words the breach notice for a former member: what the closed-account record holds, and no account to delete', () => {
+    const breach = requests.at(-1) as NoticeRequest;
+    const { subject, text } = renderNotice(breach, context, 'formerMember');
+    const member = renderNotice(breach, context);
+    expect(subject).toBe(member.subject);
+    const paragraphs = text.split('\n\n');
+    expect(paragraphs[0]).toBe(
+      'This is a message to every member and former member, not to you alone.',
+    );
+    expect(text).toContain('Someone may now know that you were a member.');
+    expect(text).toContain('the record of your deleted account');
+    expect(text).toContain('Your account is already deleted');
+    expect(text).not.toContain('Your account page');
+    expect(paragraphs.at(-3)).toBe(
+      'You are sent this because you deleted a Pilot Name account in the last 180 days, and we still keep a record of it, as our privacy notice says. We send it to each person separately, so nobody else can see your address.',
+    );
+    // The operator's sentences and the fixed line are the same.
+    expect(text).toContain('On 1 December 2026 we found that a copy of the database was left');
+    expect(text).toContain('We are still finding out more');
+    expect(text).not.toMatch(/\{|\}/);
+    // Only a breach goes to former members.
+    expect(() => renderNotice(requests[0] as NoticeRequest, context, 'formerMember')).toThrow();
   });
 
   it('takes a sentence from the operator only within tight rules, and never repeats it in a refusal', () => {

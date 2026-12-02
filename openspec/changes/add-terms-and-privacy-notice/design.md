@@ -806,9 +806,15 @@ Decided by the founder on 2026-12-01, on the points the runbook raised:
 - **The founder's own account does not count towards the ten**: ten members
   besides the founder. Decision 1 and the runbook say so.
 
-Still undecided and not asked yet: which kind of version a rename is and
-with how much notice; a command to delete every account at the pilot's end
-and one to export a person's data.
+Decided by the founder on 2026-12-01, asked afterwards:
+
+- **A rename is an ordinary change**: members are emailed at least 14 days
+  before the new name takes effect, sooner only for safety, the law or a
+  failed company.
+- **A command to count members and open invitations is built**, for the
+  limit of ten. Not built for now, by the founder's choice: a command that
+  prints one member's data for a copy (the runbook keeps its procedure by
+  hand) and one that closes every account when the pilot ends.
 
 Security re-review of the fixes (commit e3a8f53, 2026-12-01): nothing
 blocks a deploy. The dry run's exit status cannot be read as success when it
@@ -854,6 +860,126 @@ name is compared, but the workflow no longer reads it; reworded to say it
 does nothing and should be deleted. Noted for the privacy and compliance
 reviews: while drafts are live, the only control on "nobody is invited on a
 draft" is the founder typing `FOUNDER`.
+
+### The final drafts and the member notices: second review of task 3.6
+
+The legal-counsel, privacy-specialist and compliance-officer personas read
+terms draft-2, privacy notice draft-5 and, for the first time, the wording
+of every `members:notify` email, on 2026-12-01, with the runbook. None of
+this is legal advice. None found anything in the two documents that blocks
+the founder's approval or a draft deployment; all three found the notice
+emails must change before any real notice is sent. Summary of what they
+raised, to be built as one new draft (draft-6 of the notice):
+
+- **Notice emails:** a change email must say what is changing (the version's
+  change-log line), and every change email must say a member can leave; the
+  email-service and retention kinds are folded into `document-change`.
+  "Keeping your account means the new version applies" only for the terms.
+  A retry on a later day is checked against the first run's day, so
+  `--sooner` is never used to get past the check. The date comes from the
+  catalogue. Suspended members are told they can write to have the account
+  deleted. "Nobody else can see your address" becomes "no other member".
+  The breach email's fixed paragraph names everything held, covers loss and
+  change as well as sight, says someone may now know the person is a member,
+  and promises to write again if more is learned; the takeover email says
+  the 180-day record passes too; the restore email drops an absolute.
+- **The notice:** the list of essential messages covers messages about a
+  member's own account (a suspension, a membership ending) and a rename;
+  the account item states it records which notices were sent to show a
+  member was told; small corrections (an email "can include a code").
+  Room is made by cutting a 32-word paragraph repeated word for word.
+- **The runbook:** rules for typed breach and takeover text (what was
+  affected, not who is to blame; no person named; "may" where unconfirmed;
+  no promises); a fallback when the notice command cannot run; `law` as a
+  reason only after a lawyer says so in writing; the CERT-In clock starts
+  when a vendor's email arrives; each run's record kept with the version's
+  saved copies, outside the 180-day lists; a count of exactly one account
+  before the first invitation on approved versions; the delete-all command
+  built before the pilot-ending email is sent; members who joined after a
+  restored copy written to individually.
+- **Facts:** the four facts no founder task covered are confirmed from the
+  vendors' own pages (Cloudflare, GitHub and Let's Encrypt are US
+  companies; certificate logs are public and append-only), with the
+  certificate authority certain only once the founder's CAA records exist.
+- **Compliance:** one secondary source reports the Act's duties starting
+  on 13 March 2027, not 13 May; unconfirmed, and task 1.5 is now more
+  pressing. Telling the Board within 72 hours is added to the dated list.
+- **Founder:** keep a lawyer's contact reachable at short notice before the
+  first invitee.
+
+Decided by the founder on 2026-12-01, where the reviews disagreed or the
+choice was the founder's:
+
+- **A breach notice also goes to former members** whose closed-account
+  record is kept, one email each, built into the command (privacy's
+  position; legal and compliance thought a runbook step enough).
+- **The private request and incident lists live on paper or in a file on
+  the founder's own computer that no service copies**, not in a password
+  manager, so the notice needs no further company.
+
+Added to the questions for a lawyer: whether an email linking to the change
+list gives enough notice and whether a member reached late is bound; what a
+breach email may say about a vendor or a person (defamation, admissions);
+whether former members and unfinished sign-ups must be told of a breach;
+who sends a takeover email and with which company details; whether
+individual emails about a member's own account fall within "essential
+messages"; when a change may be said to be demanded by law; whether
+CERT-In's directions bind an individual; the real start dates; how long
+breach records and proof of notices may be kept.
+
+Raised by the developer who built the document text of the second review
+(2026-12-01): built as privacy notice draft-6 and terms draft-3 ("the last
+two are true"). The essential-messages list keeps "such as a suspension" as
+its example rather than also naming a membership ending, which would take
+the sentence over 60 words. The request-list sentence is kept as decided:
+a line is written when the founder deletes or suspends an account, not when
+a member deletes their own in the app, so privacy's shorter wording, which
+would promise more, was not used. The four vendor facts are confirmed and
+dated; the notice never said certificate logs "stay there for good". The
+whole notice is 3,695 words with a build's details.
+
+Raised by the developer who built the notice emails and runbook of the
+second review (2026-12-01 and 02), each kept:
+
+- **The email-service and retention kinds are gone**: those changes are a
+  `document-change` of the privacy notice, whose email states the change-log
+  line and that a member may leave. A document change takes its date from
+  the configured version in the catalogue, and refuses a draft, a version
+  needing fresh agreement, and a correction (the documents say a correction
+  gets no email). A later run counts the notice period from the first run.
+- **A breach notice reaches former members** whose closed-account record is
+  still kept, one email each in its own words, fixed at the first run; their
+  retry state is a new table, `former_member_notice`, deleted with the
+  record (180 days), in the inventory as "which notices we emailed you" with
+  the purpose "to show you were told of a change". The record is now read
+  for this one purpose, ending its "never read back" rule. The notice says
+  the record is used only to tell a former member if something goes wrong
+  with their details: privacy notice draft-7, at 3,698 words.
+- **An invitation made under the founder-only gate leaves one journal line**
+  (a count and whether the word or the option was used); the wrapper asks
+  the command whether the gate is on before it runs.
+- **The runbook** carries the reviews' rules; a deliberate attack seen by
+  monitoring goes to the CERT-In step even with no member data touched.
+- **For the next review:** "to show you were told of a change" also covers a
+  breach notice, which is not a change; the app's delete screen does not
+  list "which notices we emailed you" (the notice says it).
+
+Security review of the second review's code (3ce51fb to 867893c,
+2026-12-02): nothing blocks a deploy. No injection through the gate answer,
+the count or the journal line, which can carry no code, link, label or
+address; `closed_account` is read only by the breach notice, and no address
+reaches output, a log or an error; nobody gets both the members' and the
+former members' email for one notice; the new table holds no address and
+goes with the record; `members:count` leaks nothing; `compose.yaml` is
+unchanged. Fixed: two comments that still said nothing reads the
+closed-account record, and the runbook now reads the invitation line only
+as written by root. Built afterwards: `invite:create` refuses, creating nothing, an
+invitation that would take the pilot past its limit (counted and created
+under one lock, so overlapping runs cannot both pass; no override). Accepted:
+root can bypass the wrapper's journal line, and overlapping
+`--include-uncertain` runs rely on the email service's idempotency key.
+For compliance: a member who deletes their account between a breach
+notice's first run and its delivery is not told.
 
 Unresolved, visible until settled:
 

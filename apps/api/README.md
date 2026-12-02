@@ -72,7 +72,7 @@ pnpm --filter @app/api invite:create --count 1 --founder-only
 curl -i http://127.0.0.1:3001/v1/sign-in/codes \
   -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
   -H 'Content-Type: application/json' \
-  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-5","terms":"draft-2"}}}'
+  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-7","terms":"draft-3"}}}'
 
 # 3. Read the six digits from the development_email line the service printed,
 #    and exchange them for a session. Replace CODE.
@@ -517,17 +517,18 @@ and people will soon be refused. With no header configured, which only the
 
 ### What is stored, and for how long
 
-| Record           | Holds                                                                                            | Deleted                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| `member`         | Email address, status (`active` or `suspended`), date of joining.                                | When the account is deleted.                                  |
-| `agreement`      | The three agreements: kind, version shown, time.                                                 | With the member.                                              |
-| `session`        | Hash of the secret, channel, kind of client, start, last use, expiry. No address, no device.     | With the member; otherwise 30 days after it ended or expired. |
-| `sign_in_code`   | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours (see below). |
-| `invitation`     | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
-| `rate_limit`     | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                  |
-| `account_event`  | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
-| `member_notice`  | Which notice `members:notify` sent to which account, when it was first run, tried and accepted.  | With the member. Nothing about the person but the identifier. |
-| `closed_account` | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
+| Record                 | Holds                                                                                            | Deleted                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `member`               | Email address, status (`active` or `suspended`), date of joining.                                | When the account is deleted.                                  |
+| `agreement`            | The three agreements: kind, version shown, time.                                                 | With the member.                                              |
+| `session`              | Hash of the secret, channel, kind of client, start, last use, expiry. No address, no device.     | With the member; otherwise 30 days after it ended or expired. |
+| `sign_in_code`         | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours (see below). |
+| `invitation`           | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
+| `rate_limit`           | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                  |
+| `account_event`        | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
+| `member_notice`        | Which notice `members:notify` sent to which account, when it was first run, tried and accepted.  | With the member. Nothing about the person but the identifier. |
+| `closed_account`       | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
+| `former_member_notice` | Which breach notice `members:notify` sent to which closed-account record, and when.              | With the closed-account record.                               |
 
 **Purging.** Whatever is past its time is deleted, one statement per table,
 on three occasions:
@@ -794,21 +795,23 @@ one container that holds the sending credential (`notifier` in
 `deploy/compose.yaml`), whose output the system journal keeps as the
 record of the run.
 
-There is no command that lists accounts, that ends every member's sessions at
+There is no command that lists accounts (`members:count` counts them and the
+open invitations, and prints nothing else), that ends every member's sessions at
 once, that produces a copy of what is held about one person, or that revokes
 an invitation by anything but its code.
 
-| Command                                                          | What it does                                                                                                                           |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days.                                      |
-| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name.                          |
-| `pnpm --filter @app/api invite:revoke`                           | Asks for an invitation's code, or its whole link, and revokes it if it is unused. It is refused from then on.                          |
-| `pnpm --filter @app/api account:suspend`                         | Asks for an email address. Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.      |
-| `pnpm --filter @app/api account:restore`                         | Asks for an email address. Lifts the suspension.                                                                                       |
-| `pnpm --filter @app/api account:end-sessions`                    | Asks for an email address. Signs the person out everywhere. They can sign in again.                                                    |
-| `pnpm --filter @app/api account:delete`                          | Asks for an email address. Deletes the account, exactly as its owner can from the app. It cannot be undone, and it does not ask twice. |
-| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much. The service also does this by itself every six hours.                     |
-| `pnpm --filter @app/api members:notify --kind K …`               | Sends every member one email of their own, worded from the catalogue: see [Telling every member](#telling-every-member).               |
+| Command                                                          | What it does                                                                                                                                                          |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days. Refused past the pilot's limit (see below).                         |
+| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name.                                                         |
+| `pnpm --filter @app/api invite:revoke`                           | Asks for an invitation's code, or its whole link, and revokes it if it is unused. It is refused from then on.                                                         |
+| `pnpm --filter @app/api account:suspend`                         | Asks for an email address. Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.                                     |
+| `pnpm --filter @app/api account:restore`                         | Asks for an email address. Lifts the suspension.                                                                                                                      |
+| `pnpm --filter @app/api account:end-sessions`                    | Asks for an email address. Signs the person out everywhere. They can sign in again.                                                                                   |
+| `pnpm --filter @app/api account:delete`                          | Asks for an email address. Deletes the account, exactly as its owner can from the app. It cannot be undone, and it does not ask twice.                                |
+| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much. The service also does this by itself every six hours.                                                    |
+| `pnpm --filter @app/api members:count`                           | Counts the accounts and the open invitations against the pilot's limit, and says whether one more invitation fits: see [Counting the members](#counting-the-members). |
+| `pnpm --filter @app/api members:notify --kind K …`               | Sends every member one email of their own, worded from the catalogue: see [Telling every member](#telling-every-member).                                              |
 
 **An email address or an invitation code is read from standard input, never
 from the command line.** What is typed after a command stays in the shell's
@@ -839,7 +842,7 @@ the database address, as every other command does.
 | Command                                                                                         | Needs                                                                                                              |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `migrate`                                                                                       | `DATABASE_URL`                                                                                                     |
-| `data:purge`                                                                                    | `DATABASE_URL`                                                                                                     |
+| `data:purge`, `members:count`                                                                   | `DATABASE_URL`                                                                                                     |
 | `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `account:delete` | `DATABASE_URL`, and standard input                                                                                 |
 | `invite:create`                                                                                 | `DATABASE_URL`, `MEMBER_APP_URL`, and the three `DOCUMENT_*_VERSION` if set                                        |
 | `members:notify --dry-run`                                                                      | `DATABASE_URL`, `CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`, and `PRODUCT_NAME` and the five `DOCUMENT_` settings if set |
@@ -878,6 +881,73 @@ Two things to know before running them anywhere but on your own machine:
   hold nothing about the invited person, and the command cannot tell a name
   from a note: `asha-rao` passes its check. Use `pilot-1`, `batch-2`.
 
+### Counting the members
+
+The pilot is for at most ten members besides the founder (decision 1 of
+`add-terms-and-privacy-notice`), so at most eleven accounts in all.
+`members:count` (decided by the founder on 2026-12-01) is run before each
+invitation and prints four lines of numbers:
+
+```
+Accounts: 4, of which suspended: 1. Suspended accounts and the founder’s own count.
+Open invitations: 2. These were created in the last 14 days and are not used, revoked or expired.
+Accounts, plus open invitations, plus the one about to be created: 7. The limit is 11: ten members besides the founder, and the founder’s own account.
+One more invitation fits the limit.
+```
+
+or, on the last line, `One more invitation does NOT fit the limit. Do not
+create it.` An open invitation is one that could still create an account:
+not used, not revoked, not expired (`INVITATION_LIFETIME_DAYS` in
+`@app/contract`, 14). A used invitation is not counted, since its account
+is. The limit is `PILOT_ACCOUNT_LIMIT` in `src/modules/operator/count.ts`.
+
+- **Numbers only.** No address, code, label or identifier is printed or
+  logged.
+- **Read-only.** Both counts are read in one read-only transaction, so they
+  are of the same moment; nothing is changed or recorded.
+- It takes nothing after its name and asks for nothing. It exits 0 whether
+  or not one more invitation fits; the last line is the answer.
+- It reads `DATABASE_URL` and nothing else, so on the server it runs in the
+  `operator` container like `data:purge`.
+
+**`invite:create` holds itself to the same limit.** When the accounts, plus
+the open invitations, plus the invitations asked for, would be more than
+`PILOT_ACCOUNT_LIMIT`, it creates none of them, exits 1 and says so in one
+line, on standard error, of numbers only:
+
+```
+Nothing was created: it would pass the pilot’s limit. Accounts: 6, open invitations: 2, asked for: 4, in all: 12. The limit is 11. 3 more invitations fit.
+```
+
+(`No more invitations fit.` or `1 more invitation fits.` at the end when
+that is so.) It counts as `members:count` does, so a suspended account
+counts and a used, revoked or expired invitation does not. A count that
+does not all fit is refused whole: `--count 4` with room for 3 creates
+nothing. No option overrides it; a place is freed by revoking an open
+invitation, by one expiring, or by an account being deleted.
+
+- **It counts before it asks anything**, so that the founder is not asked
+  for `FOUNDER` (below) for an invitation that will be refused: at the
+  limit it prints neither the drafts' explanation nor the question.
+- **It counts again where it creates**, in the one transaction that
+  inserts the invitations (`withinThePilotLimit` in
+  `src/modules/operator/count.ts`). The transaction first takes a
+  transaction-level advisory lock, held until it commits, so two runs that
+  overlap count one after the other: the second sees what the first
+  created and is refused if it no longer fits. A place taken while the
+  founder was typing `FOUNDER` is therefore still caught.
+- **The two counts are two statements** in that transaction, at
+  READ COMMITTED (a repeatable-read snapshot would be taken by the lock's
+  own statement, before the wait). The invitations are counted first, so a
+  sign-up that commits between the two is counted twice rather than not at
+  all: the count can be one too high for that instant, never too low.
+- **Its refusal prints no address, code, label or identifier**, logs
+  nothing and changes nothing. `test/invitation-limit.test.ts` holds all of
+  this, overlapping runs included.
+
+Counting first with `members:count` is still worth doing: it says where the
+count stands before you choose how many to create.
+
 ### Nobody is invited on a draft
 
 While the documents are not published, `invite:create` makes an invitation
@@ -894,7 +964,9 @@ these holds (`src/modules/operator/documents-gate.ts`):
   (`factsToConfirm` over the documents' fact identifiers).
 
 The API reads the documents' data for this; it is a server, and nothing of
-it reaches what members are sent. The command then prints a fixed
+it reaches what members are sent. Once an invitation fits the pilot's
+limit (above: at the limit it refuses first, and asks nothing), the command
+then prints a fixed
 explanation (`The documents are drafts / not yet published: only the
 founder may use an invitation now.` and two more lines), refuses
 `--count` above 1, and:
@@ -910,13 +982,23 @@ It prints nothing it did not print before, and nothing about anyone. Once
 the documents are published at the configured versions and every fact is
 confirmed, none of this happens: nothing has to be switched off.
 
+`invite:create --gate`, with nothing else, prints `founder-only: yes` or
+`founder-only: no` and creates nothing. The server's wrapper asks it before
+it runs `invite:create`, and when an invitation was made while the gate was
+on, writes one line to the system journal (`pilot-invitations`): the event
+`founder_only_invitation`, the count, and whether the founder said so with
+the word or the option. Never a code, a link or a label (the compliance
+review of task 3.6).
+
 ### Telling every member
 
 `members:notify` sends every member one email, to them alone, for each
 thing the terms and the privacy notice promise to tell members by email
-(task 5.1): `document-change`, `name-change`, `email-service-change`,
-`retention-change`, `company-takeover`, `pilot-ending`, `restore` (after
-which a deletion could not be repeated) and `breach`. `pnpm --filter
+(task 5.1): `document-change`, `name-change`, `company-takeover`,
+`pilot-ending`, `restore` (after which a deletion could not be repeated)
+and `breach`. A new email service or a changed period is a
+`document-change` of the privacy notice, whose change-log line says what
+is changing (the second review of task 3.6). `pnpm --filter
 @app/api members:notify` with no `--kind` lists what each takes;
 `deploy/RUNBOOK.md`, section 22, says when to send each.
 
@@ -925,17 +1007,39 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   sent it, the contact address and reply time. Plain text; the only links
   are the documents' pages (`DOCUMENT_TERMS_URL`,
   `DOCUMENT_PRIVACY_NOTICE_URL`). The operator gives typed values: dates,
-  which document, why a change comes sooner (`--sooner safety|law|company-failed`),
+  which document, why a change comes sooner (`--sooner safety|law|company-failed`,
+  and for the end of the pilot alone `pilot-cannot-continue`),
   a new name or a company's name held to the rule for `PRODUCT_NAME`. A
+  change to a document takes no date: it announces the version the service
+  is configured with (`DOCUMENT_TERMS_VERSION` or
+  `DOCUMENT_PRIVACY_NOTICE_VERSION`), takes effect on that version's
+  `effectiveDate` in `packages/i18n/src/documents/versions.ts`, and says
+  what is changing in its `whatChanged` line. It is refused for a draft (no
+  date), a version that needs members to agree again in the app, a
+  correction (sent to nobody) and a version the build does not hold. A
   breach notice takes two sentences, and a company taking over a postal
   address, each read from standard input (never the command line) and held
   to tight rules (`noticeTextProblem`: 20 to 400 characters, letters,
   digits and `. , ; : ' ( ) -`, ending with a full stop, no `@`, no web
   address); a refusal never repeats them. A date shorter than the notice
-  the documents promise (14 days for a change, 30 for a company or the end
-  of the pilot) is refused unless `--sooner` says why.
+  the documents promise (14 days for a change, a new name included, 30 for
+  a company or the end of the pilot) is refused unless `--sooner` says why.
+  The days are counted from the first day a notice of the same kind,
+  document and date was run, in any words, so that a run again on a later
+  day to reach those the first missed is not refused, and the refusal
+  never suggests `--sooner` as a way past it.
+  A new name is an ordinary change (decided by the founder on 2026-12-01):
+  `name-change` takes `--sooner` like `document-change`, and the email then
+  says why it comes sooner.
 - **Recipients**: every account, suspended ones included; one email each,
   never a shared list. No address is printed, logged or put in an error.
+  A breach notice also goes to every former member (decided by the founder
+  on 2026-12-01): one email to each address in a closed-account record not
+  yet past its time, the latest record where an address has several, and
+  none to an address that has an account again. Their email has its own
+  words (`notice.formerMember.*`, `notice.breach.formerMember.*`): what the
+  closed-account record holds, and no account to delete. They are counted
+  apart in what the command prints and in the record of the run.
 - **Confirmation**: `--dry-run` shows the email and the number of members
   and sends nothing. Otherwise, at a terminal it shows the email and asks
   for `SEND`; where it cannot ask, it needs `--confirmed`.
@@ -959,8 +1063,10 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   email company's free plan). Sign-in codes are not counted.
 - **Record**: each run that sends prints one log line, `member_notice_run`,
   with the notice's name (its kind, dates and a fingerprint of its words),
-  the kind, the dates, the three configured versions, whether it was the
-  first run, and the counts; never an address, a new name, a company or the
+  the kind, the dates, the version a document change announces, the three
+  configured versions, whether it was the first run, and the counts (for a
+  breach, `formerRecipients`, `formerSent`, `formerFailed`,
+  `formerUncertain` too); never an address, a new name, a company or the
   breach sentences. On the server the `notifier` container's output goes to
   the system journal under `pilot-notices`, kept as the API's lines are.
 - **Sending again**: the table `member_notice` holds, for each notice and
@@ -977,7 +1083,11 @@ which a deletion could not be repeated) and `breach`. `pnpm --filter
   (`Idempotency-Key`, a hash of the notice and the account identifier),
   which the email company honours for a day. The rows are kept with the
   account and deleted with it: the inventory item `account`
-  (`whichNoticesWeEmailedYou`), which the privacy notice lists.
+  (`whichNoticesWeEmailedYou`), which the privacy notice lists. The former
+  members of a breach notice have the same in `former_member_notice`, keyed
+  to the closed-account record and deleted with it; they are fixed at the
+  notice's first run with the members, so a member who was sent it and then
+  deleted their account is not sent it again as a former member.
 - Exit status 1 when any member was not reached; 3 from a dry run that
   found the same notice run before in other words.
 - The sender tells these answers apart by the status alone
@@ -1186,7 +1296,7 @@ another only through those exports, never through its tables.
 | `retention`            | Purging what is past its time, by calling each module in turn, and the schedule that does it inside the service every six hours, and again five minutes after a run that failed.                                                                       |
 | `shutdown`             | Stopping in order: the purge schedule ended, no new requests, background work finished, database closed.                                                                                                                                               |
 | `operator`             | The operator commands, reading the lines a command is given on standard input, whether an invitation may only be for the founder (`documents-gate.ts`), and `members:notify` (`notify.ts`).                                                            |
-| `member-notices`       | The `member_notice` table, the wording of each notice to every member from `@app/i18n/notices`, and sending one notice to every member once.                                                                                                           |
+| `member-notices`       | The `member_notice` and `former_member_notice` tables, the wording of each notice from `@app/i18n/notices`, and sending one notice to every member (and, for a breach, former member) once.                                                            |
 
 To add a route: add it to the contract (see the contract's README), write its
 handler in a module, add it to `openRoutes` or `memberRoutes` in `src/app.ts`

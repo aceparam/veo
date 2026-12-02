@@ -938,7 +938,7 @@ describe('the closed-account record', () => {
     expect(shown.joinedAt).toBe(testApp.clock.now().toISOString());
   });
 
-  it('is touched by one module only: nothing else in the service names the table', () => {
+  it('is written and deleted by one module only, and read only to send a breach notice to former members', () => {
     const source = fileURLToPath(new URL('../src', import.meta.url));
     const files: string[] = [];
     const walk = (directory: string) => {
@@ -955,9 +955,21 @@ describe('the closed-account record', () => {
       .filter((file) => /closedAccount\b|closed_account/.test(readFileSync(file, 'utf8')))
       .map((file) => file.slice(source.length + 1))
       .sort();
-    expect(naming).toEqual(['modules/accounts/index.ts', 'modules/accounts/schema.ts']);
+    // A breach notice also goes to every former member whose record is kept
+    // (decided by the founder on 2026-12-01): the module that sends notices
+    // reads the address and the identifier of a record still kept, and
+    // keeps which notice it sent with the record.
+    expect(naming).toEqual([
+      'modules/accounts/index.ts',
+      'modules/accounts/schema.ts',
+      'modules/member-notices/index.ts',
+      'modules/member-notices/schema.ts',
+    ]);
+    const notices = readFileSync(join(source, 'modules/member-notices/index.ts'), 'utf8');
+    expect(notices).not.toMatch(/(insert|update|delete)\(closedAccount\)/);
+    expect(notices.match(/from\(closedAccount\)/g)).toHaveLength(1);
 
-    // And in that module it is written and deleted, never read back.
+    // In the accounts module it is written and deleted, never read back.
     const accounts = readFileSync(join(source, 'modules/accounts/index.ts'), 'utf8');
     expect(accounts).toMatch(/insert\(closedAccount\)/);
     expect(accounts).toMatch(/delete\(closedAccount\)/);

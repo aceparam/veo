@@ -1,6 +1,6 @@
 import type { AcceptedAgreements, AccountResponse, AgreementKind } from '@app/contract';
 import { agreementKinds, CLOSED_ACCOUNT_RETENTION_DAYS } from '@app/contract';
-import { eq, lte } from 'drizzle-orm';
+import { count, eq, lte, sql } from 'drizzle-orm';
 
 import type { Db, Executor } from '../database/index.ts';
 import type { AppContext } from '../request-context/index.ts';
@@ -170,6 +170,23 @@ export async function setMemberStatus(
 }
 
 /**
+ * How many accounts there are, and how many of them are suspended: numbers
+ * and nothing else, for the operator's count against the pilot's limit
+ * (`members:count`). A closed account is not an account.
+ */
+export async function countMembers(
+  db: Executor,
+): Promise<{ readonly accounts: number; readonly suspended: number }> {
+  const [counted] = await db
+    .select({
+      accounts: count(),
+      suspended: count(sql`case when ${member.status} = 'suspended' then 1 end`),
+    })
+    .from(member);
+  return { accounts: counted?.accounts ?? 0, suspended: counted?.suspended ?? 0 };
+}
+
+/**
  * Deletes a member, leaving the closed-account record: the address, the
  * dates of joining and deletion, and the agreements, to be deleted in its
  * turn 180 days later. The record does not carry the member's identifier.
@@ -205,8 +222,8 @@ export async function closeAccount(db: Executor, memberId: string, now: Date): P
 
 /**
  * Deletes closed-account records whose 180 days are over. Returns how many.
- * This and `closeAccount` are the only code that touches those records;
- * nothing reads them.
+ * This and `closeAccount` are the only code that writes those records; only
+ * `member-notices` reads them, for a breach notice to former members.
  */
 export async function purgeClosedAccounts(db: Executor, now: Date): Promise<number> {
   const deleted = await db

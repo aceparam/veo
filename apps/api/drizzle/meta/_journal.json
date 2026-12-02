@@ -15,6 +15,13 @@
       "when": 1796136303711,
       "tag": "0001_member_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796167268051,
+      "tag": "0002_former_member_notices",
+      "breakpoints": true
     }
   ]
 }

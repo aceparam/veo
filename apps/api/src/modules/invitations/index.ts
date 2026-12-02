@@ -3,7 +3,7 @@ import {
   INVITATION_LIFETIME_DAYS,
   INVITATION_RETENTION_DAYS,
 } from '@app/contract';
-import { and, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, count, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 
 import type { Clock } from '../clock/index.ts';
 import type { Db, Executor } from '../database/index.ts';
@@ -98,6 +98,17 @@ export async function findUsableInvitation(
     .where(and(eq(invitation.codeHash, hashSecret(code)), usableAt(now)))
     .limit(1);
   return found ?? null;
+}
+
+/**
+ * How many invitations could still create an account at `now`: not used,
+ * not revoked, not expired. Each was created less than
+ * `INVITATION_LIFETIME_DAYS` ago. A number and nothing else, for the
+ * operator's count against the pilot's limit (`members:count`).
+ */
+export async function countUsableInvitations(db: Executor, now: Date): Promise<number> {
+  const [counted] = await db.select({ invitations: count() }).from(invitation).where(usableAt(now));
+  return counted?.invitations ?? 0;
 }
 
 /**

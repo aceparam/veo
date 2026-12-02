@@ -21,6 +21,7 @@ import {
   UNREACHABLE_DATABASE_URL,
 } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema, testDatabaseUrl } from './support/database.ts';
+import { TEST_HISTORY } from './support/documents.ts';
 import { startEncryptedDatabase } from './support/encrypted-database.ts';
 import { documentEnvironment, serviceEnvironment } from './support/environment.ts';
 import type { CallOptions } from './support/flows.ts';
@@ -225,10 +226,11 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       },
       sender: testApp.emails,
       dailyAllowance: 100,
+      history: TEST_HISTORY,
     };
     const notify = (args: string[], input?: string) =>
       runCommand(testApp, ['members:notify', ...args], input, { notices });
-    const change = ['--kind', 'document-change', '--document', 'terms', '--date', '2026-12-20'];
+    const change = ['--kind', 'document-change', '--document', 'terms'];
     testApp.emails.failWith(new EmailDeliveryError('refused'));
     const noticeRuns = [await notify([...change, '--confirmed'])];
     testApp.emails.failWith(new Error(`550 mailbox ${ASHA} is unavailable`));
@@ -253,10 +255,31 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     expect(noticeLines).toContain('Sent: 0. Not sent: 0. No answer, so not known: 2.');
     expect(noticeLines).toContain('Sent: 2. Not sent: 0. No answer, so not known: 0.');
 
+    // The operator counts the accounts and the open invitations before
+    // inviting anyone: counts only, never an address, a code, a label or an
+    // identifier; and, by mistake, with an address typed after it.
+    const counted = [
+      await runCommand(testApp, ['members:count']),
+      await runCommand(testApp, ['members:count', RAVI]),
+    ];
+    expect(counted.map((command) => command.exitCode)).toEqual([0, 1]);
+    expect(counted[0]?.printed.join('\n')).toMatch(/^Accounts: \d+, of which suspended: \d+\./);
+    const identifiers = await db.execute<{ id: string }>(
+      sql`select id::text as id from member union all select id::text from invitation`,
+    );
+    expect(identifiers.rows.length).toBeGreaterThan(2);
+    for (const command of counted) {
+      const printed = [...command.printed, ...command.complaints, ...command.asked].join('\n');
+      for (const { id } of identifiers.rows) expect(printed).not.toContain(id);
+      expect(printed).not.toContain('pilot-1');
+      expect(printed).not.toContain('@');
+    }
+
     // The operator suspends, restores, ends sessions and deletes, with the
     // address on standard input; and, by mistake, with it on the command line.
     const commands = [
       ...noticeRuns,
+      ...counted,
       await runCommand(testApp, ['account:suspend'], RAVI),
       await runCommand(testApp, ['account:restore'], RAVI),
       await runCommand(testApp, ['account:end-sessions'], RAVI),
@@ -272,9 +295,9 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       await runCommand(testApp, ['data:purge']),
       revoked,
     ];
-    expect(commands.slice(noticeRuns.length).map((command) => command.exitCode)).toEqual([
-      0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0,
-    ]);
+    expect(
+      commands.slice(noticeRuns.length + counted.length).map((command) => command.exitCode),
+    ).toEqual([0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0]);
 
     // Deleting an account: a wrong code, a sign-in code, then the right one.
     await record.call('requestAccountDeletionCode', { client: asBrowser });
@@ -286,6 +309,40 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     await record.call('account', { client: asBrowser });
     await record.call('deleteAccount', { client: asBrowser, body: { code: deletion } });
     await testApp.settle();
+
+    // A breach notice, which also goes to every former member whose
+    // closed-account record is kept (decided by the founder on 2026-12-01):
+    // refused once, then with no answer for an address that the failure
+    // names, then sent, then sent again to those not known.
+    const breach = ['--kind', 'breach', '--date', '2026-12-01'];
+    const breachWords =
+      'an email with every address was sent to the wrong place.\nWe have asked for it to be deleted and are finding out more.';
+    const closed = await db.execute<{ email: string }>(sql`select email from closed_account`);
+    expect(closed.rows.map((row) => row.email)).toEqual(expect.arrayContaining([RAVI, ASHA]));
+    testApp.emails.failWith(new EmailDeliveryError('refused'));
+    const formerRuns = [await notify([...breach, '--confirmed'], breachWords)];
+    testApp.emails.failWith(new Error(`550 mailbox ${RAVI} and ${ASHA} are unavailable`));
+    formerRuns.push(await notify([...breach, '--confirmed'], breachWords));
+    testApp.emails.failWith(null);
+    formerRuns.push(
+      await notify([...breach, '--dry-run'], breachWords),
+      await notify([...breach, '--confirmed', '--include-uncertain'], breachWords),
+    );
+    expect(formerRuns.map((run) => run.exitCode)).toEqual([1, 1, 0, 0]);
+    const formerLines = formerRuns.flatMap((run) => [...run.printed, ...run.complaints]);
+    expect(formerLines.join('\n')).toMatch(/To former members: sent: 0\. Not sent: [1-9]/);
+    expect(formerLines.join('\n')).toMatch(/To former members: sent: [1-9]\d*\. Not sent: 0\./);
+    const toFormer = testApp.emails.sent.filter((sent) =>
+      sent.text.startsWith('This is a message to every member and former member'),
+    );
+    expect(toFormer.map((sent) => sent.to)).toEqual(expect.arrayContaining([RAVI, ASHA]));
+    for (const sent of toFormer) {
+      // One recipient, and nobody else's address in the words.
+      for (const other of [RAVI, ASHA, STRANGER].filter((address) => address !== sent.to)) {
+        expect(sent.text).not.toContain(other);
+      }
+    }
+    commands.push(...formerRuns);
 
     // The journey really happened: accounts were made and one was deleted.
     const statuses = record.answers.map((answer) => `${answer.name} ${answer.status}`);
