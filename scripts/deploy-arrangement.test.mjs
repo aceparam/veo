@@ -297,9 +297,50 @@ describe("the server's scripts", () => {
     assert.doesNotMatch(operator, /email-service-change|retention-change/);
     assert.match(
       operator,
-      /\^\(document-change\|name-change\|company-takeover\|pilot-ending\|restore\|breach\)\$/,
+      /\^\(document-change\|name-change\|company-takeover\|pilot-ending\|restore\|breach\|rules-reminder\)\$/,
     );
     assert.match(operator, /\^\(safety\|law\|company-failed\|pilot-cannot-continue\)\$/);
+  });
+
+  it('the operator wrapper takes the profile commands with the reasons the API takes, the address on standard input, a word first, and records the action and reason alone', () => {
+    const operator = readFileSync(path.join(directory, 'operator'), 'utf8');
+    // The reasons are the API's list, with hyphens; hiding also takes under-review.
+    const schema = read('apps/api/src/modules/profiles/schema.ts');
+    const listed = /export const removalReasons = \[([^\]]*)\]/.exec(schema)?.[1] ?? '';
+    const reasons = [...listed.matchAll(/'([a-z_]+)'/g)].map(([, name]) =>
+      name.replaceAll('_', '-'),
+    );
+    assert.ok(reasons.length >= 8);
+    assert.match(operator, new RegExp(`^ {4}reasons='${reasons.join('\\|')}'$`, 'm'));
+    assert.match(
+      operator,
+      /if \[\[ "\$command" == profile:hide \]\]; then reasons="\$reasons\|under-review"; fi/,
+    );
+    assert.match(
+      operator,
+      /\[\[ \$# -eq 2 && "\$1" == --reason && "\$2" =~ \^\(\$reasons\)\$ \]\] \|\| usage/,
+    );
+    // The address is asked for, then the word, and only then is the command run.
+    const asked = operator.indexOf(
+      `ask "Email address of the account, or the profile's address: "`,
+    );
+    const word = operator.indexOf('ask "Type $word in capital letters');
+    const ran = operator.indexOf(
+      `printf '%s\\n' "$target" | run "$command" "\${options[@]}" --confirmed`,
+    );
+    assert.ok(asked !== -1 && asked < word && word < ran);
+    assert.match(operator, /if \[\[ "\$REPLY_LINE" != "\$word" \]\]; then/);
+    // The journal line: fixed words and the checked reason, or the count.
+    assert.match(operator, /systemd-cat --identifier="\$\{COMPOSE_PROJECT_NAME\}-profiles"/);
+    const records = operator.split('\n').filter((line) => line.includes('journal_profiles "'));
+    assert.equal(records.length, 3);
+    for (const line of records) assert.doesNotMatch(line, /target|REPLY_LINE|address/);
+    assert.match(operator, /'\{"event":"%s","reason":"%s"\}' "\$action" "\$profile_reason"/);
+    assert.match(
+      operator,
+      /'\{"event":"profile_agreements_cleared","count":%s\}' "\$\{BASH_REMATCH\[1\]\}"/,
+    );
+    assert.match(operator, /if \[\[ "\$REPLY_LINE" != CLEAR \]\]; then/);
   });
 
   it('the scripts share one ending for the database address, which the deploy script insists on', () => {
@@ -1773,11 +1814,12 @@ describe('the workflows', () => {
       /assert\.notEqual\(\n\s+process\.env\.ARRANGEMENT_REQUIRE_JOURNAL,\n\s+'1',/,
     );
     assert.equal(tests.match(/\bt\.skip\(/g)?.length, 1, 'a test is skipped some other way');
-    // Its definition, and the five tests about the journal: the API's lines,
+    // Its definition, and the six tests about the journal: the API's lines,
     // their outliving the container, the record of a notice's run, the
-    // record of a breach notice's run with its former members, and the
-    // record of an invitation made under the founder-only gate.
-    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 6);
+    // record of a breach notice's run with its former members, the record
+    // of an invitation made under the founder-only gate, and the records of
+    // the profile commands.
+    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 7);
     assert.match(jobOf(ci, 'arrangement'), /pnpm --filter @app\/member test:one-origin$/m);
     assert.match(jobOf(ci, 'arrangement-webkit'), /PLAYWRIGHT_WEBKIT: '1'/);
   });

@@ -303,6 +303,20 @@ export function membersWithProfileAgreement(
     );
 }
 
+/**
+ * Deletes every member's profile agreement, and returns how many there
+ * were. The restore procedure runs it (`profiles:clear-agreements`) before
+ * the service reopens, so that after a database restore no profile is shown
+ * until its member checks it and agrees again. The profiles stay.
+ */
+export async function clearProfileAgreements(db: Executor): Promise<number> {
+  const deleted = await db
+    .delete(agreement)
+    .where(eq(agreement.kind, 'profile_shown_to_members'))
+    .returning({ memberId: agreement.memberId });
+  return deleted.length;
+}
+
 /** Withdraws the profile agreement: deleting a profile deletes it. */
 export async function deleteProfileAgreement(db: Executor, memberId: string): Promise<void> {
   await db

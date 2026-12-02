@@ -7,6 +7,9 @@
 #   pilot-operator data:purge
 #   pilot-operator members:count
 #   pilot-operator members:notify --kind K [options] [--dry-run] [--include-uncertain] [--new-wording]
+#   pilot-operator profile:hide --reason R | profile:remove --reason R
+#   pilot-operator profile:show | profile:delete
+#   pilot-operator profiles:clear-agreements
 #
 # `data:purge` and `members:count` take nothing after them and ask for
 # nothing.
@@ -66,6 +69,25 @@
 # again: on a terminal this script then asks for the word AGAIN after SEND;
 # where nobody can be asked, it needs `--new-wording`.
 #
+# THE PROFILE COMMANDS (add-member-profiles, task 2.6) act on one profile,
+# named by its member's email address or by the profile's own address (the
+# one "Report this profile" sends), which this script asks for, as it asks
+# for an email address, and hands over on standard input. `--reason` is one
+# of a fixed list: the rules of the terms' "Profiles" section and a court's
+# or an authority's order, and for hiding also `under-review`, which names no
+# rule. This script then asks for a word (HIDE, SHOW, REMOVE or DELETE) and
+# only then runs the command, with --confirmed. The command prints the email
+# for the founder to send to the member; it goes to this terminal and
+# nowhere else. When the command succeeds, this script writes one line to the
+# system journal (`journalctl -t pilot-profiles`): the action and the reason,
+# never an address or anything the profile says.
+#
+# `profiles:clear-agreements` is a step of the restore procedure: it deletes
+# every member's agreement to show their profile, so that no profile is
+# shown until its member checks it and agrees again. It takes nothing, asks
+# for the word CLEAR, prints the count, and writes the count to the journal
+# under the same name.
+#
 # NOTHING IS RUN, and nothing is asked for, while the file of the stored
 # database address is not what `pilot-set-secret` writes: a file edited by
 # hand could send a command to another database, or without the check of the
@@ -93,9 +115,19 @@ Usage:
       --kind pilot-ending --date D [--sooner R|pilot-cannot-continue]
       --kind restore --date D --since D
       --kind breach --date D
+      --kind rules-reminder --date D       (every three months while profiles are on)
       D is a date such as 2026-12-20. R is safety, law or company-failed.
       A document change takes its date from the configured version.
       A breach notice also goes to every former member whose record is kept.
+  pilot-operator profile:hide --reason R|under-review
+  pilot-operator profile:show
+  pilot-operator profile:remove --reason R
+  pilot-operator profile:delete
+      R is about-someone-else, presents-as-someone-else, false-or-misleading,
+      accuses-or-insults, contact-details-link-or-another-person,
+      former-employer-agreement, abusive-threatening-or-unlawful,
+      prohibited-content or court-or-authority-order.
+  pilot-operator profiles:clear-agreements
 
 An email address, an invitation code or an invitation's label is never
 typed after the command: you are asked for it. `--label` takes nothing after
@@ -103,7 +135,9 @@ it. While the documents are drafts, invite:create makes one invitation, for
 the founder alone, and asks you to type FOUNDER. members:notify shows the
 email and asks you to type SEND before it sends anything, and AGAIN as well
 when the same notice went out before in other words; a breach notice's
-sentences and a company's address are asked for.
+sentences and a company's address are asked for. The profile commands ask
+for the email address of the account or the profile's address, then for a
+word (HIDE, SHOW, REMOVE, DELETE); profiles:clear-agreements asks for CLEAR.
 USAGE
   exit 2
 }
@@ -148,6 +182,7 @@ count_given=''
 notice_lines=()
 notice_dry_run=0
 notice_new_wording=0
+profile_reason=''
 case "$command" in
   invite:create)
     # Neither option is followed by anything that could name a person: a
@@ -190,7 +225,7 @@ case "$command" in
       case "$1" in
         --kind)
           [[ $# -ge 2 ]] || usage
-          [[ "$2" =~ ^(document-change|name-change|company-takeover|pilot-ending|restore|breach)$ ]] || usage
+          [[ "$2" =~ ^(document-change|name-change|company-takeover|pilot-ending|restore|breach|rules-reminder)$ ]] || usage
           kind="$2"
           options+=("$1" "$2")
           shift 2
@@ -232,6 +267,18 @@ case "$command" in
     done
     [[ -n "$kind" ]] || usage
     ;;
+  profile:hide | profile:remove)
+    # One option, followed by one of a fixed list of words.
+    reasons='about-someone-else|presents-as-someone-else|false-or-misleading|accuses-or-insults|contact-details-link-or-another-person|former-employer-agreement|abusive-threatening-or-unlawful|prohibited-content|court-or-authority-order'
+    if [[ "$command" == profile:hide ]]; then reasons="$reasons|under-review"; fi
+    [[ $# -eq 2 && "$1" == --reason && "$2" =~ ^($reasons)$ ]] || usage
+    profile_reason="$2"
+    options+=("$1" "$2")
+    shift 2
+    needs=profile
+    ;;
+  profile:show | profile:delete) needs=profile ;;
+  profiles:clear-agreements) needs=clear ;;
   data:purge | members:count) ;;
   invite:revoke) needs=code ;;
   account:suspend | account:restore | account:end-sessions | account:delete) needs=address ;;
@@ -387,9 +434,52 @@ if [[ "$command" == invite:create ]]; then
   exit "$created"
 fi
 
+# The line the system journal keeps of a profile command: fixed words, the
+# action and the reason, written straight to the journal's own socket.
+journal_profiles() {
+  printf '%s\n' "$1" | systemd-cat --identifier="${COMPOSE_PROJECT_NAME}-profiles" ||
+    echo "WARNING: the line that records this could not be written to the system journal. Write the date and what was done in the private request list." >&2
+}
+
 case "$needs" in
   '')
     run "$command" < /dev/null
+    ;;
+  profile)
+    ask "Email address of the account, or the profile's address: "
+    target="$REPLY_LINE"
+    case "$command" in
+      profile:hide) word=HIDE action=profile_hidden ;;
+      profile:show) word=SHOW action=profile_shown ;;
+      profile:remove) word=REMOVE action=profile_removed ;;
+      profile:delete) word=DELETE action=profile_deleted_on_request ;;
+    esac
+    ask "Type $word in capital letters to go on, or anything else to stop: "
+    if [[ "$REPLY_LINE" != "$word" ]]; then
+      echo "Stopped. Nothing was changed." >&2
+      exit 1
+    fi
+    printf '%s\n' "$target" | run "$command" "${options[@]}" --confirmed
+    if [[ -n "$profile_reason" ]]; then
+      journal_profiles "$(printf '{"event":"%s","reason":"%s"}' "$action" "$profile_reason")"
+    else
+      journal_profiles "$(printf '{"event":"%s"}' "$action")"
+    fi
+    ;;
+  clear)
+    echo "This deletes every member's agreement to show their profile. No profile is shown until its member agrees again." >&2
+    ask 'Type CLEAR in capital letters to go on, or anything else to stop: '
+    if [[ "$REPLY_LINE" != CLEAR ]]; then
+      echo "Stopped. Nothing was changed." >&2
+      exit 1
+    fi
+    cleared="$(run "$command" --confirmed < /dev/null)"
+    printf '%s\n' "$cleared"
+    if [[ "$cleared" =~ ^Profile\ agreements\ cleared:\ ([0-9]+)\.$ ]]; then
+      journal_profiles "$(printf '{"event":"profile_agreements_cleared","count":%s}' "${BASH_REMATCH[1]}")"
+    else
+      echo "WARNING: the count could not be read, so it was not written to the system journal. Write the date in the private request list." >&2
+    fi
     ;;
   code)
     ask 'Invitation code or link (not shown while you type): ' hidden

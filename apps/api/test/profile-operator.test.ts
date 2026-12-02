@@ -6,6 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { findMemberByEmail, setMemberStatus } from '../src/modules/accounts/index.ts';
 import {
+  CLEAR_WORD,
   operatorCommands,
   PROFILE_CONFIRMATION_WORDS,
   profileCommands,
@@ -183,11 +184,10 @@ describe('profile:hide and profile:show', () => {
     expect(hidden.printed.join('\n')).toContain(email.text);
     // Given the profile's address, it says where to send it: the one address it prints.
     expect(hidden.printed).toContain(`To: ${owner.email}`);
-    expect(everything(hidden).match(/\S+@\S+/g)).toEqual([
-      owner.email,
-      `${TEST_CONTACT.email}.`,
-    ]);
-    expect(hidden.printed.join('\n')).toMatch(/unless a law or an order forbids telling the member/);
+    expect(everything(hidden).match(/\S+@\S+/g)).toEqual([owner.email, `${TEST_CONTACT.email}.`]);
+    expect(hidden.printed.join('\n')).toMatch(
+      /unless a law or an order forbids telling the member/,
+    );
     expectNoProfileText(hidden);
   });
 
@@ -250,7 +250,11 @@ describe('profile:hide and profile:show', () => {
   it('keeps a profile hidden while its account is suspended and after it is restored', async () => {
     const testApp = createTestApp(ON);
     const { owner, viewer, profile } = await profileAndViewer(testApp);
-    await command(testApp, ['profile:hide', '--reason', 'under-review', '--confirmed'], owner.email);
+    await command(
+      testApp,
+      ['profile:hide', '--reason', 'under-review', '--confirmed'],
+      owner.email,
+    );
     const member = await findMemberByEmail(db, owner.email);
     await setMemberStatus(db, member?.id ?? '', 'suspended');
     await setMemberStatus(db, member?.id ?? '', 'active');
@@ -272,9 +276,9 @@ describe('profile:remove', () => {
     expect(removed).toMatchObject({ exitCode: 0, complaints: [] });
     expect(await seen(testApp, viewer, profile.id)).toEqual({ listed: false, status: 404 });
     expect(await rows(sql`select * from profile`)).toEqual([]);
-    expect(await rows(sql`select * from agreement where kind = 'profile_shown_to_members'`)).toEqual(
-      [],
-    );
+    expect(
+      await rows(sql`select * from agreement where kind = 'profile_shown_to_members'`),
+    ).toEqual([]);
     // The account stays, and its member can make a new profile.
     expect(await json(await call(testApp, 'profile', { client: owner.client }))).toEqual({
       profile: null,
@@ -282,7 +286,7 @@ describe('profile:remove', () => {
 
     const copies = await rows(sql`select * from removed_profile`);
     expect(copies).toHaveLength(1);
-    const [copy] = copies as Record<string, unknown>[];
+    const [copy] = copies;
     expect(Object.keys(copy ?? {}).sort()).toEqual(
       [
         'id',
@@ -400,9 +404,9 @@ describe('profile:delete', () => {
     expect(await seen(testApp, viewer, profile.id)).toEqual({ listed: false, status: 404 });
     expect(await rows(sql`select * from profile`)).toEqual([]);
     expect(await rows(sql`select * from removed_profile`)).toEqual([]);
-    expect(await rows(sql`select * from agreement where kind = 'profile_shown_to_members'`)).toEqual(
-      [],
-    );
+    expect(
+      await rows(sql`select * from agreement where kind = 'profile_shown_to_members'`),
+    ).toEqual([]);
     expect(deleted.printed).toContain(`Subject: ${noticesEn['notice.profile.deleted.subject']}`);
     expect(deleted.printed).toContain(noticesEn['notice.profile.deleted.what']);
     expectNoProfileText(deleted);
@@ -465,12 +469,6 @@ describe('what every profile command refuses', () => {
         expect(said).not.toContain(address);
         expect(said).not.toMatch(/opmarker/i);
       }
-      const shown =
-        name === 'profile:show'
-          ? // Showing a profile that is not hidden is refused too.
-            1
-          : 0;
-      void shown;
     }
     expect(await rows(sql`select * from profile`)).toEqual(before);
     expect(await rows(sql`select * from removed_profile`)).toEqual([]);
@@ -494,11 +492,88 @@ describe('what every profile command refuses', () => {
   });
 });
 
+describe('profiles:clear-agreements (the restore procedure)', () => {
+  it('deletes every profile agreement, keeps every profile and the other agreements, prints only the count, and shows no profile until its member agrees again', async () => {
+    const testApp = createTestApp(ON);
+    const first = await profileAndViewer(testApp);
+    const second = await profileAndViewer(testApp);
+    const otherAgreements = await rows(
+      sql`select * from agreement where kind <> 'profile_shown_to_members' order by member_id, kind`,
+    );
+
+    const cleared = await command(testApp, ['profiles:clear-agreements', '--confirmed']);
+    expect(cleared).toMatchObject({
+      exitCode: 0,
+      complaints: [],
+      printed: ['Profile agreements cleared: 2.'],
+    });
+    expect(
+      await rows(sql`select * from agreement where kind = 'profile_shown_to_members'`),
+    ).toEqual([]);
+    expect(
+      await rows(
+        sql`select * from agreement where kind <> 'profile_shown_to_members' order by member_id, kind`,
+      ),
+    ).toEqual(otherAgreements);
+    expect(await rows(sql`select id from profile`)).toHaveLength(2);
+    expect(await seen(testApp, first.viewer, second.profile.id)).toEqual({
+      listed: false,
+      status: 404,
+    });
+    // Once its member agrees again, it is shown.
+    expect(
+      (
+        await call(testApp, 'saveProfile', {
+          client: second.owner.client,
+          body: { agreement: AGREEMENT },
+        })
+      ).status,
+    ).toBe(200);
+    expect(await seen(testApp, first.viewer, second.profile.id)).toEqual({
+      listed: true,
+      status: 200,
+    });
+
+    // Run again, there is nothing left but the one just given.
+    const again = await command(testApp, ['profiles:clear-agreements', '--confirmed']);
+    expect(again.printed).toEqual(['Profile agreements cleared: 1.']);
+  });
+
+  it('asks for the word, or needs --confirmed, takes nothing else, and changes nothing otherwise', async () => {
+    const testApp = createTestApp(ON);
+    await profileAndViewer(testApp);
+    const refused = [
+      await command(testApp, ['profiles:clear-agreements']),
+      await command(testApp, ['profiles:clear-agreements'], 'clear', { interactive: true }),
+      await command(testApp, ['profiles:clear-agreements', '--all']),
+      await command(testApp, ['profiles:clear-agreements', 'asha@example.com', '--confirmed']),
+    ];
+    expect(refused.map((result) => result.exitCode)).toEqual([1, 1, 1, 1]);
+    for (const result of refused) {
+      expect(result.printed).toEqual([]);
+      expect(everything(result)).not.toContain('asha@example.com');
+    }
+    expect(refused[1]?.asked[0]).toMatch(new RegExp(`Type ${CLEAR_WORD} in capital letters`));
+    expect(
+      await rows(sql`select * from agreement where kind = 'profile_shown_to_members'`),
+    ).toHaveLength(1);
+
+    const asked = await command(testApp, ['profiles:clear-agreements'], CLEAR_WORD, {
+      interactive: true,
+    });
+    expect(asked.printed).toEqual(['Profile agreements cleared: 1.']);
+  });
+});
+
 describe('members:count', () => {
   it('counts the profiles and the hidden ones, and nothing they say', async () => {
     const testApp = createTestApp(ON);
     const { owner } = await profileAndViewer(testApp);
-    await command(testApp, ['profile:hide', '--reason', 'under-review', '--confirmed'], owner.email);
+    await command(
+      testApp,
+      ['profile:hide', '--reason', 'under-review', '--confirmed'],
+      owner.email,
+    );
     const counted = await command(testApp, ['members:count']);
     expect(counted.printed.at(-1)).toBe('Profiles: 1, of which hidden: 1.');
     expectNoProfileText(counted);

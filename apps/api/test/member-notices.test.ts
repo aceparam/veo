@@ -1279,9 +1279,11 @@ describe('the reminder of the rules for profiles (add-member-profiles)', () => {
     );
     expect(
       (await run(['--kind', 'rules-reminder', '--date', '2099-01-01', '--dry-run'])).complaints,
-    ).toEqual(['--date is the day this round of reminders began, today or earlier. Nothing was sent.']);
-    expect(
-      (await run([...REMINDER, '--sooner', 'law', '--dry-run'])).complaints.join(''),
-    ).toMatch(/does not take --sooner/);
+    ).toEqual([
+      '--date is the day this round of reminders began, today or earlier. Nothing was sent.',
+    ]);
+    expect((await run([...REMINDER, '--sooner', 'law', '--dry-run'])).complaints.join('')).toMatch(
+      /does not take --sooner/,
+    );
   });
 });

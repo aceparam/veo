@@ -31,6 +31,8 @@ export const messagePlaceholders: Partial<Record<MessageKey, readonly string[]>>
   'member.account.agreements.profileWhen': ['date', 'terms', 'privacyNotice'],
   'member.profile.error.tooLong': ['max'],
   'member.profile.error.year': ['earliest', 'latest'],
+  'member.profile.agreement.removedKept': ['days'],
+  'member.memberProfile.reportAddress': ['contactAddress'],
   'member.members.count.many': ['count'],
   'member.members.entry.yearLeft': ['year'],
   'member.deleteAccount.kept': ['days'],

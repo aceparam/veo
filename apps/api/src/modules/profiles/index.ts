@@ -403,8 +403,7 @@ export function createMemberHandler(
 
 /** Which profile an operator's command is about: by its member's email address, or by its id. */
 export type ProfileTarget =
-  | { readonly by: 'email'; readonly email: string }
-  | { readonly by: 'id'; readonly id: string };
+  { readonly by: 'email'; readonly email: string } | { readonly by: 'id'; readonly id: string };
 
 /** A profile an operator's command acts on, with its member's row locked. */
 export interface ProfileForOperator {

@@ -239,6 +239,7 @@ describe('asking for a code', () => {
       'delete invitation',
       'delete account_event',
       'delete closed_account',
+      'delete removed_profile',
       'select member',
     ]);
     expect(tables(newcomer)).toEqual([...tables(member), 'select invitation']);

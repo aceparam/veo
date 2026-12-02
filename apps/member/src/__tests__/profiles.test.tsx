@@ -109,6 +109,15 @@ describe(`profiles on ${testPlatform}`, () => {
       expect(screen.getByText(t('member.profile.yearLeft.advice'))).toBeOnTheScreen();
       expect(t('member.profile.yearLeft.advice')).toMatch(/^Optional\./);
       expect(agreementBox()).not.toBeChecked();
+      // Before the box: the copy kept of a removed profile, and both documents.
+      expect(
+        screen.getByText(t('member.profile.agreement.removedKept', { days: 180 })),
+      ).toBeOnTheScreen();
+      expect(link(t('member.profile.agreement.rulesLink'))).toBeOnTheScreen();
+      expect(link(t('member.profile.agreement.noticeLink'))).toBeOnTheScreen();
+      expect(t('member.profile.agreement.label')).toMatch(
+        /^I agree to the rules for profiles in the terms, and that .+ may store my profile and show it to every signed-in member, as the privacy notice says\.$/,
+      );
     });
 
     it('"Saving without agreeing": saves nothing, marks the box, and keeps what was typed', async () => {
@@ -390,6 +399,12 @@ describe(`profiles on ${testPlatform}`, () => {
       const opened = openUrlSpy().mockResolvedValue(undefined);
       await user().press(link(t('member.memberProfile.report')));
       expect(opened).toHaveBeenCalledWith('mailto:help@example.com?body=%2Fmembers%2Fp-3');
+      // And the address as text, for a phone with no mail app.
+      expect(
+        screen.getByText(
+          t('member.memberProfile.reportAddress', { contactAddress: 'help@example.com' }),
+        ),
+      ).toBeOnTheScreen();
     });
 
     it('"Back from a profile": shows the list again without loading it again', async () => {

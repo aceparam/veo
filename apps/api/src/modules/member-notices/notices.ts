@@ -192,8 +192,7 @@ export function renderNotice(
     pilotEndNoticeDays: statedNumbers.pilotEndNoticeDays,
   };
   const needed = documentAddressNeeded(request);
-  const address =
-    needed === null || needed === 'both' ? '' : context.documentAddresses?.[needed];
+  const address = needed === null || needed === 'both' ? '' : context.documentAddresses?.[needed];
   if (address === undefined || (needed === 'both' && context.documentAddresses === null)) {
     throw new Error('The notice needs a document address.');
   }
@@ -279,7 +278,9 @@ export function renderNotice(
       break;
     case 'rules-reminder': {
       // Checked above: both addresses are there.
-      const addresses = context.documentAddresses as NonNullable<NoticeContext['documentAddresses']>;
+      const addresses = context.documentAddresses as NonNullable<
+        NoticeContext['documentAddresses']
+      >;
       subject = t('notice.rulesReminder.subject');
       body = [
         t('notice.rulesReminder.what'),

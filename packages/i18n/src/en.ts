@@ -223,9 +223,17 @@ export const en = {
   'member.profile.yearLeft.label': 'Year you left',
   'member.profile.yearLeft.advice': 'Optional. Four digits, such as 2019.',
   // The agreement a member gives before their first profile is saved. It is
-  // recorded with the versions of the terms and the privacy notice in force.
+  // recorded with the versions of the terms and the privacy notice in force,
+  // and covers the rules and the storing (the legal and compliance reviews
+  // of task 4.2 of add-member-profiles). Before the box: the copy kept of a
+  // removed profile, and links to the two documents, which open at their
+  // pages (the sections on profiles are published with them).
+  'member.profile.agreement.removedKept':
+    'If we remove a profile because it breaks the terms, or because a court or an authority orders it, we keep a copy for {days} days that only we can read, and then delete it.',
+  'member.profile.agreement.rulesLink': 'The rules for profiles, in the terms',
+  'member.profile.agreement.noticeLink': 'What we do with your profile, in the privacy notice',
   'member.profile.agreement.label':
-    'I agree that every signed-in member of {productName} may see my profile.',
+    'I agree to the rules for profiles in the terms, and that {productName} may store my profile and show it to every signed-in member, as the privacy notice says.',
   'member.profile.agreement.missing':
     'Tick this box to let other members see your profile. We cannot save it without your agreement.',
   // The service asked for the agreement again: a new version of the
@@ -281,6 +289,9 @@ export const en = {
   'member.memberProfile.reportAdvice':
     'If this profile breaks the terms, for example because it is about someone else, tell us. Your email app opens a message to us holding the address of this profile.',
   'member.memberProfile.report': 'Report this profile',
+  // For a phone with no email app: the address as text, to copy.
+  'member.memberProfile.reportAddress':
+    'If no email app opens, write to {contactAddress} and include the address of this page.',
   'member.memberProfile.notAvailable.title': 'This profile is not available',
   'member.memberProfile.notAvailable.body':
     'It cannot be shown. The members list shows every profile there is now.',

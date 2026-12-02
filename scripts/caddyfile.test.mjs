@@ -130,6 +130,37 @@ describe('how it serves', () => {
   });
 });
 
+describe("a profile's address (add-member-profiles, decision 11)", () => {
+  it('is answered with the one page of the export that holds no profile, for every id, and the list with its page', () => {
+    for (const line of [
+      '@profile_page path_regexp ^/members/[^/.]+$',
+      'handle @profile_page {',
+      'rewrite * "/members/[id].html"',
+      '@members_list path /members /members/',
+      'handle @members_list {',
+      'rewrite * /members/index.html',
+    ]) {
+      assert.ok(has(line), line);
+    }
+    // In the member app's block, before the export, and nowhere else.
+    const member = caddyfile.indexOf('app.{$DOMAIN} {');
+    const site = caddyfile.indexOf('\n{$DOMAIN} {');
+    const at = caddyfile.indexOf('@profile_page path_regexp');
+    assert.ok(
+      member < at && at < caddyfile.indexOf('import static_export /srv/member') && at < site,
+    );
+    assert.equal(
+      caddyfile.match(/\/members/g)?.length,
+      caddyfile.slice(member, site).match(/\/members/g)?.length,
+    );
+    // Checked with the server each time, like every other page.
+    const blocks = caddyfile.slice(at, caddyfile.indexOf('import static_export /srv/member'));
+    assert.equal(blocks.match(/header Cache-Control "no-cache"/g)?.length, 2);
+    // Nothing of the request goes into the page or a header.
+    assert.doesNotMatch(blocks.replace(/#.*$/gm, ''), /\{(path|uri|query|re\.|http\.)/);
+  });
+});
+
 describe('the response headers', () => {
   const block = (name) => {
     const start = lines.indexOf(`(${name}) {`);

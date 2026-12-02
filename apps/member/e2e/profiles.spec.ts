@@ -105,6 +105,11 @@ test.describe('"Your profile"', () => {
     await page.keyboard.press('Tab');
     await expect(profileField(page, 'yearLeft')).toBeFocused();
     await page.keyboard.type('2019');
+    // Before the box, the rules in the terms and the privacy notice.
+    await page.keyboard.press('Tab');
+    await expect(link(page, t('member.profile.agreement.rulesLink'))).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(link(page, t('member.profile.agreement.noticeLink'))).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(agreementBox(page)).toBeFocused();
     await page.keyboard.press('Space');
@@ -490,5 +495,35 @@ test.describe('what members write is shown only as text', () => {
     expect(address.searchParams.get('body')).toBe(`${new URL(page.url()).origin}/members/p-3`);
     // It opens the mail app, not a new tab.
     expect(await report.getAttribute('target')).toBeNull();
+    // For a phone with no mail app, the contact address is there as text.
+    const written = page.getByTestId('report-address');
+    await expect(written).toHaveText(
+      t('member.memberProfile.reportAddress', { contactAddress: 'help@example.com' }),
+    );
+    await expect(written).toBeVisible();
+    expect(await written.locator('a').count()).toBe(0);
+  });
+
+  test('"What is shown before the box": the copy kept of a removed profile, and links to the terms and the privacy notice, before an agreement to both', async ({
+    page,
+  }) => {
+    await openProfile(page);
+    const removedKept = page.getByTestId('profile-removed-kept');
+    await expect(removedKept).toHaveText(t('member.profile.agreement.removedKept', { days: 180 }));
+    const rules = link(page, t('member.profile.agreement.rulesLink'));
+    const notice = link(page, t('member.profile.agreement.noticeLink'));
+    expect(await rules.getAttribute('href')).toBe(currentDocuments.terms.url);
+    expect(await notice.getAttribute('href')).toBe(currentDocuments.privacyNotice.url);
+    // The box's name is the agreement to both.
+    await expect(agreementBox(page)).toBeVisible();
+    // In this order on the page: what is kept, the two links, then the box.
+    const top = async (locator: typeof rules) => (await locator.boundingBox())!.y;
+    const order = [
+      await top(removedKept),
+      await top(rules),
+      await top(notice),
+      await top(agreementBox(page)),
+    ];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 });

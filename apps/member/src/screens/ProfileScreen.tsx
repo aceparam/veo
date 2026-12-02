@@ -1,5 +1,5 @@
 import type { Profile } from '@app/contract';
-import { FEATURE_PROFILES } from '@app/contract';
+import { FEATURE_PROFILES, REMOVED_PROFILE_RETENTION_DAYS } from '@app/contract';
 import type { ComponentRef, RefObject } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -9,7 +9,6 @@ import { AppLink } from '../components/AppLink';
 import { AppText } from '../components/AppText';
 import type { CheckboxControl } from '../components/Checkbox';
 import { Checkbox } from '../components/Checkbox';
-import { DocumentLinks } from '../components/DocumentLinks';
 import { FormMessage } from '../components/FormMessage';
 import { Screen } from '../components/Screen';
 import { useAnnounce } from '../components/ScreenAnnouncer';
@@ -61,8 +60,11 @@ const fieldSettings = {
  * is needed and that nobody checks what is written. Every optional field
  * starts empty and is marked "Optional". Before the first save, and again
  * when the service asks for it, a box that starts unticked asks the member
- * to agree that every signed-in member may see the profile; it is sent with
- * the versions of the terms and the privacy notice in force.
+ * to agree to the rules for profiles in the terms and to the profile being
+ * stored and shown to every signed-in member; before it, the screen says
+ * that a removed profile is kept 180 days for the operator alone and links
+ * to the terms and the privacy notice. It is sent with the versions of the
+ * terms and the privacy notice in force.
  *
  * A field at fault is said beside it, focus moves to the first one, and
  * nothing typed is lost. "Saved" and "Deleted" are said on the screen and
@@ -316,6 +318,27 @@ export function ProfileScreen() {
 
       {needsAgreement ? (
         <View style={styles.agreement}>
+          {/* What the box agrees to, before it: the copy kept of a removed
+              profile, and the two documents. The links open the pages; the
+              sections on profiles are published with the versions that
+              describe them, so no link names a section that may not be there. */}
+          <AppText testID="profile-removed-kept">
+            {t('member.profile.agreement.removedKept', { days: REMOVED_PROFILE_RETENTION_DAYS })}
+          </AppText>
+          {documents ? (
+            <View testID="profile-document-links">
+              <AppLink
+                label={t('member.profile.agreement.rulesLink')}
+                href={documents.terms.url}
+                testID="profile-rules-link"
+              />
+              <AppLink
+                label={t('member.profile.agreement.noticeLink')}
+                href={documents.privacyNotice.url}
+                testID="profile-notice-link"
+              />
+            </View>
+          ) : null}
           <Checkbox
             label={t('member.profile.agreement.label')}
             checked={agreed}
@@ -327,7 +350,6 @@ export function ProfileScreen() {
             controlRef={agreementBox}
             testID="profile-agreement-box"
           />
-          {documents ? <DocumentLinks documents={documents} /> : null}
         </View>
       ) : null}
 

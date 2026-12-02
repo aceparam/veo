@@ -146,6 +146,10 @@ export function MemberProfileScreen({ id }: { readonly id: string }) {
         href={reportHref(contact.email, profile.id)}
         testID="report-link"
       />
+      {/* For a phone with no email app: the address as text, to copy. */}
+      <AppText testID="report-address">
+        {t('member.memberProfile.reportAddress', { contactAddress: contact.email })}
+      </AppText>
       {backToList}
     </Screen>
   );

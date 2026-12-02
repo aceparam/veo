@@ -846,18 +846,23 @@ open invitations, and prints nothing else), that ends every member's sessions at
 once, that produces a copy of what is held about one person, or that revokes
 an invitation by anything but its code.
 
-| Command                                                          | What it does                                                                                                                                                          |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days. Refused past the pilot's limit (see below).                         |
-| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name.                                                         |
-| `pnpm --filter @app/api invite:revoke`                           | Asks for an invitation's code, or its whole link, and revokes it if it is unused. It is refused from then on.                                                         |
-| `pnpm --filter @app/api account:suspend`                         | Asks for an email address. Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.                                     |
-| `pnpm --filter @app/api account:restore`                         | Asks for an email address. Lifts the suspension.                                                                                                                      |
-| `pnpm --filter @app/api account:end-sessions`                    | Asks for an email address. Signs the person out everywhere. They can sign in again.                                                                                   |
-| `pnpm --filter @app/api account:delete`                          | Asks for an email address. Deletes the account, exactly as its owner can from the app. It cannot be undone, and it does not ask twice.                                |
-| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much. The service also does this by itself every six hours.                                                    |
-| `pnpm --filter @app/api members:count`                           | Counts the accounts and the open invitations against the pilot's limit, and says whether one more invitation fits: see [Counting the members](#counting-the-members). |
-| `pnpm --filter @app/api members:notify --kind K …`               | Sends every member one email of their own, worded from the catalogue: see [Telling every member](#telling-every-member).                                              |
+| Command                                                          | What it does                                                                                                                                                                               |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days. Refused past the pilot's limit (see below).                                              |
+| `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name.                                                                              |
+| `pnpm --filter @app/api invite:revoke`                           | Asks for an invitation's code, or its whole link, and revokes it if it is unused. It is refused from then on.                                                                              |
+| `pnpm --filter @app/api account:suspend`                         | Asks for an email address. Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.                                                          |
+| `pnpm --filter @app/api account:restore`                         | Asks for an email address. Lifts the suspension.                                                                                                                                           |
+| `pnpm --filter @app/api account:end-sessions`                    | Asks for an email address. Signs the person out everywhere. They can sign in again.                                                                                                        |
+| `pnpm --filter @app/api account:delete`                          | Asks for an email address. Deletes the account, exactly as its owner can from the app. It cannot be undone, and it does not ask twice.                                                     |
+| `pnpm --filter @app/api data:purge`                              | Deletes everything that is past its time, and says how much. The service also does this by itself every six hours.                                                                         |
+| `pnpm --filter @app/api members:count`                           | Counts the accounts and the open invitations against the pilot's limit, says whether one more invitation fits, and counts the profiles: see [Counting the members](#counting-the-members). |
+| `pnpm --filter @app/api members:notify --kind K …`               | Sends every member one email of their own, worded from the catalogue: see [Telling every member](#telling-every-member).                                                                   |
+| `pnpm --filter @app/api profile:hide --reason R`                 | Asks for an email address or a profile's address. Hides the profile from every other member at once, and prints the email to send: see [Profiles](#profiles).                              |
+| `pnpm --filter @app/api profile:show`                            | The same question. Shows a hidden profile again, unchanged, and prints the email to send.                                                                                                  |
+| `pnpm --filter @app/api profile:remove --reason R`               | The same question. Removes a profile that broke a rule of the terms, or on an order, keeping a copy for 180 days, and prints the email to send.                                            |
+| `pnpm --filter @app/api profile:delete`                          | The same question. Deletes a profile because its member asked, keeping no copy, and prints the email to send.                                                                              |
+| `pnpm --filter @app/api profiles:clear-agreements`               | Deletes every member's agreement to show a profile, after a database restore. Prints the count.                                                                                            |
 
 **An email address or an invitation code is read from standard input, never
 from the command line.** What is typed after a command stays in the shell's
@@ -893,6 +898,8 @@ the database address, as every other command does.
 | `invite:create`                                                                                 | `DATABASE_URL`, `MEMBER_APP_URL`, and the three `DOCUMENT_*_VERSION` if set                                        |
 | `members:notify --dry-run`                                                                      | `DATABASE_URL`, `CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`, and `PRODUCT_NAME` and the five `DOCUMENT_` settings if set |
 | `members:notify`                                                                                | The service's whole configuration, validated as the service validates it; `EMAIL_DAILY_ALLOWANCE` if set           |
+| `profile:hide`, `profile:show`, `profile:remove`, `profile:delete`                              | `DATABASE_URL`, `CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`, `PRODUCT_NAME` if set, and standard input                   |
+| `profiles:clear-agreements`                                                                     | `DATABASE_URL`                                                                                                     |
 
 Without a container's package manager the same commands are
 `node src/migrate.ts` and `node src/operator.ts <command>`, run in
@@ -932,13 +939,15 @@ Two things to know before running them anywhere but on your own machine:
 The pilot is for at most ten members besides the founder (decision 1 of
 `add-terms-and-privacy-notice`), so at most eleven accounts in all.
 `members:count` (decided by the founder on 2026-12-01) is run before each
-invitation and prints four lines of numbers:
+invitation and prints five lines of numbers, the last the profiles
+(add-member-profiles):
 
 ```
 Accounts: 4, of which suspended: 1. Suspended accounts and the founder’s own count.
 Open invitations: 2. These were created in the last 14 days and are not used, revoked or expired.
 Accounts, plus open invitations, plus the one about to be created: 7. The limit is 11: ten members besides the founder, and the founder’s own account.
 One more invitation fits the limit.
+Profiles: 3, of which hidden: 1.
 ```
 
 or, on the last line, `One more invitation does NOT fit the limit. Do not
@@ -1141,6 +1150,76 @@ is changing (the second review of task 3.6). `pnpm --filter
   `rate_limited`, `server_error`, or none when there was no answer); the
   answer's body is never read. Sign-in does not look at it: a code whose
   email got any answer but 429 is `email_refused` there, as before.
+
+### Profiles
+
+Task 2.6 of `add-member-profiles`, as the review of task 4.2 settled it.
+The code is `src/modules/operator/profiles.ts`; the wording of every email
+is the notices' catalogue (`notice.profile.*`, `@app/i18n/notices`).
+
+- **Which profile.** Each asks `Email address of the account, or the
+profile's address:` and reads one line from standard input: an email
+  address, or the address "Report this profile" puts in its message
+  (`https://app.DOMAIN/members/<id>`, its path, or the id alone). Nothing
+  after the command but its options; an address there is refused without
+  being repeated.
+- **A word first.** At a terminal it asks for `HIDE`, `SHOW`, `REMOVE` or
+  `DELETE`; where nobody can be asked it needs `--confirmed`, which the
+  server's wrapper passes once it has asked for the word itself.
+- **Reasons** (`--reason`), for `profile:hide` and `profile:remove`: one for
+  each rule of the terms' "Profiles" section, in the terms' order, and an
+  order: `about-someone-else`, `presents-as-someone-else`,
+  `false-or-misleading`, `accuses-or-insults`,
+  `contact-details-link-or-another-person`, `former-employer-agreement`,
+  `abusive-threatening-or-unlawful`, `prohibited-content`,
+  `court-or-authority-order`. There is no reason for a member's request (that
+  is `profile:delete`, which keeps no copy) or for a complaint (that is what
+  hiding is for). `profile:hide` also takes `under-review`, whose email names
+  no rule: for a report that has not been read closely yet, or whose subject
+  should not be repeated to the member, since hiding comes first and the
+  decision later. A named rule is worded "a report that it may break this
+  rule"; neither says the profile broke anything.
+- **`profile:hide`** sets `hidden_at`: no other member sees it from their
+  next request; its member still does. Hiding a hidden profile changes
+  nothing and exits 1. **`profile:show`** clears it.
+- **`profile:remove`**, in one transaction after locking the member's row,
+  copies the four fields to `removed_profile` with the reason, the time and
+  `purge_after` 180 days on (`REMOVED_PROFILE_RETENTION_DAYS`), tied to no
+  account, then deletes the profile and the profile agreement. The purge
+  deletes the copy when its time is up (`data:purge` says how many).
+- **`profile:delete`** is a member's own request by email: the profile and
+  the agreement go, as from the app, and nothing is copied.
+- **The email.** Each prints what it did and the email for the founder to
+  send from the contact mailbox: a neutral first line, the paragraphs, the
+  contact address and reply time. Hiding and removing say to send it unless a
+  law or an order forbids telling the member. It never holds anything the
+  profile says. Given the email address, it prints `To: the address you
+typed`; given the profile's address, it prints `To:` and the member's
+  address, the one address it prints, since the founder could not know it
+  otherwise. The output goes to the terminal only.
+- **The record.** The commands log nothing. The server's wrapper writes one
+  line to the system journal (`journalctl -t pilot-profiles`): the action
+  (`profile_hidden`, `profile_shown`, `profile_removed`,
+  `profile_deleted_on_request`) and the reason, nothing else. The founder
+  adds the request-list line for a removal or a deletion, so that a restore
+  can apply it again.
+
+**`profiles:clear-agreements`** is a step of the restore procedure: it
+deletes every `profile_shown_to_members` agreement, so that no profile is
+shown until its member checks it and agrees again (a profile is shown to
+other members only while its agreement is on record and current:
+`membersWithProfileAgreement` in `accounts`). The profiles stay. It asks for
+`CLEAR`, or needs `--confirmed`, takes nothing else, and prints one line,
+`Profile agreements cleared: N.`, which the wrapper writes to the journal as
+`profile_agreements_cleared` with the count.
+
+**The reminder of the rules.** `members:notify --kind rules-reminder --date D`
+sends every member the three-monthly reminder (the rules, that breaking them
+can lead to removal or suspension, that some breaches are offences that must
+be reported, and where the terms and the notice are). `D` is the day the
+round began, today or earlier; run again with the same date it reaches only
+those not yet reached. It is refused while profiles are off; its dry run
+shows it either way.
 
 ## Database migrations
 

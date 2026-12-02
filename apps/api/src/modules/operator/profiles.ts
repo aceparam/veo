@@ -174,8 +174,7 @@ function optionsOf(command: ProfileCommand, rest: readonly string[]): ParsedOpti
         `${command} needs --reason, one of: ${allowed.join(', ')}. Nothing was changed.`,
       );
     }
-    reason =
-      given === UNDER_REVIEW ? UNDER_REVIEW : (given.replaceAll('-', '_') as RemovalReason);
+    reason = given === UNDER_REVIEW ? UNDER_REVIEW : (given.replaceAll('-', '_') as RemovalReason);
   }
   return { reason, confirmed: parsed.values.confirmed === true };
 }

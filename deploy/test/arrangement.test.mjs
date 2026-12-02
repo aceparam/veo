@@ -1265,6 +1265,8 @@ describe("the operator's tools", () => {
     const counted = script(arrangement, 'operator', ['members:count']);
     assert.equal(counted.status, 0, counted.output);
     const total = accounts + open + 1;
+    const profiles = Number(sql('select count(*) from profile'));
+    const hidden = Number(sql('select count(*) from profile where hidden_at is not null'));
     assert.equal(
       counted.output,
       [
@@ -1274,6 +1276,7 @@ describe("the operator's tools", () => {
         total <= 11
           ? 'One more invitation fits the limit.'
           : 'One more invitation does NOT fit the limit. Do not create it.',
+        `Profiles: ${profiles}, of which hidden: ${hidden}.`,
         '',
       ].join('\n'),
     );
@@ -1569,6 +1572,192 @@ describe("the operator's tools", () => {
     assert.ok(!journal.includes(leaving.address));
     for (const line of lines)
       assert.ok(!journal.includes(line), 'the record holds a typed sentence');
+  });
+
+  /**
+   * A profile for a new member, written straight into the database: the
+   * deployed API has profiles off, so it saves none (add-member-profiles,
+   * decision 6). Returns the member, the profile's id and its address.
+   */
+  async function withProfile(displayName) {
+    const member = await signUp();
+    const id = sql(
+      `insert into profile (member_id, display_name, role, created_at, updated_at)
+         select id, '${displayName}', 'Arrangementmarker Role', now(), now() from member where email = '${member.address}'
+         returning id`,
+    )
+      .split('\n')
+      .find((line) => /^[0-9a-f-]{36}$/.test(line.trim()))
+      ?.trim();
+    assert.ok(id, 'no profile was made');
+    sql(
+      `insert into agreement (member_id, kind, version, accepted_at)
+         select id, 'profile_shown_to_members', '{"terms":"x","privacyNotice":"y"}', now() from member where email = '${member.address}'`,
+    );
+    return { member, id, address: `${MEMBER_ORIGIN}/members/${id}` };
+  }
+
+  /**
+   * Deletes the accounts these tests made, so that the pilot's limit still
+   * leaves room for the invitations of the tests after them.
+   */
+  function forget(...members) {
+    for (const member of members) sql(`delete from member where email = '${member.address}'`);
+  }
+
+  /** The lines the wrapper wrote to the journal about profiles. */
+  async function profileRecords(t, expected) {
+    if (!arrangement.journal) {
+      withoutAJournal(
+        t,
+        'This machine has no system journal: the record of a profile command is not kept here.',
+      );
+      return null;
+    }
+    let lines = [];
+    await until('the records of the profile commands in the journal', () => {
+      lines = run('journalctl', [
+        '--quiet',
+        '--no-pager',
+        '--output',
+        'cat',
+        '--identifier',
+        `${arrangement.project}-profiles`,
+      ])
+        .stdout.split('\n')
+        .filter(Boolean);
+      return lines.length >= expected;
+    });
+    return lines;
+  }
+
+  it("answers a profile's address, without a session, with a page that holds nothing of the profile (task 3.6)", async (t) => {
+    const { id, address, member } = await withProfile('Arrangementmarker Pagename');
+    t.after(() => forget(member));
+    for (const cookie of [undefined, member.cookie]) {
+      const page = await request(running, {
+        path: `/members/${id}`,
+        headers: cookie === undefined ? {} : { Cookie: cookie },
+      });
+      assert.equal(page.status, 200);
+      assert.match(page.headers['content-type'], /^text\/html/);
+      assert.equal(page.headers['cache-control'], 'no-cache');
+      assert.doesNotMatch(page.text, /arrangementmarker/i);
+      assert.ok(!page.text.includes(id), 'the page names the profile');
+      assert.ok(!page.text.includes(member.address));
+    }
+    // Every profile's address gets the same page, whether or not it exists.
+    const unknown = await request(running, {
+      path: '/members/00000000-0000-4000-8000-000000000000',
+    });
+    const known = await request(running, { path: new URL(address).pathname });
+    assert.equal(unknown.status, 200);
+    assert.equal(unknown.text, known.text);
+  });
+
+  it('hides, shows, removes and deletes a profile through pilot-operator, after the address and a word, and records the action and the reason alone', async (t) => {
+    const name = 'Arrangementmarker Operatorname';
+    const first = await withProfile(name);
+    const second = await withProfile(`${name} two`);
+    t.after(() => forget(first.member, second.member));
+    const hiddenAt = () =>
+      sql(`select hidden_at is not null from profile where id = '${first.id}'`).trim();
+
+    // A wrong word changes nothing; a reason that is not on the list starts nothing.
+    const stopped = script(arrangement, 'operator', ['profile:hide', '--reason', 'under-review'], {
+      input: `${first.member.address}\nhide\n`,
+    });
+    assert.equal(stopped.status, 1, stopped.output);
+    assert.match(stopped.output, /Stopped\. Nothing was changed\./);
+    assert.equal(hiddenAt(), 'f');
+    for (const args of [
+      ['profile:remove', '--reason', 'at-member-request'],
+      ['profile:remove', '--reason', 'under-review'],
+      ['profile:remove'],
+      ['profile:show', first.member.address],
+      ['profile:hide', '--reason', 'under-review', '--confirmed'],
+      ['profiles:clear-agreements', '--confirmed'],
+    ]) {
+      const refused = script(arrangement, 'operator', args, { input: 'CLEAR\n' });
+      assert.equal(refused.status, 2, `${args.join(' ')}: ${refused.output}`);
+      assert.ok(!refused.output.includes(first.member.address));
+    }
+
+    const hidden = script(arrangement, 'operator', ['profile:hide', '--reason', 'under-review'], {
+      input: `${first.member.address}\nHIDE\n`,
+    });
+    assert.equal(hidden.status, 0, hidden.output);
+    assert.match(hidden.output, /Subject: We have hidden your profile for now/);
+    assert.equal(hiddenAt(), 't');
+
+    const shown = script(arrangement, 'operator', ['profile:show'], {
+      input: `${first.address}\nSHOW\n`,
+    });
+    assert.equal(shown.status, 0, shown.output);
+    assert.equal(hiddenAt(), 'f');
+    // Given the profile's address, it says where to send the email.
+    assert.match(shown.output, new RegExp(`^To: ${first.member.address}$`, 'm'));
+
+    const removed = script(
+      arrangement,
+      'operator',
+      ['profile:remove', '--reason', 'presents-as-someone-else'],
+      { input: `${first.address}\nREMOVE\n` },
+    );
+    assert.equal(removed.status, 0, removed.output);
+    assert.match(removed.output, /"do not pretend to be someone else"/);
+    assert.equal(sql(`select count(*) from profile where id = '${first.id}'`).trim(), '0');
+    assert.equal(
+      sql(`select reason from removed_profile where display_name = '${name}'`).trim(),
+      'presents_as_someone_else',
+    );
+
+    const deleted = script(arrangement, 'operator', ['profile:delete'], {
+      input: `${second.member.address}\nDELETE\n`,
+    });
+    assert.equal(deleted.status, 0, deleted.output);
+    assert.equal(sql(`select count(*) from profile where id = '${second.id}'`).trim(), '0');
+    assert.equal(
+      sql(`select count(*) from removed_profile where display_name = '${name} two'`).trim(),
+      '0',
+    );
+
+    const third = await withProfile(`${name} three`);
+    t.after(() => forget(third.member));
+    const cleared = script(arrangement, 'operator', ['profiles:clear-agreements'], {
+      input: 'CLEAR\n',
+    });
+    assert.equal(cleared.status, 0, cleared.output);
+    assert.match(cleared.output, /^Profile agreements cleared: [1-9]\d*\.$/m);
+    assert.equal(
+      sql(`select count(*) from agreement where kind = 'profile_shown_to_members'`).trim(),
+      '0',
+    );
+    assert.equal(sql(`select count(*) from profile where id = '${third.id}'`).trim(), '1');
+
+    // Nothing any of them printed holds what a profile says.
+    for (const result of [stopped, hidden, shown, removed, deleted, cleared]) {
+      assert.doesNotMatch(result.output, /arrangementmarker/i);
+    }
+    const records = await profileRecords(t, 5);
+    if (records === null) return;
+    const events = records.map((line) => JSON.parse(line));
+    assert.deepEqual(
+      events.slice(-5).map(({ event, reason }) => [event, reason]),
+      [
+        ['profile_hidden', 'under-review'],
+        ['profile_shown', undefined],
+        ['profile_removed', 'presents-as-someone-else'],
+        ['profile_deleted_on_request', undefined],
+        ['profile_agreements_cleared', undefined],
+      ],
+    );
+    assert.ok(events.at(-1).count >= 1);
+    const journal = records.join('\n');
+    for (const secret of [first.member.address, second.member.address, first.id, second.id]) {
+      assert.ok(!journal.includes(secret), 'the journal holds an address or an id');
+    }
+    assert.doesNotMatch(journal, /arrangementmarker/i);
   });
 
   it('creates and revokes an invitation, suspends and deletes an account, and leaves the address and the codes nowhere', async () => {

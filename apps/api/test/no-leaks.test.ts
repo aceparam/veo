@@ -544,6 +544,108 @@ describe('profile text', () => {
   });
 });
 
+describe('the operator’s profile commands', () => {
+  // Task 2.6 of add-member-profiles: what they print, complain and ask
+  // holds nothing a profile says, and they log nothing. The member's email
+  // address is printed once, as where to send the email, and only when the
+  // command was given the profile's address instead.
+  const NAME = 'Leakmarker Displayname';
+  const AGREEMENT = {
+    terms: TEST_DOCUMENTS.terms.version,
+    privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+  };
+
+  it('print, complain, ask and log no profile text, and no address they were given', async () => {
+    const testApp = createTestApp({ profilesOn: true });
+    const people = [];
+    for (const suffix of ['one', 'two', 'three']) {
+      const person = await signUp(testApp);
+      const saved = await call(testApp, 'saveProfile', {
+        client: person.client,
+        body: {
+          displayName: `${NAME} ${suffix}`,
+          formerEmployer: 'Leakmarker Employer',
+          role: 'Leakmarker Role',
+          agreement: AGREEMENT,
+        },
+      });
+      expect(saved.status).toBe(200);
+      const { id } = (await saved.json()) as { id: string };
+      people.push({ person, id, address: `https://app.example.test/members/${id}` });
+    }
+    const [one, two, three] = people as [
+      (typeof people)[number],
+      (typeof people)[number],
+      (typeof people)[number],
+    ];
+    const logged = testApp.logLines.length;
+    const ok = [
+      await runCommand(
+        testApp,
+        ['profile:hide', '--reason', 'under-review', '--confirmed'],
+        one.person.email,
+      ),
+      await runCommand(testApp, ['profile:show', '--confirmed'], one.address),
+      await runCommand(
+        testApp,
+        ['profile:hide', '--reason', 'false-or-misleading', '--confirmed'],
+        one.address,
+      ),
+      await runCommand(
+        testApp,
+        ['profile:remove', '--reason', 'about-someone-else', '--confirmed'],
+        two.person.email,
+      ),
+      await runCommand(testApp, ['profile:delete', '--confirmed'], three.address),
+      await runCommand(testApp, ['members:count']),
+      await runCommand(testApp, ['data:purge']),
+      await runCommand(testApp, ['profiles:clear-agreements', '--confirmed']),
+    ];
+    const refused = [
+      await runCommand(
+        testApp,
+        ['profile:hide', '--reason', 'under-review', '--confirmed'],
+        one.person.email,
+      ),
+      await runCommand(
+        testApp,
+        ['profile:remove', '--reason', 'Leakmarker', '--confirmed'],
+        one.person.email,
+      ),
+      await runCommand(testApp, ['profile:remove', '--confirmed', one.address], one.address),
+      await runCommand(testApp, ['profile:delete', '--confirmed'], `${NAME} one`),
+      await runCommand(testApp, ['profile:show', '--confirmed'], two.address),
+      await runCommand(testApp, ['profile:show'], one.person.email),
+      await runCommand(testApp, ['profiles:clear-agreements', one.person.email]),
+    ];
+    expect(ok.map((result) => result.exitCode)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(refused.map((result) => result.exitCode)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+    for (const result of [...ok, ...refused]) {
+      const said = [...result.printed, ...result.complaints, ...result.asked].join('\n');
+      expect(said).not.toMatch(/leakmarker/i);
+      for (const { id } of people) expect(said).not.toContain(id);
+      // An address only as where to send the email, given a profile's address.
+      const addresses = said.match(/[^\s:]+@[^\s.]+\.[^\s]+/g) ?? [];
+      for (const address of addresses) {
+        expect([
+          TEST_CONTACT.email,
+          `${TEST_CONTACT.email}.`,
+          one.person.email,
+          three.person.email,
+        ]).toContain(address);
+      }
+    }
+    expect(ok[0]?.printed.join('\n')).not.toContain(one.person.email);
+    expect(ok[3]?.printed.join('\n')).not.toContain(two.person.email);
+    expect(ok[1]?.printed).toContain(`To: ${one.person.email}`);
+    expect(ok[4]?.printed).toContain(`To: ${three.person.email}`);
+    expect(testApp.logLines.length).toBe(logged);
+    // The copy kept of the removed profile is in its table and nowhere else.
+    const copies = await db.execute(sql`select display_name from removed_profile`);
+    expect(copies.rows).toEqual([{ display_name: `${NAME} two` }]);
+  });
+});
+
 describe('the running service', () => {
   it('writes them only in the development sender’s lines: every other line it prints is free of them', async () => {
     const environment = {

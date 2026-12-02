@@ -420,6 +420,26 @@ copy kept may be unlinked from the account.
   acknowledgement (a new stated number). `promises.plain` is the founder's
   own wording and is left for the founder.
 
+Built on 2026-12-02 (operator commands and the review's code fixes,
+developer):
+
+- Removal reasons: about someone else; presents as someone else; false or
+  misleading; accuses or insults; contact details, a link or another person;
+  something an agreement with a former employer asks kept private; abusive,
+  threatening or unlawful; prohibited content; a court's or an authority's
+  order. Each rule's email wording matches the terms, which a test holds.
+- `profile:hide` also takes `under-review`, which names no rule, because
+  hiding comes before a decision. `profile:delete` serves a member's emailed
+  request and keeps no copy. `profiles:clear-agreements` serves the restore
+  procedure. `members:notify --kind rules-reminder` sends the three
+  statements and is refused for real while profiles are off.
+- A profile is shown to others only while its agreement is current, by the
+  same rule the save path uses.
+- For the security review: when given only the profile's address, the
+  command prints the member's email address on the terminal so the founder
+  can send the email; it reaches no log. The build refuses the local test
+  switch and checks the documents when profiles are on.
+
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
 amended in 2026; whether removed profiles must be kept 180 days; whether

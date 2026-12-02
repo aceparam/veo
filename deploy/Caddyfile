@@ -243,6 +243,30 @@ app.{$DOMAIN} {
 	# Everything else: the member web app's static export.
 	handle {
 		import headers_member_app
+
+		# A PROFILE'S ADDRESS (add-member-profiles, decision 11). The export
+		# makes one page for every profile, "/members/[id].html", which holds
+		# no profile data: the app asks the API for the profile, with the
+		# member's session, once it runs. So "/members/<id>" is answered with
+		# that page, whether or not the profile exists, and the answer is the
+		# same for every id. A name with a dot or a slash in it is not an id
+		# and is left to the export as before. The members list is
+		# "/members/index.html", answered for "/members" and "/members/".
+		# The page is sent as it is, by name, so the brackets in it are never
+		# read as a pattern.
+		@profile_page path_regexp ^/members/[^/.]+$
+		handle @profile_page {
+			header Cache-Control "no-cache"
+			rewrite * "/members/[id].html"
+			file_server
+		}
+		@members_list path /members /members/
+		handle @members_list {
+			header Cache-Control "no-cache"
+			rewrite * /members/index.html
+			file_server
+		}
+
 		import static_export /srv/member /_expo/static/* /+not-found.html
 	}
 }

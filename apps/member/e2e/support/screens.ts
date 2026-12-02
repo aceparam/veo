@@ -473,9 +473,11 @@ const profileText = (
   t('member.profile.yearLeft.advice'),
   ...(extra.agreement
     ? [
+        t('member.profile.agreement.removedKept', { days: 180 }),
+        t('member.profile.agreement.rulesLink'),
+        t('member.profile.agreement.noticeLink'),
         t('member.profile.agreement.label'),
         ...(extra.agreementError ? [extra.agreementError] : []),
-        ...documentLinksText,
       ]
     : []),
   ...(extra.notice ? [extra.notice] : []),
@@ -658,6 +660,7 @@ export const profileScreens: readonly ScreenState[] = [
       '2021',
       t('member.memberProfile.reportAdvice'),
       t('member.memberProfile.report'),
+      t('member.memberProfile.reportAddress', { contactAddress: 'help@example.com' }),
       t('member.memberProfile.list'),
     ],
     announcement: 'Deepa Nair',

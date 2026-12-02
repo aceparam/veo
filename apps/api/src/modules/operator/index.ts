@@ -6,6 +6,7 @@ import { deleteMemberAccount } from '../account-deletion/index.ts';
 import { recordAccountEvent } from '../account-events/index.ts';
 import type { Member } from '../accounts/index.ts';
 import {
+  clearProfileAgreements,
   CLOSED_ACCOUNT_RETENTION_MS,
   lockMemberByEmail,
   setMemberStatus,
@@ -90,6 +91,7 @@ export const operatorCommands = [
   'profile:show',
   'profile:remove',
   'profile:delete',
+  'profiles:clear-agreements',
 ] as const;
 export type OperatorCommand = (typeof operatorCommands)[number];
 
@@ -112,6 +114,9 @@ export const GATE_ANSWERS = {
   founderOnly: 'founder-only: yes',
   open: 'founder-only: no',
 } as const;
+
+/** The word the operator types to clear every profile agreement. */
+export const CLEAR_WORD = 'CLEAR';
 
 export const USAGE = [
   'Commands:',
@@ -137,6 +142,10 @@ export const USAGE = [
   '                                        Numbers only. It changes nothing.',
   NOTIFY_USAGE,
   PROFILE_USAGE,
+  '  profiles:clear-agreements [--confirmed]',
+  "                                        Delete every member's agreement to show their profile, after a",
+  '                                        database restore, so that no profile is shown until its member',
+  `                                        agrees again. The profiles stay. Asks you to type ${CLEAR_WORD}. Prints the count.`,
   '',
   'invite:revoke asks for the invitation code or link, the four account commands ask for the',
   "email address, and the four profile commands for it or the profile's address. Type it when",
@@ -475,6 +484,39 @@ async function countCommand(
   for (const line of membersCountLines(await countMembersAndInvitations(db, clock))) print(line);
 }
 
+/**
+ * `profiles:clear-agreements`: the step of the restore procedure that
+ * deletes every profile agreement before the service reopens (the privacy
+ * review of task 4.2 of add-member-profiles), so that a profile a member
+ * deleted or changed after the backup was made is shown to nobody until its
+ * member checks it and agrees again. It prints one line, the count, which
+ * the server's wrapper writes to the system journal. Nothing about anyone.
+ */
+async function clearAgreementsCommand(
+  rest: readonly string[],
+  { db, ask, interactive, print }: OperatorDependencies,
+): Promise<void> {
+  const confirmed = rest.length === 1 && rest[0] === '--confirmed';
+  if (rest.length > 0 && !confirmed) {
+    throw new UsageError(
+      'profiles:clear-agreements takes nothing after its name but --confirmed. Nothing was changed.',
+    );
+  }
+  if (!confirmed) {
+    if (!interactive) {
+      throw new UsageError(
+        'Nothing was changed. Nobody is at a terminal to be asked: run it again with --confirmed once you are sure.',
+      );
+    }
+    const answer = await ask(
+      `Every member's agreement to show their profile will be deleted, and no profile shown until its member agrees again. Type ${CLEAR_WORD} in capital letters to go on, or anything else to stop: `,
+    );
+    if (answer?.trim() !== CLEAR_WORD) throw new UsageError('Stopped. Nothing was changed.');
+  }
+  const cleared = await db.transaction((tx) => clearProfileAgreements(tx));
+  print(`Profile agreements cleared: ${String(cleared)}.`);
+}
+
 function profileCommand(command: ProfileCommand) {
   return (rest: readonly string[], dependencies: OperatorDependencies) =>
     runProfileCommand(command, rest, dependencies);
@@ -497,6 +539,7 @@ const run: Record<
   'profile:show': profileCommand('profile:show'),
   'profile:remove': profileCommand('profile:remove'),
   'profile:delete': profileCommand('profile:delete'),
+  'profiles:clear-agreements': clearAgreementsCommand,
 };
 
 /**
