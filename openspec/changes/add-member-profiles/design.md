@@ -440,6 +440,26 @@ developer):
   can send the email; it reaches no log. The build refuses the local test
   switch and checks the documents when profiles are on.
 
+Security review of the finished code (task 2.7, 2026-12-02): nothing blocks
+deploying with profiles off. Every earlier must-fix item is met (no-store
+derived from the contract, per-member limits, text rules, two-level limits,
+explicit response fields); no IDOR, enumeration, injection, profile text in
+a log, or path by which the local test switch reaches a working deployment;
+printing a member's address on the operator's terminal is accepted. Being
+fixed before the switch goes on:
+
+- **Medium:** a member could undo a hide by deleting and re-creating their
+  profile. The hold moves to the member (`profile_hold`), so a re-created
+  profile stays hidden until the operator shows it; the member can still
+  delete theirs.
+- **Low:** a display name of invisible "letters" (Hangul fillers, braille
+  blank) passed; default-ignorable characters are refused.
+- **Low:** `fillPath` did not stop `.` and `..` as a parameter; refused.
+- **Low:** the operator's output now warns not to paste it anywhere.
+
+The full member browser suite passed on 2026-12-02 (736 passed, 64 skipped
+by project).
+
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
 amended in 2026; whether removed profiles must be kept 180 days; whether
