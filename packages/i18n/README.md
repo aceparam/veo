@@ -543,19 +543,21 @@ two-word product name. `documentLimits` are the limits:
 | -------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `noticeMainWords`    | 1,500 | The main part of the notice.                                                                                                                                |
 | `noticeSummaryWords` | 160   | "In short". **Planned: 130.** Its eight decided lines come to 154.                                                                                          |
-| `noticeWords`        | 3,700 | The whole notice: the size it was measured at, rounded up to the next hundred. **3,900 from the version that adds profiles** (see below).                   |
+| `noticeWords`        | 3,700 | The whole notice: the size it was measured at, rounded up to the next hundred. **4,100 from the version that adds profiles** (see below).                   |
 | `termsWords`         | 1,000 | The terms. **Planned: 900.** The wording the reviews decided comes to 961.                                                                                  |
 | `sentenceWords`      | 60    | The longest sentence of either. **Aimed at: 35.** Nine sentences of the notice are longer; the longest is a list written as one line. The terms keep to 35. |
 
 The two planned numbers that are not met are listed as to do in
 `test/documents.test.ts`: none of the decided wording was cut to meet them.
 
-The whole notice's cap rises to 3,900 with the versions that describe
-profiles (the privacy review of `add-member-profiles`, decided under the
-founder's standing instruction on 2026-12-02). It rises when that text is
-published, not before: the test also holds the notice to within a hundred
-words of its cap, which the notice in force (3,673 words) is not of 3,900.
-Until then the raised cap is `limits.noticeWords` of the pending text.
+Three limits rise with the versions that describe profiles, rather than
+cutting the wording the reviews of `add-member-profiles` gave (decided
+under the founder's standing instruction on 2026-12-02): the main part of
+the notice to 1,700, the whole notice to 4,100 and the terms to 1,250. They
+rise when that text is published, not before: the test also holds the
+notice to within a hundred words of its cap, which the notice in force
+(3,673 words) is not of 4,100. Until then they are `limits` of the pending
+text.
 
 ### Versions
 
@@ -608,15 +610,15 @@ nothing served imports (`test/pending-profiles.test.ts` searches the
 repository and fails on any import outside this package's tests); the
 package's entry points do not export it either. It holds:
 
-| Export                                             | What it is                                                                                                          |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `documentEntries`                                  | Entries of `src/documents/en.ts` the new versions reword, under the key they replace, and the entries they add.     |
-| `versions`                                         | The entries `privacyNotice` `draft-8` and `terms` `draft-4` will have at the end of their lists, with fingerprints. |
-| `noticeEntries`                                    | Entries of `src/notices/en.ts` that change with them: the breach email's list of what is held.                      |
-| `screenEntries`                                    | Entries of `src/en.ts` that change with them: the delete screen says the profile goes too.                          |
-| `limits`                                           | The limits the published notice is held to where they differ from `documentLimits`: 3,900 words in all.             |
-| `pendingHistory`, `pendingSources`                 | The history with the two versions appended, and the sources the documents are rendered from once published.         |
-| `renderPendingPrivacyNotice`, `renderPendingTerms` | The two documents as they will read once published, for the tests and for reviewers.                                |
+| Export                                             | What it is                                                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `documentEntries`                                  | Entries of `src/documents/en.ts` the new versions reword, under the key they replace, and the entries they add.                     |
+| `versions`                                         | The entries `privacyNotice` `draft-8` and `terms` `draft-4` will have at the end of their lists, with fingerprints.                 |
+| `noticeEntries`                                    | Entries of `src/notices/en.ts` that change with them: the breach email's list of what is held.                                      |
+| `screenEntries`                                    | Entries of `src/en.ts` that change with them: the delete screen says the profile goes too.                                          |
+| `limits`                                           | The limits the published documents are held to where they differ from `documentLimits`: main part 1,700, notice 4,100, terms 1,250. |
+| `pendingHistory`, `pendingSources`                 | The history with the two versions appended, and the sources the documents are rendered from once published.                         |
+| `renderPendingPrivacyNotice`, `renderPendingTerms` | The two documents as they will read once published, for the tests and for reviewers.                                                |
 
 The renderers already know the sections and sentences a later version adds:
 a section listed in their `laterSections` (the notice's "Your profile", the
@@ -644,17 +646,23 @@ over; the list must be empty before it is published.
 2. Append `versions.terms` and `versions.privacyNotice` to the lists in
    `src/documents/versions.ts`, as the approval names them (a dated label
    changes the fingerprint: store the new one the test gives).
-3. Set `documentLimits.noticeWords` to `limits.noticeWords`, and the
-   expectations of `test/documents.test.ts` with it (its limits, the long
-   sentences and the section lists now include profiles).
+3. Set `documentLimits` to `limits` (`noticeMainWords`, `noticeWords`,
+   `termsWords`), with the floors and expectations of
+   `test/documents.test.ts` (its limits, the long sentences and the
+   section lists now include profiles).
 4. Move `noticeEntries` into `src/notices/en.ts` and `screenEntries` into
    `src/en.ts`.
-5. Move the tests of `test/pending-profiles.test.ts` that still apply into
+5. Quote the box a member ticks to show a profile,
+   `member.profile.agreement.label`, in the notice's "What you agree to"
+   (a shared entry of the notice, like `member.signUp.emailUse.label`), and
+   pin its words in `test/agreed-wording.test.ts` at the notice's version.
+   The fingerprint then changes: store the one the test gives.
+6. Move the tests of `test/pending-profiles.test.ts` that still apply into
    `test/documents.test.ts` and `test/profiles-addition.test.ts` (the notice
    in force is then draft-8), and delete the pending file and its test.
-6. Run `pnpm --filter @app/i18n test`: the fingerprints of the moved text
-   are the stored ones, since the label, the entries and the rendering are
-   the same.
+7. Run `pnpm --filter @app/i18n test`: apart from step 5, the fingerprints
+   of the moved text are the stored ones, since the label, the entries and
+   the rendering are the same.
 
 ### What the member app does not carry
 

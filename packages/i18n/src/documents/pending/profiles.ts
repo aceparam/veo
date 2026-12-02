@@ -27,8 +27,8 @@ import { renderTerms } from '../terms.ts';
  *   member) that change with them;
  * - `screenEntries`: entries of `../../en.ts` (the screens) that change
  *   with them;
- * - `limits`: the limits the published notice is held to, where they differ
- *   from `documentLimits`.
+ * - `limits`: the limits the published documents are held to, where they
+ *   differ from `documentLimits`.
  *
  * Only tests import this file (`test/pending-profiles.test.ts` holds that).
  * Publishing it is one commit that moves each part where it belongs; the
@@ -200,14 +200,18 @@ export const versions = {
 } as const satisfies Readonly<Record<'terms' | 'privacyNotice', DocumentVersion>>;
 
 /**
- * The limits the published notice is held to where they differ from
- * `documentLimits`: the whole notice may be 3,900 words, raised from 3,700
- * for profiles (the privacy review's S7, decided under the founder's
- * standing instruction on 2026-12-02). `documentLimits` takes it, with the
- * floor of its test, when this text is published.
+ * The limits the published documents are held to where they differ from
+ * `documentLimits`, raised for profiles rather than cutting reviewed wording
+ * (decided under the founder's standing instruction on 2026-12-02, recorded
+ * in the design of `add-member-profiles`): the main part of the notice
+ * 1,700 words (from 1,500), the whole notice 4,100 (from 3,700) and the
+ * terms 1,250 (from 1,000). `documentLimits` takes them, with the floors of
+ * its tests, when this text is published.
  */
 export const limits = {
-  noticeWords: 3900,
+  noticeMainWords: 1700,
+  noticeWords: 4100,
+  termsWords: 1250,
 } as const;
 
 /** The history with the two pending versions at the end. */

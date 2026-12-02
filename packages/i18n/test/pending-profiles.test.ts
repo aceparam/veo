@@ -418,45 +418,43 @@ describe('the length of the pending text', () => {
     ]);
   });
 
-  /**
-   * The limits the published text is held to: the notice's whole-word cap
-   * as raised for profiles (`limits`), the others as they are.
-   */
+  /** The limits the published text is held to: `documentLimits`, with those raised for profiles (`limits`). */
   const overLimits = (shownNotice: RenderedDocument, shownTerms: RenderedDocument) =>
     [
       [
         'the main part of the notice',
         documentWordCount(shownNotice, 'main'),
-        documentLimits.noticeMainWords,
+        limits.noticeMainWords,
       ],
       ['the whole notice', documentWordCount(shownNotice), limits.noticeWords],
-      ['the terms', documentWordCount(shownTerms), documentLimits.termsWords],
+      ['the terms', documentWordCount(shownTerms), limits.termsWords],
     ]
       .filter(([, words, limit]) => Number(words) > Number(limit))
       .map(
         ([what, words, limit]) => `${String(what)}: ${String(words)} words, limit ${String(limit)}`,
       );
 
-  it('is over three limits, which the founder decides before it is published', () => {
-    // Written out so that any change in length is noticed. The wording the
-    // reviews gave does not fit: the profile section alone is about 160
-    // words, and the main part had 22 to spare. Publishing needs this list
-    // empty: shorten the text, or the founder raises a limit.
-    expect(overLimits(notice, terms)).toEqual([
-      'the main part of the notice: 1675 words, limit 1500',
-      'the whole notice: 4065 words, limit 3900',
-      'the terms: 1211 words, limit 1000',
-    ]);
-    expect(overLimits(bareNotice, bareTerms)).toEqual([
-      'the main part of the notice: 1665 words, limit 1500',
-      'the whole notice: 4039 words, limit 3900',
-      'the terms: 1196 words, limit 1000',
-    ]);
+  it.each(renderings)(
+    'is within the limits raised for profiles, %s',
+    (_what, shownNotice, shownTerms) => {
+      expect(overLimits(shownNotice, shownTerms)).toEqual([]);
+    },
+  );
+
+  it('is near enough its raised limits that they are not loose, as the published text’s tests hold', () => {
+    // The floors of documents.test.ts, which apply with these limits once published.
+    expect(documentWordCount(bareNotice)).toBeGreaterThan(limits.noticeWords - 100);
+    expect(documentWordCount(bareNotice, 'main')).toBeGreaterThan(1000);
+    expect(documentWordCount(bareTerms)).toBeGreaterThan(400);
   });
 
-  it('raises the whole notice’s cap to 3,900 only when it is published', () => {
-    expect(limits.noticeWords).toBe(3900);
-    expect(documentLimits.noticeWords).toBe(3700);
+  it('raises the limits only when it is published', () => {
+    expect(limits).toEqual({ noticeMainWords: 1700, noticeWords: 4100, termsWords: 1250 });
+    expect(documentLimits).toMatchObject({
+      noticeMainWords: 1500,
+      noticeWords: 3700,
+      termsWords: 1000,
+    });
   });
 });
 

@@ -219,7 +219,9 @@ This is a change to `deploy/Caddyfile` and needs a security review.
   address, handled by the founder as grievance officer within the stated
   days), and the reworded "find out whether someone is a member" rule, which
   also survives leaving.
-- The notice's word cap is raised from 3,700 to 3,900 (decision below).
+- The word limits rise at publication: the notice's main part from 1,500 to
+  1,700, the whole notice from 3,700 to 4,100, the terms from 1,000 to 1,250
+  (decision below).
 
 ## Risks / Trade-offs
 
@@ -334,6 +336,13 @@ each kept:
   the versions and raises the word cap in one commit. If the founder decides
   at task 5.1 to hold invitations until profiles can be on, the first
   published documents can include it directly.
+
+- **Decided by Claude (2026-12-02):** the drafted profile text with the
+  reviewers' wording came to 1,675 words in the main part, 4,065 in the whole
+  notice and 1,211 in the terms. Rather than cut reviewed wording, the limits
+  rise at publication to 1,700, 4,100 and 1,250 (the 3,900 first planned was
+  not enough). The grievance decision time stated in the terms is 7 days.
+  Built as privacy notice draft-8 and terms draft-4 in the pending text.
 
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
