@@ -28,6 +28,11 @@ export const messagePlaceholders: Partial<Record<MessageKey, readonly string[]>>
   'member.account.joined': ['date'],
   'member.account.agreements.when': ['date', 'version'],
   'member.account.contact': ['contactAddress'],
+  'member.account.agreements.profileWhen': ['date', 'terms', 'privacyNotice'],
+  'member.profile.error.tooLong': ['max'],
+  'member.profile.error.year': ['earliest', 'latest'],
+  'member.members.count.many': ['count'],
+  'member.members.entry.yearLeft': ['year'],
   'member.deleteAccount.kept': ['days'],
   'member.deleteAccount.copies': ['emailDays'],
   'member.deleteAccount.confirmation': ['email'],
@@ -140,6 +145,14 @@ export const sampleValues: Readonly<Record<string, string | number>> = {
   code: '012345',
   publishedDate: '1 December 2026',
   previous: '2026-11-01',
+  // What the profile screens supply (add-member-profiles).
+  terms: '2026-12-01',
+  privacyNotice: '2026-12-02',
+  max: 80,
+  earliest: 1960,
+  latest: 2026,
+  count: 12,
+  year: 2019,
 
   // What the renderer of the two documents supplies.
   emailCountry: 'the United States',

@@ -212,7 +212,7 @@ export const en = {
   'member.profile.loading': 'Loading your profile.',
   'member.profile.retry': 'Try again',
   'member.profile.whoSees':
-    'Every signed-in member of {productName} can see what you save here. Nobody else can.',
+    'Every signed-in member of {productName} can see what you save here. Nobody who is not signed in can.',
   'member.profile.onlyName': 'Only a name is needed. Everything else is optional.',
   'member.profile.notChecked': 'Nobody checks what you write, and other members are told so.',
   'member.profile.optional': 'Optional.',
