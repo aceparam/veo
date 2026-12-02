@@ -325,6 +325,16 @@ each kept:
 - Still to do with the screens: `GET /v1/account` lists the profile
   agreement.
 
+- **Decided by Claude (2026-12-02), when drafting showed the catalogue holds
+  one text:** adding the profile versions to `versions.ts` and `en.ts` would
+  make every deployment, the Pages preview and new sign-ups show and record
+  them while profiles are off. The profile wording is therefore kept as a
+  pending text (`packages/i18n/src/documents/pending/`) that only tests and
+  the publishing step read; publishing moves it into the catalogue, appends
+  the versions and raises the word cap in one commit. If the founder decides
+  at task 5.1 to hold invitations until profiles can be on, the first
+  published documents can include it directly.
+
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
 amended in 2026; whether removed profiles must be kept 180 days; whether
