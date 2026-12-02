@@ -688,7 +688,10 @@ sudo pilot-operator members:count
 ```
 
 and create it only if the last line says `One more invitation fits the limit.`
-Section 23.15 says what the lines mean.
+Section 23.15 says what the lines mean. `invite:create` also counts by
+itself and refuses, creating nothing, an invitation that would take the
+pilot past the limit; counting first tells you where you stand before you
+choose how many to create.
 
 ### 8.1 Create an invitation
 
@@ -762,6 +765,7 @@ Bad:
 | `Nothing was created. While the documents are drafts or not yet published, invite:create makes one invitation at a time: use --count 1.` | Type it again with `--count 1`.                                                                                                     |
 | `Nothing was created. Nobody is at a terminal to be asked. …`                                                                            | It was run where it cannot ask. Run it by itself in the server's console, and type `FOUNDER` when asked.                            |
 | `Could not tell whether invitations are for the founder alone. Nothing was created.`                                                     | The check before it failed, usually because the database could not be reached. `sudo pilot-diagnose`, and share that.               |
+| `Nothing was created: it would pass the pilot’s limit. …` and how many more fit                                                          | Ask for no more than the number at the end, or make room first. There is no option past it. Section 23.15.                          |
 
 **A label, if you want one.** A label is a note for you that is stored with
 the invitation, such as `pilot-1`. Add `--label` and nothing after it:
@@ -3123,7 +3127,25 @@ One more invitation fits the limit.
   must be 11 or fewer**: ten members besides you, and your own account. The
   command adds them up and says so on the last line. If it says
   `One more invitation does NOT fit the limit. Do not create it.`, do not
-  create it. It does not stop you; the limit is yours to keep.
+  create it.
+
+**`invite:create` refuses by itself** an invitation that would take the
+pilot past the limit, counting exactly as above with the invitations you
+asked for in place of "the one about to be created". It creates none of
+them, asks you nothing (not even `FOUNDER`), and prints one line of
+numbers, such as
+
+```
+Nothing was created: it would pass the pilot’s limit. Accounts: 6, open invitations: 2, asked for: 4, in all: 12. The limit is 11. 3 more invitations fit.
+```
+
+A count that does not all fit is refused whole: ask again for no more than
+the number at the end (`No more invitations fit.` when it is none). There is
+no option that gets past it; a place comes free when you revoke an open
+invitation (section 8.3), when one expires, or when an account is deleted.
+Two runs at the same moment cannot both pass: the second counts what the
+first created. Counting first with `members:count` is still worth the
+minute: it tells you how many fit before you choose.
 
 Your own account does not count as one of the ten (decided by the founder
 on 2026-12-01), which is why the limit is 11.

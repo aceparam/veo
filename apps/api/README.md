@@ -802,7 +802,7 @@ an invitation by anything but its code.
 
 | Command                                                          | What it does                                                                                                                                                          |
 | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days.                                                                     |
+| `pnpm --filter @app/api invite:create --count 3`                 | Creates invitations (1 to 50) and prints a link and a code for each. They work once, for 14 days. Refused past the pilot's limit (see below).                         |
 | `pnpm --filter @app/api invite:create --count 1 --label pilot-1` | The same, with a label: 1 to 24 lower-case letters, digits or hyphens. A note for you; never a person's name.                                                         |
 | `pnpm --filter @app/api invite:revoke`                           | Asks for an invitation's code, or its whole link, and revokes it if it is unused. It is refused from then on.                                                         |
 | `pnpm --filter @app/api account:suspend`                         | Asks for an email address. Suspends the account and ends its sessions at once. The address is sent no codes until it is restored.                                     |
@@ -906,10 +906,47 @@ is. The limit is `PILOT_ACCOUNT_LIMIT` in `src/modules/operator/count.ts`.
 - **Read-only.** Both counts are read in one read-only transaction, so they
   are of the same moment; nothing is changed or recorded.
 - It takes nothing after its name and asks for nothing. It exits 0 whether
-  or not one more invitation fits; the last line is the answer. It does not
-  stop `invite:create`: the founder decides.
+  or not one more invitation fits; the last line is the answer.
 - It reads `DATABASE_URL` and nothing else, so on the server it runs in the
   `operator` container like `data:purge`.
+
+**`invite:create` holds itself to the same limit.** When the accounts, plus
+the open invitations, plus the invitations asked for, would be more than
+`PILOT_ACCOUNT_LIMIT`, it creates none of them, exits 1 and says so in one
+line, on standard error, of numbers only:
+
+```
+Nothing was created: it would pass the pilot’s limit. Accounts: 6, open invitations: 2, asked for: 4, in all: 12. The limit is 11. 3 more invitations fit.
+```
+
+(`No more invitations fit.` or `1 more invitation fits.` at the end when
+that is so.) It counts as `members:count` does, so a suspended account
+counts and a used, revoked or expired invitation does not. A count that
+does not all fit is refused whole: `--count 4` with room for 3 creates
+nothing. No option overrides it; a place is freed by revoking an open
+invitation, by one expiring, or by an account being deleted.
+
+- **It counts before it asks anything**, so that the founder is not asked
+  for `FOUNDER` (below) for an invitation that will be refused: at the
+  limit it prints neither the drafts' explanation nor the question.
+- **It counts again where it creates**, in the one transaction that
+  inserts the invitations (`withinThePilotLimit` in
+  `src/modules/operator/count.ts`). The transaction first takes a
+  transaction-level advisory lock, held until it commits, so two runs that
+  overlap count one after the other: the second sees what the first
+  created and is refused if it no longer fits. A place taken while the
+  founder was typing `FOUNDER` is therefore still caught.
+- **The two counts are two statements** in that transaction, at
+  READ COMMITTED (a repeatable-read snapshot would be taken by the lock's
+  own statement, before the wait). The invitations are counted first, so a
+  sign-up that commits between the two is counted twice rather than not at
+  all: the count can be one too high for that instant, never too low.
+- **Its refusal prints no address, code, label or identifier**, logs
+  nothing and changes nothing. `test/invitation-limit.test.ts` holds all of
+  this, overlapping runs included.
+
+Counting first with `members:count` is still worth doing: it says where the
+count stands before you choose how many to create.
 
 ### Nobody is invited on a draft
 
@@ -927,7 +964,9 @@ these holds (`src/modules/operator/documents-gate.ts`):
   (`factsToConfirm` over the documents' fact identifiers).
 
 The API reads the documents' data for this; it is a server, and nothing of
-it reaches what members are sent. The command then prints a fixed
+it reaches what members are sent. Once an invitation fits the pilot's
+limit (above: at the limit it refuses first, and asks nothing), the command
+then prints a fixed
 explanation (`The documents are drafts / not yet published: only the
 founder may use an invitation now.` and two more lines), refuses
 `--count` above 1, and:

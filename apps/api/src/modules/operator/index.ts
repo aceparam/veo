@@ -23,14 +23,25 @@ import {
 import { purgeStaleData } from '../retention/index.ts';
 import { endAllSessions } from '../sessions/index.ts';
 import { discardCodesFor } from '../sign-in/index.ts';
-import { countMembersAndInvitations, membersCountLines } from './count.ts';
+import {
+  checkThePilotLimit,
+  countMembersAndInvitations,
+  membersCountLines,
+  overTheLimitLine,
+  withinThePilotLimit,
+} from './count.ts';
 import { FOUNDER_ONLY_EXPLANATION, FOUNDER_ONLY_OPTION, FOUNDER_WORD } from './documents-gate.ts';
 import type { Ask } from './input.ts';
 import type { NoticeSettings } from './notify.ts';
 import { NOTIFY_USAGE, notifyMembers, NotifyUsageError } from './notify.ts';
 
-export type { MembersCount } from './count.ts';
-export { PILOT_ACCOUNT_LIMIT, PILOT_MEMBERS_BESIDES_THE_FOUNDER } from './count.ts';
+export type { MembersCount, OverTheLimit } from './count.ts';
+export {
+  overTheLimitLine,
+  PILOT_ACCOUNT_LIMIT,
+  PILOT_MEMBERS_BESIDES_THE_FOUNDER,
+  withinThePilotLimit,
+} from './count.ts';
 export type { ConfiguredVersions, GateSources } from './documents-gate.ts';
 export {
   FOUNDER_ONLY_EXPLANATION,
@@ -97,6 +108,8 @@ export const USAGE = [
   '                                        While the documents are drafts or not yet published, it makes',
   `                                        one invitation, for the founder alone: it asks you to type ${FOUNDER_WORD},`,
   `                                        or, where nobody can be asked, needs ${FOUNDER_ONLY_OPTION}.`,
+  '                                        It refuses, and creates nothing, when the accounts and the open',
+  "                                        invitations, with these, would be more than the pilot's limit of eleven.",
   `  invite:create ${GATE_OPTION}                  Print "${GATE_ANSWERS.founderOnly}" or "${GATE_ANSWERS.open}" and create nothing.`,
   '  invite:revoke                         Revoke an invitation that has not been used.',
   '  account:suspend                       Suspend an account and end its sessions.',
@@ -251,6 +264,13 @@ async function createInvitationsCommand(
     throw new UsageError('invite:create needs MEMBER_APP_URL, to print the invitation links.');
   }
 
+  // The pilot's limit (decision 1 of add-terms-and-privacy-notice), counted
+  // before the founder is asked anything, so that nobody types FOUNDER for
+  // an invitation that will be refused. It is counted again, under a lock,
+  // in the transaction that creates the invitations. No option overrides it.
+  const early = await checkThePilotLimit(db, clock, Number(count));
+  if (early) throw new UsageError(overTheLimitLine(early));
+
   // Nobody is invited on a draft (task 5.2 of add-terms-and-privacy-notice).
   if (dependencies.invitationsForTheFounderOnly) {
     for (const line of FOUNDER_ONLY_EXPLANATION) print(line);
@@ -276,11 +296,15 @@ async function createInvitationsCommand(
   }
 
   const now = clock();
-  const codes = await createInvitations(db, {
-    count: Number(count),
-    now,
-    ...(label === undefined ? {} : { label }),
-  });
+  const outcome = await withinThePilotLimit(db, now, Number(count), (tx) =>
+    createInvitations(tx, {
+      count: Number(count),
+      now,
+      ...(label === undefined ? {} : { label }),
+    }),
+  );
+  if ('refused' in outcome) throw new UsageError(overTheLimitLine(outcome.refused));
+  const codes = outcome.created;
   const expires = new Date(now.getTime() + INVITATION_LIFETIME_MS).toISOString();
   print(
     `Created ${codes.length} ${codes.length === 1 ? 'invitation' : 'invitations'}. Each works once, until ${expires}.`,
