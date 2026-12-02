@@ -964,6 +964,22 @@ second review (2026-12-01 and 02), each kept:
   breach notice, which is not a change; the app's delete screen does not
   list "which notices we emailed you" (the notice says it).
 
+Security review of the second review's code (3ce51fb to 867893c,
+2026-12-02): nothing blocks a deploy. No injection through the gate answer,
+the count or the journal line, which can carry no code, link, label or
+address; `closed_account` is read only by the breach notice, and no address
+reaches output, a log or an error; nobody gets both the members' and the
+former members' email for one notice; the new table holds no address and
+goes with the record; `members:count` leaks nothing; `compose.yaml` is
+unchanged. Fixed: two comments that still said nothing reads the
+closed-account record, and the runbook now reads the invitation line only
+as written by root. Being built: `invite:create` refusing an invitation
+that would take the pilot past its limit, which was only advice. Accepted:
+root can bypass the wrapper's journal line, and overlapping
+`--include-uncertain` runs rely on the email service's idempotency key.
+For compliance: a member who deletes their account between a breach
+notice's first run and its delivery is not told.
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2

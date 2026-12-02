@@ -222,8 +222,8 @@ export async function closeAccount(db: Executor, memberId: string, now: Date): P
 
 /**
  * Deletes closed-account records whose 180 days are over. Returns how many.
- * This and `closeAccount` are the only code that touches those records;
- * nothing reads them.
+ * This and `closeAccount` are the only code that writes those records; only
+ * `member-notices` reads them, for a breach notice to former members.
  */
 export async function purgeClosedAccounts(db: Executor, now: Date): Promise<number> {
   const deleted = await db

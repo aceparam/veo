@@ -57,7 +57,9 @@ export const agreement = pgTable(
  * anything and does not hold the identifier the deleted member had, so
  * nothing ties it to another record but the address itself.
  *
- * No route reads this table, and no module but this one touches it.
+ * No route reads this table. Besides this module, only `member-notices`
+ * reads it, and only to email a breach notice to former members while their
+ * record is kept (the privacy notice says so).
  */
 export const closedAccount = pgTable(
   'closed_account',

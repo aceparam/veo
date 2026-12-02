@@ -721,7 +721,8 @@ Section 23.15 says what the lines mean.
    Each invitation made this way is recorded in one line of the system
    journal, with the count and whether you typed `FOUNDER` or added
    `--founder-only`, never the code or the link: `sudo journalctl -t
-pilot-invitations`. If it prints `WARNING: the line that records this
+pilot-invitations _UID=0` (only lines written by root count; anyone on the
+   server can write a line under that name). If it prints `WARNING: the line that records this
 invitation could not be written …`, write the date in your notes.
 
 4. Good: after a few seconds it prints
