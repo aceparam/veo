@@ -938,6 +938,32 @@ would promise more, was not used. The four vendor facts are confirmed and
 dated; the notice never said certificate logs "stay there for good". The
 whole notice is 3,695 words with a build's details.
 
+Raised by the developer who built the notice emails and runbook of the
+second review (2026-12-01 and 02), each kept:
+
+- **The email-service and retention kinds are gone**: those changes are a
+  `document-change` of the privacy notice, whose email states the change-log
+  line and that a member may leave. A document change takes its date from
+  the configured version in the catalogue, and refuses a draft, a version
+  needing fresh agreement, and a correction (the documents say a correction
+  gets no email). A later run counts the notice period from the first run.
+- **A breach notice reaches former members** whose closed-account record is
+  still kept, one email each in its own words, fixed at the first run; their
+  retry state is a new table, `former_member_notice`, deleted with the
+  record (180 days), in the inventory as "which notices we emailed you" with
+  the purpose "to show you were told of a change". The record is now read
+  for this one purpose, ending its "never read back" rule. The notice says
+  the record is used only to tell a former member if something goes wrong
+  with their details: privacy notice draft-7, at 3,698 words.
+- **An invitation made under the founder-only gate leaves one journal line**
+  (a count and whether the word or the option was used); the wrapper asks
+  the command whether the gate is on before it runs.
+- **The runbook** carries the reviews' rules; a deliberate attack seen by
+  monitoring goes to the CERT-In step even with no member data touched.
+- **For the next review:** "to show you were told of a change" also covers a
+  breach notice, which is not a change; the app's delete screen does not
+  list "which notices we emailed you" (the notice says it).
+
 Unresolved, visible until settled:
 
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2

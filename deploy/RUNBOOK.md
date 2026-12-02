@@ -1035,6 +1035,15 @@ fixed set of reasons.
    appear?
 3. Open the server's console and run `sudo pilot-diagnose`.
 4. Find the failing check below.
+5. **If it looks deliberate**, start section 20 at once: a flood of
+   requests that keeps the service down (a denial of service), pages that
+   show what you did not publish (a defacement), scanning aimed at this
+   server rather than the background noise every server sees, or a program
+   on the server you did not put there (malicious code). Each of these is an
+   incident to report to CERT-In within six hours of noticing it, even if
+   no member's details were touched: write the time in the incident list
+   (20.1) and follow 20.4, step 2. If you are not sure, treat it as
+   deliberate: a report costs nothing.
 
 ### 11.2 The seven checks
 

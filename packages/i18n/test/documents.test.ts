@@ -640,7 +640,7 @@ describe('the privacy notice', () => {
       );
       // The record kept after deletion: what it is evidence of first, the rule that may apply second.
       expect(records).toContain(
-        'Why: to show what you agreed to; because a rule may apply that asks for it.',
+        'Why: to show what you agreed to; because a rule may apply that asks for it; to show you were told of a change.',
       );
       // The numbers are the contract's and the facts', not the catalogue's.
       expect(records).toContain(
@@ -772,7 +772,7 @@ describe('the privacy notice', () => {
       );
       // What a law will ask is not stated: rules are expected, and nobody has said what they will be.
       expect(records).toContain(
-        'New Indian rules on how long records must be kept are expected, and no lawyer has yet told us what they will ask of us.',
+        'New Indian rules on how long records must be kept are expected, and we do not yet know what they will ask.',
       );
     });
 
@@ -1273,7 +1273,7 @@ describe('the privacy notice', () => {
       expect(after).not.toContain(copies);
       expect(noticeText.split(copies)).toHaveLength(2);
       expect(after).toContain(
-        '\nAnything we delete, including your account, stays in the backup copies for about a week longer.',
+        '\nAnything we delete stays in the backup copies for about a week longer.',
       );
     });
 
@@ -1295,15 +1295,15 @@ describe('the privacy notice', () => {
     const deleting = section(notice, 'deleting');
     const after = section(notice, 'afterDeletion');
 
-    it('says who can read the record that is kept, and what it is not used for', () => {
+    it('says who can read the record that is kept, what it is used for and what not: a former member is told if something goes wrong', () => {
       expect(deleting).toContain(
         'On our side only Asha Example Person can read this record, and only by looking in the database directly.',
       );
       expect(deleting).toContain(
-        'We do not use it to contact you or to recognise you if you join again.',
+        'We use it only to tell you if something goes wrong with your details, noting which of those emails we sent, and not to recognise you if you join again.',
       );
       expect(after).toContain(
-        'When a lawyer has told us whether the rule applies to the record we keep, we will look at its period again and change this notice if it changes.',
+        'Once a lawyer tells us whether the rule applies to this record, we will review its period and change this notice if it changes.',
       );
     });
 
@@ -1360,9 +1360,8 @@ describe('the privacy notice', () => {
   it('tells a person who is not a member what is held about them', () => {
     const text = section(notice, 'notAMember');
     expect(text).toContain('even if you are not a member');
-    expect(text).toContain('We do not store the address for this.');
     expect(text).toContain(
-      'We store a coded form of it, and of the internet address the request came from, and delete it within a day.',
+      'We do not store the address for this, only a coded form of it and of the internet address the request came from, deleted within a day.',
     );
     // Whoever holds an invitation can type any address, so this is what is true.
     expect(text).toContain(

@@ -84,7 +84,7 @@ describe('the version of each thing a person agrees to', () => {
       // requests also when an account is closed or suspended without being
       // asked (the founder's decision of 2026-12-01). The sixth is the text
       // corrected after the second review of 2026-12-01.
-      privacyNotice: 'draft-6',
+      privacyNotice: 'draft-7',
       // Its words have not changed.
       ageDeclaration: 'draft-1',
     });
@@ -115,7 +115,7 @@ describe('the version of each thing a person agrees to', () => {
     });
     expect(documentVersionVariables()).toEqual({
       DOCUMENT_TERMS_VERSION: 'draft-3',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-6',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-7',
       DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
     });
     // The form the deployment's settings accept (deploy/tools/settings.mjs)
@@ -145,12 +145,23 @@ describe('the version of each thing a person agrees to', () => {
               },
             ]
           : []),
-        // The notice's sixth draft, after the second review; its fifth: the
+        // The notice's seventh draft: former members told of a breach; its
+        // sixth, after the second review; its fifth: the
         // address kept in the list of requests when an account is closed
         // without being asked; and its fourth: which notices were emailed to
         // a member.
         ...(rendered.id === 'privacyNotice'
           ? [
+              {
+                version: 'draft-7',
+                isDraft: true,
+                effectiveDate: null,
+                kind: 'change',
+                whatChanged:
+                  'A draft that also tells you if something goes wrong with your details after you delete your account, while we keep its record.',
+                agreedWordingChanged: false,
+                freshAgreementNeeded: false,
+              },
               {
                 version: 'draft-6',
                 isDraft: true,

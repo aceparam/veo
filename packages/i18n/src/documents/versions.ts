@@ -210,6 +210,20 @@ export const documentHistory = {
       agreedWordingChanged: false,
       freshAgreementNeeded: false,
     },
+    // The founder's decision of 2026-12-01: a breach notice also goes to
+    // former members while the record of their deleted account is kept, and
+    // that record notes which of those emails were sent. Room is made by
+    // shortening four sentences. The sentence a person agrees to is
+    // unchanged.
+    {
+      version: 'draft-7',
+      effectiveDate: null,
+      fingerprint: '589d2759c866896d4c04ca588d20d7daf80b06fa47d3d0f7393fc59a11a737a4',
+      kind: 'change',
+      whatChanged: 'site.privacy.changeLog.formerMembersTold',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+    },
   ],
   ageDeclaration: [
     {

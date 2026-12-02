@@ -107,7 +107,7 @@ export const documentsEn = {
 
   'site.privacy.notAMember.heading': 'If you are not a member',
   'site.privacy.notAMember.counts':
-    'We may hold something about you for a short time even if you are not a member. Whenever anyone types an email address into the sign-in page, we count it, so that nobody can flood an address with codes or guess a code by trying again and again. We do not store the address for this. We store a coded form of it, and of the internet address the request came from, and delete it within a day. We send an email only if the address already has an account, or if the person typing it holds a valid invitation.',
+    'We may hold something about you for a short time even if you are not a member. Whenever anyone types an email address into the sign-in page, we count it, so that nobody can flood an address with codes or guess a code. We do not store the address for this, only a coded form of it and of the internet address the request came from, deleted within a day. We send an email only if the address already has an account, or if the person typing it holds a valid invitation.',
   'site.privacy.whereItIsKept.heading': 'Where it is kept and which companies are involved',
   'site.privacy.whereItIsKept.host':
     'Our database and our server are run by {hostName}, a company in {hostCountry}, at its site in {hostPlace}.',
@@ -147,7 +147,7 @@ export const documentsEn = {
   'site.privacy.deleting.heading': 'When you delete your account',
   // After the delete screen's own paragraphs on what is kept and why.
   'site.privacy.deleting.record':
-    'On our side only {responsibleName} can read this record, and only by looking in the database directly. We do not use it to contact you or to recognise you if you join again.',
+    'On our side only {responsibleName} can read this record, and only by looking in the database directly. We use it only to tell you if something goes wrong with your details, noting which of those emails we sent, and not to recognise you if you join again.',
 
   'site.privacy.yourChoices.heading': 'Your choices',
   'site.privacy.yourChoices.copy': 'To get a copy of what we hold about you, write to us.',
@@ -194,6 +194,8 @@ export const documentsEn = {
     'A draft that also keeps your email address in our list of requests when we delete or suspend your account without being asked.',
   'site.privacy.changeLog.secondReview':
     'A draft, corrected after a second review: every kind of essential message, and why we record which notices we emailed you.',
+  'site.privacy.changeLog.formerMembersTold':
+    'A draft that also tells you if something goes wrong with your details after you delete your account, while we keep its record.',
 
   // The sign-up screen's own entries follow each of these, word for word:
   // the sentence a person agrees to, and the declaration of age. The short
@@ -233,7 +235,7 @@ export const documentsEn = {
   'site.privacy.everyRecord.emailsToUs':
     'An email you write to us arrives with the technical details every email carries, which can include an internet address.',
   'site.privacy.everyRecord.rules':
-    'New Indian rules on how long records must be kept are expected, and no lawyer has yet told us what they will ask of us. If one makes us keep something longer than this notice says, we will tell you by email first and change this notice.',
+    'New Indian rules on how long records must be kept are expected, and we do not yet know what they will ask. If one makes us keep something longer than this notice says, we will tell you by email first and change this notice.',
 
   'site.privacy.place.database': 'In our database',
   'site.privacy.place.databaseBackups': 'In backup copies of the database',
@@ -385,12 +387,12 @@ export const documentsEn = {
   'site.privacy.outcome.stopsWorkingAtOnce': 'Stops working at once: {items}.',
   'site.privacy.outcome.holdsNothingAboutYou': 'Holds nothing about you: {items}.',
   'site.privacy.afterDeletion.recordPeriod':
-    'When a lawyer has told us whether the rule applies to the record we keep, we will look at its period again and change this notice if it changes.',
+    'Once a lawyer tells us whether the rule applies to this record, we will review its period and change this notice if it changes.',
   // The delete screen's own sentence on backup copies and the email
   // service's record is in the main part's section on deleting an account,
   // and is not repeated here.
   'site.privacy.afterDeletion.backups':
-    'Anything we delete, including your account, stays in the backup copies for about a week longer. We use a copy only to restore the whole database, not to look someone up. If we restore one, we delete again whatever had been deleted since, before the service reopens. If we cannot be sure we have, we will tell every member.',
+    'Anything we delete stays in the backup copies for about a week longer. We use a copy only to restore the whole database, not to look someone up. If we restore one, we delete again whatever had been deleted since, before the service reopens. If we cannot be sure we have, we will tell every member.',
   'site.privacy.afterDeletion.doNotSend':
     'Ask us, and we will take your address off the do-not-send list.',
   // The terms point here for what happens when the pilot ends.

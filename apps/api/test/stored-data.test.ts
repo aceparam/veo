@@ -195,7 +195,9 @@ describe('every table and column of the database', () => {
         .filter(([, use]) => 'notPersonalData' in use)
         .map(([column]) => `${table}.${column}`),
     );
-    // Row identifiers, and the migration tool's record. Nothing else.
+    // Row identifiers (and the closed-account record's, where a breach
+    // notice to a former member points to it), and the migration tool's
+    // record. Nothing else.
     expect(notPersonal).toEqual([
       'agreement.id',
       'closed_account.id',
@@ -203,6 +205,7 @@ describe('every table and column of the database', () => {
       'sign_in_code.id',
       'invitation.id',
       'account_event.id',
+      'former_member_notice.closed_account_id',
       '__drizzle_migrations.id',
       '__drizzle_migrations.hash',
       '__drizzle_migrations.created_at',
