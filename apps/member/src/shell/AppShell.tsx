@@ -218,6 +218,21 @@ export function AppShell({ environment, fetch: fetchOverride, children }: AppShe
     );
   }, [api]);
 
+  const featureSwitchedOff = useCallback((name: string) => {
+    setStartUp((current) =>
+      current.status === 'ready'
+        ? { ...current, featureFlags: { ...current.featureFlags, [name]: false } }
+        : current,
+    );
+  }, []);
+
+  const refreshAccount = useCallback(async () => {
+    const account = await api.getAccount();
+    // A session that ended is handled by the client's own callback.
+    if (!account.ok || !isSignedIn.current) return;
+    setSession({ status: 'signedIn', account: account.data });
+  }, [api]);
+
   const shell = useMemo<ShellValue | null>(
     () =>
       startUp.status === 'ready'
@@ -231,9 +246,22 @@ export function AppShell({ environment, fetch: fetchOverride, children }: AppShe
             signOut,
             sessionEnded,
             refreshDocuments,
+            featureSwitchedOff,
+            refreshAccount,
           }
         : null,
-    [api, startUp, contact, session, startSession, signOut, sessionEnded, refreshDocuments],
+    [
+      api,
+      startUp,
+      contact,
+      session,
+      startSession,
+      signOut,
+      sessionEnded,
+      refreshDocuments,
+      featureSwitchedOff,
+      refreshAccount,
+    ],
   );
 
   let content: ReactNode;

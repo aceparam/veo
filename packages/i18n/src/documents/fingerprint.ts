@@ -7,7 +7,7 @@ import {
 import type { DocumentSources } from './rendering.ts';
 import { documentEntryKeys, noticeContractPeriods, realSources } from './rendering.ts';
 import type { StatedNumberName } from './stated-numbers.ts';
-import { buildTerms, termsFactIds, termsStatedNumbers } from './terms.ts';
+import { buildTerms, termsFactIds, termsStatedNumbersAt } from './terms.ts';
 import type { VersionedDocument } from './versions.ts';
 import { currentVersion } from './versions.ts';
 
@@ -54,8 +54,9 @@ export function documentFingerprintInput(
       : buildPrivacyNotice(options, fingerprintDetails);
   const factIds: readonly (keyof DocumentSources['facts'])[] =
     document === 'terms' ? termsFactIds : privacyNoticeFactIds;
+  // The terms that describe profiles also state the days a complaint about one is decided in.
   const numbers: readonly StatedNumberName[] =
-    document === 'terms' ? termsStatedNumbers : privacyNoticeStatedNumbers;
+    document === 'terms' ? termsStatedNumbersAt(sources.history) : privacyNoticeStatedNumbers;
   return canonical({
     document,
     version,

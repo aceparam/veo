@@ -18,7 +18,15 @@ import {
   openSignUp,
 } from './journeys';
 import { renderApp } from './renderApp';
-import { answers, correctCode, memberAccount, stubApi } from './stubApi';
+import type { StubApiOptions } from './stubApi';
+import {
+  answers,
+  correctCode,
+  memberAccount,
+  otherProfiles,
+  ownProfileId,
+  stubApi,
+} from './stubApi';
 import { user } from './user';
 
 const { t } = createTranslator('en');
@@ -230,6 +238,142 @@ export const signInScreenCases: readonly ScreenCase[] = [
       await user().type(codeField(), correctCode);
       await user().press(button(t('member.deleteAccount.code.submit')));
       await screen.findByTestId('account-deleted-screen');
+    },
+  },
+];
+
+const others = otherProfiles;
+const ownProfile = { id: ownProfileId, displayName: 'Asha Rao', role: 'Engineer' };
+const profileValues = [
+  ...others.flatMap((profile) => [
+    profile.displayName,
+    profile.formerEmployer ?? '',
+    profile.role ?? '',
+    String(profile.yearLeft ?? ''),
+  ]),
+  ownProfile.displayName,
+  ownProfile.role,
+].filter((value) => value !== '');
+
+async function openProfileScreen(options: StubApiOptions = {}) {
+  const api = stubApi({ profilesOn: true, ...options });
+  await renderApp(api, { path: '/profile' });
+  await screen.findByTestId('profile-screen');
+  return api;
+}
+
+async function openMembers(options: StubApiOptions = {}) {
+  const api = stubApi({ profilesOn: true, others, ...options });
+  await renderApp(api, { path: '/members' });
+  return api;
+}
+
+/** The screens added with profiles (add-member-profiles), while profiles are on. */
+export const profileScreenCases: readonly ScreenCase[] = [
+  {
+    name: 'home, with profiles on',
+    testID: 'home-screen',
+    open: async () => {
+      await renderApp(stubApi({ profilesOn: true }));
+      await screen.findByTestId('home-screen');
+    },
+  },
+  {
+    name: 'account, with the agreement to show a profile',
+    testID: 'account-screen',
+    open: async () => {
+      await renderApp(stubApi({ profilesOn: true, ownProfile }), { path: '/account' });
+      await screen.findByTestId('agreement-profileShownToMembers');
+    },
+    values: [email],
+  },
+  {
+    name: 'your profile, the first time',
+    testID: 'profile-screen',
+    open: () => openProfileScreen(),
+  },
+  {
+    name: 'your profile, saved with nothing filled in',
+    testID: 'profile-screen',
+    open: async () => {
+      await openProfileScreen();
+      await user().press(button(t('member.profile.save')));
+      await screen.findByTestId('profile-displayName-field-error');
+    },
+    errors: [t('member.profile.error.nameMissing'), t('member.profile.agreement.missing')],
+  },
+  {
+    name: 'your profile, saved',
+    testID: 'profile-screen',
+    open: async () => {
+      await openProfileScreen({ ownProfile });
+      await user().press(button(t('member.profile.save')));
+      await screen.findByTestId('profile-notice');
+    },
+    values: profileValues,
+  },
+  {
+    name: 'your profile, asking before deleting',
+    testID: 'profile-screen',
+    open: async () => {
+      await openProfileScreen({ ownProfile });
+      await user().press(button(t('member.profile.delete')));
+      await screen.findByTestId('delete-profile-confirmation');
+    },
+    values: profileValues,
+  },
+  {
+    name: 'your profile, when it cannot be read',
+    testID: 'profile-loading-screen',
+    open: async () => {
+      const api = stubApi({ profilesOn: true });
+      api.on('GET /v1/profile', answers.noNetwork());
+      await renderApp(api, { path: '/profile' });
+      await screen.findByText(t('member.profile.retry'));
+    },
+  },
+  {
+    name: 'members',
+    testID: 'members-screen',
+    open: async () => {
+      await openMembers();
+      await screen.findByTestId('members-count');
+    },
+    values: profileValues,
+  },
+  {
+    name: 'members, none yet',
+    testID: 'members-screen',
+    open: async () => {
+      await openMembers({ others: [] });
+      await screen.findByTestId('members-empty');
+    },
+  },
+  {
+    name: 'members, when the list cannot be read',
+    testID: 'members-screen',
+    open: async () => {
+      const api = stubApi({ profilesOn: true });
+      api.on('GET /v1/members', answers.noNetwork());
+      await renderApp(api, { path: '/members' });
+      await screen.findByTestId('members-problem');
+    },
+  },
+  {
+    name: 'one profile',
+    testID: 'member-profile-screen',
+    open: async () => {
+      await renderApp(stubApi({ profilesOn: true, others }), { path: '/members/p-3' });
+      await screen.findByTestId('member-profile-screen');
+    },
+    values: profileValues,
+  },
+  {
+    name: 'one profile, not available',
+    testID: 'member-profile-not-available-screen',
+    open: async () => {
+      await renderApp(stubApi({ profilesOn: true, others }), { path: '/members/p-404' });
+      await screen.findByTestId('member-profile-not-available-screen');
     },
   },
 ];

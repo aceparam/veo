@@ -263,6 +263,32 @@ describe('the own profile (task 2.2)', () => {
     expect(await json(await call(testApp, 'deleteProfile', { client: person.client }))).toEqual({});
   });
 
+  it('is listed on the account while it is held, with its versions and time, and gone with the profile (member-account, "Seeing your account")', async () => {
+    const testApp = createTestApp(ON);
+    const person = await signUp(testApp);
+    const account = async () =>
+      json<{ agreements: Record<string, unknown> }>(
+        await call(testApp, 'account', { client: person.client }),
+      );
+
+    // Before any profile, the account holds the three agreements and no other.
+    expect(Object.keys((await account()).agreements).sort()).toEqual([
+      'age18OrOver',
+      'emailUse',
+      'terms',
+    ]);
+
+    await createProfile(testApp, person, { displayName: 'Asha Rao' });
+    expect((await account()).agreements.profileShownToMembers).toEqual({
+      terms: AGREEMENT.terms,
+      privacyNotice: AGREEMENT.privacyNotice,
+      acceptedAt: TEST_START_TIME.toISOString(),
+    });
+
+    await call(testApp, 'deleteProfile', { client: person.client });
+    expect((await account()).agreements).not.toHaveProperty('profileShownToMembers');
+  });
+
   it('asks for the agreement again after a version that needs it from members with a profile', async () => {
     const renewed: DocumentHistory = {
       ...documentHistory,

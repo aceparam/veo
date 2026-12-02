@@ -87,6 +87,7 @@ describe('environment configuration', () => {
         privacyNotice: { version: '2026-12-02', url: 'https://site.example.test/privacy' },
         ageDeclaration: { version: '2026-12-03' },
       },
+      profilesOnForLocalTests: false,
     });
   });
 
@@ -668,6 +669,43 @@ describe('the development sender, whose rules a real sender did not change', () 
   );
 });
 
+describe('profiles switched on for a test on this machine (PROFILES_ON_FOR_LOCAL_TESTS)', () => {
+  it('is off unless it says yes', () => {
+    expect(loadConfiguration(complete).profilesOnForLocalTests).toBe(false);
+    expect(
+      loadConfiguration({ ...complete, PROFILES_ON_FOR_LOCAL_TESTS: 'no' }).profilesOnForLocalTests,
+    ).toBe(false);
+    expect(
+      loadConfiguration({ ...complete, PROFILES_ON_FOR_LOCAL_TESTS: 'yes' })
+        .profilesOnForLocalTests,
+    ).toBe(true);
+  });
+
+  it('takes nothing but yes or no', () => {
+    expect(
+      problemsOf({ ...complete, PROFILES_ON_FOR_LOCAL_TESTS: 'true' }).problems.map(
+        ({ variable }) => variable,
+      ),
+    ).toEqual(['PROFILES_ON_FOR_LOCAL_TESTS']);
+  });
+
+  it.each(anyHost)('is refused with a real sender, listening on %s', (host) => {
+    const error = problemsOf({ ...deployed, HOST: host, PROFILES_ON_FOR_LOCAL_TESTS: 'yes' });
+    expect(error.problems.map(({ variable }) => variable)).toEqual(['PROFILES_ON_FOR_LOCAL_TESTS']);
+    expect(error.message).toContain('PROFILES_ON_FOR_LOCAL_TESTS must not be "yes"');
+  });
+
+  it('is refused on an address other machines can reach, as the container image listens on', () => {
+    const error = problemsOf({ ...reachable, PROFILES_ON_FOR_LOCAL_TESTS: 'yes' });
+    expect(error.problems.map(({ variable }) => variable)).toContain('PROFILES_ON_FOR_LOCAL_TESTS');
+  });
+
+  it('is not made acceptable by NODE_ENV', () => {
+    const error = problemsOf({ ...deployed, NODE_ENV: 'test', PROFILES_ON_FOR_LOCAL_TESTS: 'yes' });
+    expect(error.problems.map(({ variable }) => variable)).toEqual(['PROFILES_ON_FOR_LOCAL_TESTS']);
+  });
+});
+
 describe('the header that reports the address of the client', () => {
   it('is not needed while the service listens on this machine alone', () => {
     expect(loadConfiguration(complete).trustedProxyHeader).toBeNull();
@@ -944,6 +982,36 @@ describe('start-up', () => {
       }
     },
   );
+
+  it('with PROFILES_ON_FOR_LOCAL_TESTS on this machine, starts with profiles on, and says so once', async () => {
+    const service = await startService({
+      ...complete,
+      DATABASE_URL: UNREACHABLE_DATABASE_URL,
+      PROFILES_ON_FOR_LOCAL_TESTS: 'yes',
+    });
+    try {
+      const config = await fetch(`${service.baseUrl}/v1/config`, {
+        headers: { 'X-Client-Platform': 'android', 'X-Client-Version': '9.9.9' },
+      });
+      expect(await config.json()).toMatchObject({ featureFlags: { profiles: true } });
+    } finally {
+      const finished = await service.stop();
+      expect(finished.stdout.match(/profiles_on_for_local_tests/g)).toHaveLength(1);
+    }
+  });
+
+  it('with PROFILES_ON_FOR_LOCAL_TESTS and a real sender, stops before it listens', async () => {
+    const port = await freePort();
+    const finished = await runNode('src/main.ts', {
+      ...deployed,
+      DATABASE_URL: UNREACHABLE_AND_CHECKED,
+      PROFILES_ON_FOR_LOCAL_TESTS: 'yes',
+      PORT: String(port),
+    });
+    expect(finished.exitCode).toBe(1);
+    expect(finished.stderr).toContain('PROFILES_ON_FOR_LOCAL_TESTS must not be "yes"');
+    expect(finished.stdout).not.toContain('listening');
+  });
 
   it('with the real sender and everything it requires, starts and answers', async () => {
     const service = await startService({ ...deployed, DATABASE_URL: UNREACHABLE_AND_CHECKED });

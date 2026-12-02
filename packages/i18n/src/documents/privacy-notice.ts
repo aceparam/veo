@@ -1,6 +1,7 @@
 import type { FactId } from '../facts/deployment-facts.ts';
 import type { InventoryItem, InventoryItemId, StoragePlace } from '../facts/inventory.ts';
 import { deletionOutcomes, summaryGroups } from '../facts/inventory.ts';
+import type { NoticeAddition } from '../facts/types.ts';
 import type { DocumentMessageKey } from './catalogues.ts';
 import { readDocumentDetails } from './details.ts';
 import type {
@@ -14,6 +15,8 @@ import type {
 } from './rendering.ts';
 import { noticeInventory, Rendering, sourcesFor } from './rendering.ts';
 import type { StatedNumberName } from './stated-numbers.ts';
+import type { DocumentHistory } from './versions.ts';
+import { currentVersion, documentHistory, versionCovers } from './versions.ts';
 
 /**
  * The privacy notice: which sections it has, in which order, and what each
@@ -57,6 +60,7 @@ const sectionParts = {
   notAMember: 'main',
   whereItIsKept: 'main',
   whoCanSee: 'main',
+  yourProfile: 'main',
   noTracking: 'main',
   deleting: 'main',
   yourChoices: 'main',
@@ -77,8 +81,37 @@ const sectionParts = {
 
 export type PrivacyNoticeSectionId = keyof typeof sectionParts;
 
-/** The sections, in the order they are read. The notice opens with "In short". */
-export const privacyNoticeSectionIds = Object.keys(sectionParts) as PrivacyNoticeSectionId[];
+/**
+ * The sections a later version adds, by what it adds: none is in the notice
+ * until a version says it adds that (decision 7 of `add-member-profiles`).
+ */
+const laterSections: Readonly<Partial<Record<PrivacyNoticeSectionId, NoticeAddition>>> = {
+  yourProfile: 'profiles',
+};
+
+/** Whether the current version of the notice in a history covers an addition. */
+function noticeCovers(addition: NoticeAddition, history: DocumentHistory): boolean {
+  return versionCovers(
+    'privacyNotice',
+    addition,
+    currentVersion('privacyNotice', history).version,
+    history,
+  );
+}
+
+/** The sections of the current version of the notice in a history, in the order they are read. */
+export function privacyNoticeSectionIdsAt(
+  history: DocumentHistory = documentHistory,
+): PrivacyNoticeSectionId[] {
+  return (Object.keys(sectionParts) as PrivacyNoticeSectionId[]).filter((id) => {
+    const addition = laterSections[id];
+    return addition === undefined || noticeCovers(addition, history);
+  });
+}
+
+/** The sections of the notice in force, in the order they are read. The notice opens with "In short". */
+export const privacyNoticeSectionIds: readonly PrivacyNoticeSectionId[] =
+  privacyNoticeSectionIdsAt();
 
 /**
  * Every deployment fact the notice's text depends on: exactly these, which
@@ -181,6 +214,10 @@ function itemEntry(
   const holds = rendering.sayOfItem(itemEntry.key(id, 'holds'), item, id);
   const sentences = [
     holds.text,
+    // Who besides us and the person can see it, when anyone can: a profile.
+    ...(item.shownTo ?? []).map((audience) =>
+      rendering.say(`site.privacy.shownTo.${audience}` as DocumentMessageKey),
+    ),
     ...(item.keptWhileAccountExists
       ? [rendering.say('site.privacy.everyRecord.whileAccountExists')]
       : []),
@@ -335,6 +372,12 @@ export function buildPrivacyNotice(
   );
   const say = (key: DocumentMessageKey, params?: Parameters<Rendering['say']>[1]) =>
     r.say(key, params);
+  // An entry that only a later version has, written with that version
+  // (`pending/` until it is published): not a key the compiler knows.
+  // `Rendering.say` refuses it while the catalogue does not have it.
+  const later = (key: string, params?: Parameters<Rendering['say']>[1]) =>
+    r.say(key as DocumentMessageKey, params);
+  const profiles = noticeCovers('profiles', sources.history);
   const { responsibleName, responsibleCity, contactAddress } = details;
   // Only what this version describes: an item a later version adds is left
   // out until one does (decision 7 of add-member-profiles).
@@ -444,7 +487,7 @@ export function buildPrivacyNotice(
   ): RenderedSection<PrivacyNoticeSectionId> => ({
     id,
     part: sectionParts[id],
-    heading: say(`site.privacy.${id}.heading`),
+    heading: later(`site.privacy.${id}.heading`),
     blocks,
   });
 
@@ -536,6 +579,17 @@ export function buildPrivacyNotice(
       ),
       r.paragraph(say('site.privacy.whoCanSee.sharing')),
     ]),
+
+    // From the version that adds profiles (decision 12 of add-member-profiles).
+    ...(profiles
+      ? [
+          section('yourProfile', [
+            r.paragraph(later('site.privacy.yourProfile.what')),
+            r.paragraph(later('site.privacy.yourProfile.who')),
+            r.paragraph(later('site.privacy.yourProfile.choices')),
+          ]),
+        ]
+      : []),
 
     section('noTracking', [
       r.paragraph(say('site.privacy.noTracking.none'), say('site.privacy.noTracking.cookie')),

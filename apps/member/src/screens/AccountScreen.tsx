@@ -1,5 +1,5 @@
 import type { AccountResponse } from '@app/contract';
-import { agreementKinds } from '@app/contract';
+import { agreementKinds, FEATURE_PROFILES } from '@app/contract';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -13,7 +13,7 @@ import { useAnnounce } from '../components/ScreenAnnouncer';
 import { problemMessage } from '../forms/problems';
 import { useSubmission } from '../forms/useSubmission';
 import { formatDate, t } from '../i18n';
-import { useShell } from '../shell/ShellContext';
+import { useFeatureFlag, useShell } from '../shell/ShellContext';
 import { spacing } from '../theme/tokens';
 
 const agreementWording = {
@@ -28,13 +28,16 @@ export interface AccountScreenProps {
 
 /**
  * Everything the service holds for the person to see: the email address they
- * signed up with, the date they joined, and what they agreed to and when,
+ * signed up with, the date they joined, and what they agreed to and when
+ * (the agreement to show a profile included, while they have one),
  * with links to read the terms and the privacy notice again and the address
  * to write to for a copy of it or with a question. From here they can sign
  * out or go on to delete the account.
  */
 export function AccountScreen({ account }: AccountScreenProps) {
   const { contact, documents, signOut } = useShell();
+  const profilesOn = useFeatureFlag(FEATURE_PROFILES);
+  const profileAgreement = account.agreements.profileShownToMembers;
   const announce = useAnnounce();
   const { sending, sendingMessage, run } = useSubmission();
   const [problem, setProblem] = useState<string | null>(null);
@@ -74,6 +77,19 @@ export function AccountScreen({ account }: AccountScreenProps) {
           </AppText>
         </View>
       ))}
+      {/* The agreement to show a profile, while the member holds one. */}
+      {profileAgreement ? (
+        <View style={styles.pair} testID="agreement-profileShownToMembers">
+          <AppText>{t('member.account.agreements.profileShownToMembers')}</AppText>
+          <AppText>
+            {t('member.account.agreements.profileWhen', {
+              date: formatDate(profileAgreement.acceptedAt),
+              terms: profileAgreement.terms,
+              privacyNotice: profileAgreement.privacyNotice,
+            })}
+          </AppText>
+        </View>
+      ) : null}
 
       {/* What was agreed to can be read again at any time. Not shown when
           the service has no documents to serve. */}
@@ -83,6 +99,9 @@ export function AccountScreen({ account }: AccountScreenProps) {
         {t('member.account.contact', { contactAddress: contact.email })}
       </AppText>
 
+      {profilesOn ? (
+        <AppLink label={t('member.account.profile')} href="/profile" testID="profile-link" />
+      ) : null}
       <AppLink label={t('member.account.home')} href="/" testID="home-link" />
       <FormMessage problem={problem} sending={sending ? sendingMessage : null} testID="account" />
       <AppButton

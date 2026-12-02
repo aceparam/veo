@@ -30,6 +30,14 @@ export const statedNumbers = {
    * decided on 2026-11-30).
    */
   requestAnswerDays: 30,
+  /**
+   * Within this many days the person responsible, as grievance officer,
+   * decides a complaint about a profile (decision 12 of
+   * `add-member-profiles`; the legal and compliance reviews of 2026-12-02).
+   * Stated only by the terms that describe profiles: no version in the list
+   * of versions does yet, so no rendered document states it today.
+   */
+  grievanceDecisionDays: 7,
 } as const;
 
 /** The name of one of those numbers, which is also the placeholder an entry uses for it. */

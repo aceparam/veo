@@ -76,6 +76,15 @@ if (profileProblems.length > 0) {
   );
   process.exit(1);
 }
+// Or for a test on this machine, which the configuration allows only with the
+// development sender listening on this machine alone. Said once, so a
+// developer who set it by mistake sees it.
+const profilesOn = PROFILES_ON || configuration.profilesOnForLocalTests;
+if (!PROFILES_ON && configuration.profilesOnForLocalTests) {
+  logger.warn('profiles_on_for_local_tests', {
+    reason: 'PROFILES_ON_FOR_LOCAL_TESTS is yes: profiles are on for tests on this machine only',
+  });
+}
 const database = createDatabase({
   url: configuration.databaseUrl,
   onConnectionProblem: (reason) => logger.warn('database_unreachable', { reason }),
@@ -100,6 +109,7 @@ const app = createApp({
   emailSender: buildEmailSender(configuration),
   background,
   lastPurgeAt: purgeSchedule.lastSuccessAt,
+  profilesOn,
   clock: systemClock,
   limits: defaultLimitSizes,
   // The address of the client as the host reports it. With no header

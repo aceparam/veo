@@ -110,6 +110,44 @@ describe(`shared components on ${testPlatform}`, () => {
   });
 
   describe('the app source', () => {
+    // add-member-profiles, task 3.5. The lint rule `member/plain-text-only`
+    // refuses the same; this also catches a name built or spread some other way.
+    it('never puts markup into the page or lets the system make links of text', () => {
+      const offenders = appSourceFiles()
+        .filter(({ text }) =>
+          /dangerouslySetInnerHTML|dataDetectorType|innerHTML|outerHTML|insertAdjacentHTML/.test(
+            text,
+          ),
+        )
+        .map(({ name }) => name);
+      expect(offenders).toEqual([]);
+    });
+
+    it('keeps nothing of a profile on the device', () => {
+      const profileCode = appSourceFiles().filter(({ name }) =>
+        /^(profiles\/|screens\/(Profile|MembersList|MemberProfile)Screen|app\/(profile|members\/))/.test(
+          name,
+        ),
+      );
+      expect(profileCode.map(({ name }) => name).sort()).toEqual([
+        'app/members/[id].tsx',
+        'app/members/_layout.tsx',
+        'app/members/index.tsx',
+        'app/profile.tsx',
+        'profiles/MembersContext.tsx',
+        'profiles/profileForm.ts',
+        'screens/MemberProfileScreen.tsx',
+        'screens/MembersListScreen.tsx',
+        'screens/ProfileScreen.tsx',
+      ]);
+      for (const { name, text } of profileCode) {
+        expect([name, /Storage|secure-store|indexedDB|document\.cookie/.test(text)]).toEqual([
+          name,
+          false,
+        ]);
+      }
+    });
+
     it('renders text only through AppText, so no screen can opt out of scaling', () => {
       const allowed = ['components/AppText.tsx', 'components/ScreenAnnouncer.tsx'];
       const offenders = appSourceFiles()

@@ -199,6 +199,8 @@ describe('the entries of the two documents', () => {
       pilotEndNoticeDays: 30,
       membershipEndNoticeDays: 14,
       requestAnswerDays: 30,
+      // Stated only by the terms that describe profiles (decision 12 of add-member-profiles).
+      grievanceDecisionDays: 7,
     });
     // The age is the one the sign-up screen's box declares.
     expect(en['member.signUp.age.label']).toContain(
@@ -1795,6 +1797,7 @@ describe('where the two documents meet', () => {
         pilotEndNoticeDays: 60,
         membershipEndNoticeDays: 21,
         requestAnswerDays: 20,
+        grievanceDecisionDays: 5,
       },
     } satisfies Partial<DocumentSources>;
     const changedNotice = textOf(renderPrivacyNotice({ settings, sources: other }));

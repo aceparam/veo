@@ -7,7 +7,7 @@ import { colors, focusOutline, minimumTouchTarget, spacing, typography } from '.
 import { AppText } from './AppText';
 
 /** What is typed into the field, which decides the keyboard and what the device offers to fill in. */
-export type TextFieldKind = 'email' | 'code' | 'text';
+export type TextFieldKind = 'email' | 'code' | 'text' | 'name' | 'freeText' | 'year';
 
 export interface TextFieldProps {
   /** Shown above the field, and the name a screen reader speaks for it. */
@@ -39,6 +39,12 @@ export type TextFieldInput = ComponentRef<typeof TextInput>;
  *   and the device may offer the person's own address.
  * - `code`: digits only, and the device may offer the code from the message
  *   it arrived in.
+ * - `name`: the name the person goes by, which the device may offer to fill
+ *   in (the input purpose "name").
+ * - `freeText`: a few words about the person that no input purpose describes,
+ *   such as a former employer: nothing is offered, since what a device knows
+ *   is the current one.
+ * - `year`: four digits.
  */
 const inputProps: Record<TextFieldKind, TextInputProps> = {
   email: {
@@ -60,6 +66,26 @@ const inputProps: Record<TextFieldKind, TextInputProps> = {
   },
   text: {
     autoCapitalize: 'none',
+    autoCorrect: false,
+    spellCheck: false,
+    autoComplete: 'off',
+  },
+  name: {
+    autoCapitalize: 'words',
+    autoCorrect: false,
+    spellCheck: false,
+    autoComplete: 'name',
+    textContentType: 'name',
+  },
+  freeText: {
+    autoCapitalize: 'words',
+    autoCorrect: false,
+    spellCheck: false,
+    autoComplete: 'off',
+  },
+  year: {
+    inputMode: 'numeric',
+    keyboardType: 'number-pad',
     autoCorrect: false,
     spellCheck: false,
     autoComplete: 'off',

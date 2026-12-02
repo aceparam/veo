@@ -46,13 +46,33 @@ export const agreementKinds = ['age18OrOver', 'emailUse', 'terms'] as const;
 export type AgreementKind = (typeof agreementKinds)[number];
 
 /**
+ * The agreement to show a profile to every signed-in member
+ * (`add-member-profiles`, decision 5): the versions of the terms and the
+ * privacy notice the member was shown when they gave it, and when.
+ */
+export const profileAgreementRecordSchema = z.object({
+  terms: z.string().meta({ description: 'The version of the terms shown when the member agreed.' }),
+  privacyNotice: z
+    .string()
+    .meta({ description: 'The version of the privacy notice shown when the member agreed.' }),
+  acceptedAt: timestampSchema,
+});
+export type ProfileAgreementRecord = z.infer<typeof profileAgreementRecordSchema>;
+
+/**
  * What the person agreed to at sign-up, and when: the declaration of being 18
- * or older, consent to the use of their email address, and the terms.
+ * or older, consent to the use of their email address, and the terms. And,
+ * while they have one, the agreement to show their profile to other members;
+ * it is deleted with the profile.
  */
 export const accountAgreementsSchema = z.object({
   age18OrOver: recordedAgreementSchema,
   emailUse: recordedAgreementSchema,
   terms: recordedAgreementSchema,
+  profileShownToMembers: profileAgreementRecordSchema.optional().meta({
+    description:
+      'Present while the member has agreed that their profile may be shown to every signed-in member. Absent when they have not, or deleted their profile.',
+  }),
 });
 export type AccountAgreements = z.infer<typeof accountAgreementsSchema>;
 

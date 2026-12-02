@@ -109,6 +109,8 @@ interface StoredAccount {
     AgreementKind,
     { readonly version: string; readonly acceptedAt: Date }
   >;
+  /** The agreement to show a profile, while there is one. Never part of the closed-account record. */
+  readonly profileAgreement: (ProfileAgreementVersions & { readonly acceptedAt: Date }) | null;
 }
 
 async function readStoredAccount(db: Executor, memberId: string): Promise<StoredAccount | null> {
@@ -122,6 +124,8 @@ async function readStoredAccount(db: Executor, memberId: string): Promise<Stored
     if (!row) throw new Error(`A member has no record of the ${kind} agreement.`);
     return { version: row.version, acceptedAt: row.acceptedAt };
   };
+  const profileRow = rows.find((candidate) => candidate.kind === 'profile_shown_to_members');
+  const profileVersions = profileRow ? readProfileAgreementVersion(profileRow.version) : null;
   return {
     member: found,
     agreements: {
@@ -129,12 +133,17 @@ async function readStoredAccount(db: Executor, memberId: string): Promise<Stored
       emailUse: agreed('emailUse'),
       terms: agreed('terms'),
     },
+    profileAgreement:
+      profileRow && profileVersions
+        ? { ...profileVersions, acceptedAt: profileRow.acceptedAt }
+        : null,
   };
 }
 
 /**
  * What a member may see of their own account: the address, the date of
- * joining and the three agreements. `null` when there is no such member.
+ * joining, the three agreements and, while they have one, the agreement to
+ * show their profile. `null` when there is no such member.
  */
 export async function readAccount(db: Executor, memberId: string): Promise<AccountResponse | null> {
   const stored = await readStoredAccount(db, memberId);
@@ -144,6 +153,7 @@ export async function readAccount(db: Executor, memberId: string): Promise<Accou
     version: stored.agreements[kind].version,
     acceptedAt: stored.agreements[kind].acceptedAt.toISOString(),
   });
+  const profileAgreement = stored.profileAgreement;
   return {
     email: stored.member.email,
     joinedAt: stored.member.createdAt.toISOString(),
@@ -151,6 +161,15 @@ export async function readAccount(db: Executor, memberId: string): Promise<Accou
       age18OrOver: shown('age18OrOver'),
       emailUse: shown('emailUse'),
       terms: shown('terms'),
+      ...(profileAgreement
+        ? {
+            profileShownToMembers: {
+              terms: profileAgreement.terms,
+              privacyNotice: profileAgreement.privacyNotice,
+              acceptedAt: profileAgreement.acceptedAt.toISOString(),
+            },
+          }
+        : {}),
     },
   };
 }

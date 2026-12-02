@@ -1560,6 +1560,29 @@
                   "version",
                   "acceptedAt"
                 ]
+              },
+              "profileShownToMembers": {
+                "description": "Present while the member has agreed that their profile may be shown to every signed-in member. Absent when they have not, or deleted their profile.",
+                "type": "object",
+                "properties": {
+                  "terms": {
+                    "type": "string",
+                    "description": "The version of the terms shown when the member agreed."
+                  },
+                  "privacyNotice": {
+                    "type": "string",
+                    "description": "The version of the privacy notice shown when the member agreed."
+                  },
+                  "acceptedAt": {
+                    "type": "string",
+                    "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+                  }
+                },
+                "required": [
+                  "terms",
+                  "privacyNotice",
+                  "acceptedAt"
+                ]
               }
             },
             "required": [
@@ -2027,6 +2050,29 @@
                     },
                     "required": [
                       "version",
+                      "acceptedAt"
+                    ]
+                  },
+                  "profileShownToMembers": {
+                    "description": "Present while the member has agreed that their profile may be shown to every signed-in member. Absent when they have not, or deleted their profile.",
+                    "type": "object",
+                    "properties": {
+                      "terms": {
+                        "type": "string",
+                        "description": "The version of the terms shown when the member agreed."
+                      },
+                      "privacyNotice": {
+                        "type": "string",
+                        "description": "The version of the privacy notice shown when the member agreed."
+                      },
+                      "acceptedAt": {
+                        "type": "string",
+                        "description": "A moment in time as ISO 8601 in UTC, for example 2026-12-01T09:30:00.000Z."
+                      }
+                    },
+                    "required": [
+                      "terms",
+                      "privacyNotice",
                       "acceptedAt"
                     ]
                   }

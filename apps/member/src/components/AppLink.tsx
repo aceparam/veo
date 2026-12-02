@@ -12,13 +12,15 @@ export interface AppLinkProps {
   /**
    * A path inside the app, such as `/account`, or the full address of a
    * document outside it. An outside address opens in the browser, on web in a
-   * new tab, so a form that is half filled in stays as it is.
+   * new tab, so a form that is half filled in stays as it is. A `mailto:`
+   * address opens a message in the device's email app.
    */
   readonly href: string;
   readonly testID?: string;
 }
 
 const isOutside = (href: string) => /^https?:\/\//i.test(href);
+const isMessage = (href: string) => /^mailto:/i.test(href);
 
 /**
  * The app's link: underlined words that lead to another screen or to a
@@ -48,6 +50,20 @@ export function AppLink({ label, href, testID }: AppLinkProps) {
       {label}
     </AppText>
   );
+
+  if (isMessage(href)) {
+    // A message to write: the device's email app opens it. On web it is a
+    // plain link, without a new tab, which a mail link would leave empty.
+    const webProps = Platform.OS === 'web' ? ({ href } as object) : {};
+    const open = () => {
+      if (Platform.OS !== 'web') Linking.openURL(href).catch(() => undefined);
+    };
+    return (
+      <Pressable {...shared} {...webProps} onPress={open}>
+        {words}
+      </Pressable>
+    );
+  }
 
   if (isOutside(href)) {
     // On web the address goes on the element itself, which makes it a link the

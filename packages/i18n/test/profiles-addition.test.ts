@@ -128,9 +128,10 @@ describe('a version that adds profiles', () => {
     expect(Object.keys(noticeContractPeriods({ contractPeriods, history: later }))).toContain(
       'REMOVED_PROFILE_RETENTION_DAYS',
     );
-    // The entries are written with that version (task 4.1); until then it cannot be rendered.
+    // The entries are written with that version (task 4.1, in `src/documents/pending/` until it
+    // is published); without them it cannot be rendered.
     expect(() => renderPrivacyNotice({ sources: { history: later } })).toThrow(
-      /site\.privacy\.item\.profile\.name is not one of the document's entries/,
+      /site\.privacy\.yourProfile\.what is not one of the document's entries/,
     );
   });
 });
