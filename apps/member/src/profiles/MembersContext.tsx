@@ -21,8 +21,8 @@ interface MembersValue {
   readonly state: MembersState;
   /** Loads the list. Does nothing while a load is under way. */
   readonly load: () => void;
-  /** How far down the list the person had scrolled, to put them back there. */
-  readonly scrollOffset: RefObject<number>;
+  /** The entry at the top of the display when the person left the list, to put them back there. */
+  readonly firstShown: RefObject<number>;
 }
 
 const MembersContext = createContext<MembersValue | null>(null);
@@ -31,7 +31,7 @@ export function MembersProvider({ children }: { readonly children: ReactNode }) 
   const { api, featureSwitchedOff } = useShell();
   const [state, setState] = useState<MembersState>({ status: 'idle' });
   const loading = useRef(false);
-  const scrollOffset = useRef(0);
+  const firstShown = useRef(0);
 
   const load = useCallback(() => {
     if (loading.current) return;
@@ -55,7 +55,7 @@ export function MembersProvider({ children }: { readonly children: ReactNode }) 
     });
   }, [api, featureSwitchedOff]);
 
-  const value = useMemo(() => ({ state, load, scrollOffset }), [state, load]);
+  const value = useMemo(() => ({ state, load, firstShown }), [state, load]);
   return <MembersContext.Provider value={value}>{children}</MembersContext.Provider>;
 }
 

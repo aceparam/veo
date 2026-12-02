@@ -1,7 +1,7 @@
 import type { MemberListEntry } from '@app/contract';
 import { Link } from 'expo-router';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import type { ListRenderItem, ViewToken } from 'react-native';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -72,9 +72,10 @@ const keyOf = (member: MemberListEntry) => member.id;
  * had scrolled to is kept there too.
  */
 export function MembersListScreen() {
-  const { state, load, scrollOffset } = useMembers();
+  const { state, load, firstShown } = useMembers();
   const list = useRef<FlatList<MemberListEntry>>(null);
-  const restored = useRef(scrollOffset.current === 0);
+  const restored = useRef(firstShown.current === 0);
+  const attempts = useRef(0);
   const title = t('member.members.title');
 
   useEffect(() => {
@@ -89,25 +90,44 @@ export function MembersListScreen() {
         : t('member.members.loading');
   useScreenAnnouncement(announcement);
 
-  const remember = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (restored.current) scrollOffset.current = event.nativeEvent.contentOffset.y;
+  // Which entry is at the top of the display, remembered as the person
+  // scrolls. The list asks for this callback once, so it never changes.
+  const remember = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    const top = viewableItems[0]?.index;
+    if (typeof top !== 'number') return;
+    // Put back: from now on, what the person does is remembered.
+    if (!restored.current && top === firstShown.current) restored.current = true;
+    else if (restored.current) firstShown.current = top;
+  }).current;
+  // Back from a profile: the entry that was at the top is put there again.
+  // Entries further down are drawn only once the list gets near them, so
+  // until it is drawn the list moves to the last one it has, which draws
+  // more, and tries again.
+  const scrollBack = useCallback(() => {
+    if (restored.current) return;
+    attempts.current += 1;
+    if (attempts.current > 100) restored.current = true;
+    list.current?.scrollToIndex({ index: firstShown.current, viewPosition: 0, animated: false });
+  }, [firstShown]);
+  const scrollBackFailed = useCallback(
+    ({ highestMeasuredFrameIndex }: { highestMeasuredFrameIndex: number }) => {
+      list.current?.scrollToIndex({ index: highestMeasuredFrameIndex, animated: false });
+      setTimeout(scrollBack, 16);
     },
-    [scrollOffset],
+    [scrollBack],
   );
-  // Back from a profile: the list is put back where the person left it.
-  // Entries not yet drawn are only estimated, so until the list is tall
-  // enough it is moved to its end, which draws more; each time it grows it
-  // is moved on, and once it reaches the place it stops there.
-  const restore = useCallback(
-    (_width: number, height: number) => {
-      if (restored.current) return;
-      const target = scrollOffset.current;
-      if (height >= target) restored.current = true;
-      list.current?.scrollToOffset({ offset: Math.min(target, height), animated: false });
-    },
-    [scrollOffset],
-  );
+  const restore = useCallback(() => {
+    if (restored.current) return;
+    scrollBack();
+  }, [scrollBack]);
+  useEffect(() => {
+    // Should the place never be reached exactly, stop trying after a moment.
+    if (restored.current || state.status !== 'loaded') return undefined;
+    const done = setTimeout(() => {
+      restored.current = true;
+    }, 1500);
+    return () => clearTimeout(done);
+  }, [state.status]);
 
   const members = state.status === 'loaded' ? state.members : [];
   const header = (
@@ -152,9 +172,9 @@ export function MembersListScreen() {
             keyExtractor={keyOf}
             ListHeaderComponent={header}
             contentContainerStyle={styles.content}
-            onScroll={remember}
+            onViewableItemsChanged={remember}
             onContentSizeChange={restore}
-            scrollEventThrottle={100}
+            onScrollToIndexFailed={scrollBackFailed}
             initialNumToRender={12}
             maxToRenderPerBatch={12}
             windowSize={9}
