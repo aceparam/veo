@@ -97,6 +97,7 @@ export function MembersListScreen() {
     if (typeof top !== 'number') return;
     // Put back: from now on, what the person does is remembered.
     if (!restored.current && top === firstShown.current) restored.current = true;
+    console.log('DBG viewable', top, restored.current, firstShown.current);
     else if (restored.current) firstShown.current = top;
   }).current;
   // Back from a profile: the entry that was at the top is put there again.
@@ -106,11 +107,13 @@ export function MembersListScreen() {
   const scrollBack = useCallback(() => {
     if (restored.current) return;
     attempts.current += 1;
+    console.log('DBG scrollBack', attempts.current, firstShown.current);
     if (attempts.current > 100) restored.current = true;
     list.current?.scrollToIndex({ index: firstShown.current, viewPosition: 0, animated: false });
   }, [firstShown]);
   const scrollBackFailed = useCallback(
     ({ highestMeasuredFrameIndex }: { highestMeasuredFrameIndex: number }) => {
+      console.log('DBG failed', highestMeasuredFrameIndex);
       list.current?.scrollToIndex({ index: highestMeasuredFrameIndex, animated: false });
       setTimeout(scrollBack, 16);
     },

@@ -311,6 +311,7 @@ test.describe('the members list', () => {
     page,
   }) => {
     const api = await stubApi(page, { profilesOn: true, others: manyProfiles(500) });
+    page.on('console', (m) => { if (m.text().startsWith('DBG')) console.log(m.text()); });
     await page.goto('/members');
     await expect(page.getByTestId('members-count')).toHaveText(
       t('member.members.count.many', { count: 500 }),
