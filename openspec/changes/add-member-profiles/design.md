@@ -344,6 +344,55 @@ each kept:
   not enough). The grievance decision time stated in the terms is 7 days.
   Built as privacy notice draft-8 and terms draft-4 in the pending text.
 
+### The drafted documents: review of task 4.2 (2026-12-02)
+
+Legal-counsel, privacy-specialist and compliance-officer read terms draft-4
+and privacy notice draft-8 in the pending text, against the code. Nothing
+blocks merging or deploying with profiles off; all three said not to publish
+as drafted. Taken into the spec and to be built before publication:
+
+- **Removal reasons** (all three): a copy is kept only for a profile removed
+  for breaking a rule in the terms or on a court's or an authority's order;
+  "at the member's request" and "under a complaint" go (a request is a plain
+  deletion, a complaint under review is what hiding is for); the reasons add
+  "false or misleading" and "an exit agreement asks it kept private"; the
+  copy may be kept longer only if a court or an authority lawfully asks.
+- **Hiding sends an email too** (legal, compliance), unless the law forbids
+  telling the member; the essential messages say so.
+- **A profile is shown only while a current agreement exists** (privacy), so
+  a stale agreement or a restored backup shows nothing until the member
+  checks it and agrees again; the restore procedure clears the profile
+  agreements before reopening.
+- **The agreement box covers the rules and the storing** (legal, compliance):
+  "I agree to the rules for profiles in the terms, and that {productName}
+  may store my profile and show it to every signed-in member, as the
+  privacy notice says", with links to both sections and the 180-day copy
+  stated before it; the notice quotes the box at publication.
+- **The report link also shows the contact address as text** (compliance).
+- **A three-monthly reminder** with the contents the 2026 amendment names
+  (compliance): a new requirement and a `members:notify` kind.
+- **Text fixes** listed by the three reviewers: the licence mentions the kept
+  copies; complaints about a decision go through the grievance route, which
+  acknowledges within 24 hours and decides within 7 days; the leaving rule
+  keeps the permission exception; the agreements, request-list, contact
+  mailbox and breach-email entries; the prohibited categories; "we do not
+  check that it is true".
+- **Runbook** (task 4.3): every report treated as a 36-hour item, hide first;
+  the 72-hour information request; what happens when the founder is away;
+  each member asked which language they want, recorded privately.
+- **Accepted, recorded:** per-member read counts are the same kind of
+  security count the notice already describes (coded, kept under a day), so
+  they need no in-app agreement.
+
+Added to the lawyer's questions: whether the terms should state 7 days given
+the 36-hour duty for removal complaints, and the 24-hour acknowledgement;
+whether the Grievance Appellate Committee must be named; whether the rule 3(1)(b)
+categories must be listed in full; whether members must be offered an
+Indian language now; when not to tell a member why on an order; whether the
+grievance officer's postal address must be published; whether deleting the
+agreement with the profile leaves too little proof of consent; whether the
+copy kept may be unlinked from the account.
+
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
 amended in 2026; whether removed profiles must be kept 180 days; whether

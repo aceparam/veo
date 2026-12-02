@@ -41,10 +41,15 @@ SHALL show no profile control, and every profile route except a member's own
 ### Requirement: Agreement before the first profile is saved
 
 Surface: both. Personal data: before a member's first profile is saved, the
-app SHALL show who can see a profile and that every field but the name is
-optional, and ask the member to agree, with a box that starts unticked, that
-the profile may be shown to every signed-in member. The service SHALL refuse
-to save a profile without that agreement.
+app SHALL ask the member to agree, with a box that starts unticked, to the
+terms' rules for profiles and to the profile being stored and shown to every
+signed-in member. The service SHALL refuse to save a profile without that
+agreement.
+
+#### Scenario: What is shown before the box
+
+- **WHEN** a member reaches the agreement box
+- **THEN** they have been shown who can see a profile, that every field but the name is optional, that a profile removed for breaking the terms is kept for 180 days for the operator alone, and links to the terms' rules for profiles and the privacy notice's section on profiles
 
 #### Scenario: Saving without agreeing
 
@@ -62,6 +67,11 @@ screen with the other agreements.
 
 - **WHEN** a member deletes their profile and later creates a new one
 - **THEN** the earlier agreement is gone, and they are asked to agree again before the new profile is saved
+
+#### Scenario: Shown only with a current agreement
+
+- **WHEN** a member's profile agreement is missing or was given for a version that needs fresh agreement, for example after the database is restored from a backup and the agreements are cleared
+- **THEN** their profile is shown to no other member until they check it and agree again
 
 #### Scenario: A version that needs fresh agreement
 
@@ -244,7 +254,8 @@ detail.
 ### Requirement: Reporting a profile
 
 Surface: both. Every profile SHALL offer a way to report it, which opens a
-message to the contact address carrying only the profile's address.
+message to the contact address carrying only the profile's address, and
+SHALL also show the contact address as text for a phone with no mail app.
 
 #### Scenario: Reporting a profile
 
@@ -256,14 +267,27 @@ message to the contact address carrying only the profile's address.
 Surface: both. The operator SHALL be able to hide a profile at once and show
 it again, and to remove it, by its address or the member's email address
 typed at a prompt, leaving the account in place. While an account is
-suspended its profile SHALL be hidden. The command SHALL print the email to
-send the member, with the reason chosen from a fixed list, and SHALL leave no
-email address or profile text in a log or command history.
+suspended its profile SHALL be hidden. Hiding and removing SHALL each print
+the email to send the member saying why, unless the law forbids telling
+them, and SHALL leave no email address or profile text in a log or command
+history.
 
 #### Scenario: Hidden while a complaint is looked into
 
 - **WHEN** the operator hides a profile
 - **THEN** no other member can see it from the next request, and showing it again restores it unchanged
+
+### Requirement: Why a profile may be removed
+
+Surface: both. A profile SHALL be removed only for breaking a rule in the
+terms, or on a court's or an authority's order, with the reason chosen from a
+fixed list that names the rule. A member's own request to delete their
+profile SHALL delete it as the app does, keeping no copy.
+
+#### Scenario: A member asks us to delete their profile
+
+- **WHEN** a member writes asking for their profile to be deleted and the operator deletes it
+- **THEN** the profile and its agreement are deleted and no copy is kept
 
 #### Scenario: Suspended member
 
@@ -274,13 +298,27 @@ email address or profile text in a log or command history.
 
 Surface: both. Personal data: a profile the operator removes SHALL be kept,
 readable only by the operator, for 180 days from its removal and then
-deleted, as the privacy notice says; a profile the member deletes themselves
-is deleted at once.
+deleted, unless a court or an authority lawfully asks for it to be kept
+longer, as the privacy notice says; a profile the member deletes themselves,
+or asks us to delete, is deleted at once.
 
 #### Scenario: Removed for breaking the terms
 
 - **WHEN** the operator removes a profile
 - **THEN** it disappears for everyone, the account stays, a copy is kept for 180 days for the operator alone, and the command prints the email for the founder to send with the chosen reason and nothing the profile held
+
+### Requirement: A reminder of the rules every three months
+
+Surface: both. While profiles are on, every member SHALL be emailed, at least
+every 92 days and to them alone, a reminder of the rules for profiles saying
+that breaking them can lead to removal or suspension, that some breaches are
+offences that must be reported to the authorities, and where the terms and
+the privacy notice are. Each sending is recorded like the other notices.
+
+#### Scenario: The reminder is due
+
+- **WHEN** 92 days have passed since the last reminder while profiles are on
+- **THEN** the runbook's check shows it is due, and the operator sends it with `members:notify` to every member
 
 ### Requirement: Profile text never reaches a log
 
