@@ -16,3 +16,18 @@ at all, only after joining and only by the member's choice, as the
 #### Scenario: Joining does not create a profile
 - **WHEN** a person finishes sign-up
 - **THEN** no profile exists for them until they create one, and nobody else can see that their account exists
+
+### Requirement: Seeing your account
+Surface: both. A signed-in person SHALL be able to open an account screen
+showing the email address they signed up with, the date they joined and what
+they agreed to and when, including the agreement to show a profile if they
+gave it, with a link to their profile while profiles are on, and the controls
+to sign out and to delete the account.
+
+#### Scenario: Account screen
+- **WHEN** a signed-in person opens their account
+- **THEN** they see their email address, the date they joined, the three agreements with their dates, a sign-out control and a delete-account control
+
+#### Scenario: Account screen with a profile
+- **WHEN** a signed-in member who has a profile opens their account while profiles are on
+- **THEN** they also see the agreement to show their profile with its date, and a link to "Your profile"

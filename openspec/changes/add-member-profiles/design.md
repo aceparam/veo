@@ -4,177 +4,313 @@
 
 See proposal.md for why. The API (Hono, Postgres through Drizzle) is the only
 path to data; routes live under `/v1` and change additively, because
-installed app versions stay in use for months. Signed-in routes are wrapped
-by `apps/api/src/modules/signed-in`. The `member` table holds only the email
-address, status and creation time; agreements, sessions and events hang off
-it with cascade deletion. The member app is one Expo codebase with
-file-based routes in `apps/member/src/app` (`account.tsx`,
-`delete-account.tsx`, …) and screens in `apps/member/src/screens`. All
-wording comes from `packages/i18n`; the privacy notice is rendered from the
-inventory in `packages/i18n/src/facts`, and a test fails on a database column
-that is neither mapped to an inventory item nor marked as not personal data.
-Operator commands run through `deploy/server/operator` on the server and
-leave no address in any history or log.
+installed app versions stay in use for months. Routes that need a session are
+registered through `memberRoutes` in `apps/api/src/app.ts` and wrapped by
+`signedIn()`, which already refuses a suspended member. A module reaches
+another only through its exports, never its tables (`apps/api/README.md`).
+The contract (`packages/contract/src/routes.ts`) knows only `GET`, `POST` and
+`DELETE` and literal paths; `/v1/config` already carries `featureFlags`, read
+in the app with `useFeatureFlag`. The privacy notice is rendered from every
+item of the inventory in `packages/i18n/src/facts`, and its fingerprint
+covers the rendered text, so adding an item changes the notice. The member
+app is one Expo codebase; its web export makes one script per route, and code
+imported by two routes goes into the script every page loads. Operator
+commands run in the `operator` container, which cannot send email; only the
+`notifier` container holds the email credential.
 
 This change depends on two open changes: `add-invite-only-sign-in` owns the
-`member-account` capability this change modifies, and
-`add-terms-and-privacy-notice` owns the documents this change revises. Both
-must be archived before this one, so that the `member-account` delta here
-merges onto a main spec that exists.
+`member-account` capability modified here, and `add-terms-and-privacy-notice`
+owns the documents revised here. Both are archived before this one.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- A profile a member can fill in within a minute on a phone, and a members
-  list that works for ten people and stays usable at a few hundred.
-- Code that can be merged and deployed during the pilot without changing
-  what members see until the founder switches it on.
-- No new kind of personal data beyond the six fields, no history, no
-  analytics.
+- A profile a member fills in within a minute on a phone, and a members list
+  that is quick for ten people and still usable at a few hundred.
+- Code that can be merged and deployed while profiles are off without
+  changing anything a member sees or the documents in force.
+- Switching on is impossible until the documents that cover profiles are
+  approved, published and in force.
 
 **Non-Goals:**
 
-- Search, filters, sorting other than by name, or paging beyond a simple
-  limit; photos; links; contact details; showing anything to the public.
-- Any check that what a member writes is true; the later
-  former-employment change does that, and its badge will say how a person
-  was checked.
+- Search, filters, paging, photos, a note or any free text beyond the four
+  fields, links, contact details, anything public.
+- Checking what members write; the later former-employment change does that.
+- A general way for members to re-accept new documents in the app; only the
+  profile agreement is asked for here.
 
 ## Decisions
 
-### 1. A separate `profile` table, one row per member
+### 1. Four fields
 
-`profile(id uuid, member_id uuid unique references member on delete cascade,
-display_name, former_employer, role, year_left, city, note, created_at,
-updated_at)`. A separate table keeps `member` as "what sign-in needs" (the
-modified requirement), lets "no profile" be the absence of a row, and makes
-deletion with the account automatic. The closed-account record is written by
-`account-deletion` from `member` and `agreement` only, so it cannot pick up a
-profile field. Checks in the database enforce the length and year limits as
-well as the API.
+Display name (required), former employer, role and year left. The note and
+the city in the first plan are dropped: the note had no purpose the other
+fields do not serve and is where health, money, reasons for leaving and
+contact details would end up; the city adds little to recognising a former
+colleague and most to targeting retirees for fraud.
 
-*Alternative:* columns on `member`. Rejected: every member would then have
-nullable profile columns, and sign-in code would carry fields it never needs.
+### 2. A `profiles` module with its own tables
 
-### 2. Profiles are addressed by their own id, never the member's
+`apps/api/src/modules/profiles/schema.ts`:
 
-The list and profile routes expose `profile.id`, not `member.id`, so a
-profile address reveals nothing that sign-in, sessions or events use, and a
-deleted-then-recreated profile gets a new address. The member's own profile
-is reached at a route that needs no id.
+- `profile(id uuid default gen_random_uuid(), member_id uuid unique
+  references member on delete cascade, display_name, former_employer, role,
+  year_left, hidden_at, created_at, updated_at)`. An empty optional field is
+  stored as `NULL`. Database checks are loose ceilings on size
+  (`octet_length` at 16 bytes per allowed character) and `year_left >= 1960`,
+  so the database never refuses what the API accepted; the API enforces the
+  real limits.
+- `removed_profile(id, the four fields, reason, removed_at, purge_after)`:
+  the copy kept for 180 days after the operator removes a profile, not linked
+  to the member, read only by the operator, deleted by the purge.
+- An index on `(lower(display_name), id)` for the list's order.
 
-### 3. Routes, all behind a session and the switch
+`accounts` exports `activeMemberIds(executor)`, used as a sub-query so the
+`profiles` module never joins `member`. `profile.id` is what members see;
+`member_id` never leaves the API.
 
-- `GET /v1/profile` — the member's own profile, or "none yet".
-- `PUT /v1/profile` — create or replace it (the whole set of fields).
-- `DELETE /v1/profile` — delete it.
-- `GET /v1/members` — profiles of members who are not suspended, ordered by
-  display name (case-insensitive), up to 500, each with display name,
-  former employer and year left.
-- `GET /v1/members/{profileId}` — one whole profile.
+### 3. Routes, checks and answers
 
-All are new, so existing app versions are unaffected. When the switch is off
-or the session is missing, each answers with the existing error shapes
-(`not_available`, `sign_in_required`) before touching the table, so "off" and
-"not found" reveal nothing. A profile of a suspended member answers exactly
-as one that does not exist. `PUT` reuses the request-size and rate limits the
-API already applies per session.
+| Route | Answer |
+|---|---|
+| `GET /v1/profile` | `{ profile: Profile \| null }` |
+| `PUT /v1/profile` | the stored profile |
+| `DELETE /v1/profile` | `{}`, also when there is none |
+| `GET /v1/members` | `{ members: [{ id, displayName, formerEmployer?, yearLeft? }] }`, up to 500, ordered by `lower(display_name), id` |
+| `GET /v1/members/{profileId}` | `{ id, displayName, formerEmployer?, role?, yearLeft? }` |
 
-*Alternative:* PATCH per field. Rejected for a six-field form: a full replace
-is simpler to validate and to test.
+Order of checks: session (`sign_in_required`), then the switch (a new code
+`not_available`, 404, used only for "off"; own `GET` and `DELETE` are exempt),
+then the per-member limit, then the handler. An unknown, deleted, hidden,
+suspended-member or malformed id answers the existing `not_found`, identical
+in body and status, and a malformed id is refused before any query. Response
+schemas are explicit; tests assert that `memberId`, email and timestamps are
+absent. Every route whose contract says a session is required answers
+`Cache-Control: no-store`, derived from the contract so a later route cannot
+miss it.
 
-### 4. The switch is a server setting, read by the app from its config
+`PUT` takes a strict object; an absent key leaves the stored value, `null`
+clears it, and the name is required on creation. It runs in a transaction
+that locks the member row first (`lockMemberById`), refuses without the
+profile agreement for the versions in force, and upserts on `member_id`, so
+the profile id is stable across edits. All routes are new; older apps are
+unaffected.
 
-`PROFILES=on|off` (default `off`) in the API's settings, passed through the
-existing deployment settings plumbing and checked on the server like the
-other settings. The app learns it from `/v1/config` (an added field; older
-app versions ignore it) and shows no profile control while it is off. The
-server enforces it on every route; the app's hiding is only convenience.
+The contract gains `PUT` and optional path `params`, carried through to
+OpenAPI, Hono's route syntax and the api-client (which encodes each
+parameter). The app checks a route parameter is a uuid before fetching.
 
-### 5. Validation lives in the shared contract
+### 4. Text rules, shared
 
-zod schemas in `packages/contract` define the limits once; the API enforces
-them and the app uses them to mark fields before sending. Text is trimmed,
-control characters are refused, and the limits count characters as people
-see them (grapheme clusters), so a name in an Indian script is not cut short
-by byte counts. Nothing is rendered as HTML or a link on either surface.
+`packages/contract/src/profile.ts` exports `profileInputSchema({ currentYear,
+countGraphemes })`. Each value is normalised to NFC and trimmed; must be
+well-formed; refuses general categories Cc, Cs, Co, Cn, Zl and Zp and every
+Cf except U+200C and U+200D (so bidirectional overrides and isolates,
+invisible characters and tag characters are refused, while Indian scripts
+keep their joiners); allows at most four combining marks on one character;
+and the name needs at least one letter or digit and is not on a short
+reserved list (the product's name, "admin", "support", "team", "official",
+"verified"). Each field has two limits: characters as people see them, and a
+hard ceiling of four times that in code points. The current year is the year
+in India by the server's clock; the server's answer wins. Grapheme counting
+uses `Intl.Segmenter` on Node and the web; on Android and iOS a polyfill is
+loaded only in the native build, after checking whether the pinned Hermes
+lacks it. Each field is drawn in its own text element, never as one joined
+string.
 
-### 6. Screens
+A confusable-name check (UTS #39) is not built: it needs a data dependency,
+and with ten people the founder knows, the reserved list, "not checked" and
+the report route are enough. Recorded as owed before going beyond the pilot.
 
-Three new screens in the member app, with routes `profile` (edit or create,
-with the notice that members can see it), `members` and `members/[id]`, plus
-links from the account screen and the home screen. They use the existing
-form components, the cannot-connect and session-ended handling, and are
-tested at desktop and phone size, at large text, with keyboard and screen
-reader names, like the sign-in screens. Native builds use the same screens;
-no device has run them.
+### 5. The profile agreement
 
-### 7. Operator removal and the member's email
+A new agreement kind, `profile_shown_to_members`, stored like the sign-up
+agreements with the terms and privacy notice versions and the time. The
+migration widens the `agreement_kind_known` check, so it carries a
+`-- cannot-be-undone:` line. Deleting the profile deletes the agreement. A
+version entry in `versions.ts` may mark `freshAgreementNeeded: 'profiles'`,
+which asks members with a profile to agree again before their next save,
+while `members:notify` still sends the 14-day email to everyone.
 
-A new operator command `profile:remove` asks for the member's address at a
-prompt (as `account:suspend` does), deletes the profile and sends the member
-one email, to them alone, through the existing sender, with a reason chosen
-from a fixed list in the catalogue (for example "it held someone else's
-details", "it broke the rules on what a profile may say"). The operator types
-no free text, so no profile content or address reaches a log. `members:count`
-gains a count of profiles.
+### 6. The switch lives in the code
 
-### 8. Documents
+`PROFILES_ON` is a constant beside the document versions in
+`packages/i18n/src/documents/versions.ts`, `false` until switched on by a
+reviewed commit. The API reports it as `featureFlags.profiles` in
+`/v1/config` (no new field) and enforces it on every route. The build
+(`deploy/tools/settings.mjs`) and the API's start both refuse `true` unless
+the terms and the privacy notice in force are not drafts, have reached their
+effective date, and include the profile item. Switching off is a revert and a
+deploy.
 
-The inventory gains a `profile` item: what it holds, purposes ("so other
-members can recognise you"), who sees it (signed-in members), where it is
-kept (the database, backups) and its period (while the account exists;
-backups about a week). The privacy notice is a new version, and its word cap
-must be met by cutting elsewhere or by the founder raising it. The terms gain
-two rules: write only about yourself and only what is true, and do not copy
-another member's profile outside the service. Because both documents change,
-members are told 14 days ahead with `members:notify --kind document-change`,
-and the pilot's boundary (decision 1) is crossed, so a qualified lawyer reads
-both before the switch goes on.
+### 7. The notice in force does not change on merge
+
+Each inventory item may name the privacy-notice version it first appears in
+(`fromNotice`); a version renders only the items it covers. The profile and
+removed-profile items name the next version, so merging leaves the notice in
+force, its fingerprint and its word count untouched, and the stored-data test
+passes.
+
+### 8. Limits per member
+
+Two new limits in `rate-limits`, counted per member under a keyed hash of the
+member id like the existing counts, deleted on the same schedule: 20 saves
+and 300 reads an hour. Answers use the existing `too_many_requests` with
+`Retry-After`. These counts are added to the inventory's limit-count item.
+
+### 9. Reporting, hiding, removing
+
+- Each profile shows "Report this profile", a `mailto:` link to the contact
+  address whose body is the profile's address.
+- `profile:hide` and `profile:show` set and clear `hidden_at` at once.
+- `profile:remove` takes the profile's address or the member's email at a
+  prompt, asks for confirmation, moves the profile to `removed_profile` with
+  a reason from a fixed list in the catalogue (about someone else; presents
+  you as someone else; accuses or insults a person or organisation; contact
+  details or a link; abusive; under a complaint; ordered by a court or
+  authority; at your request), deletes it and its agreement in one
+  transaction, and prints the email for the founder to send from the contact
+  mailbox, as for a suspension. Each of the three writes one journal line
+  (the action and reason, nothing else). The founder adds a line to the
+  private request list for a removal, so a restore can apply it again.
+- `members:count` adds the number of profiles.
+- `members:notify` gains a `rules-reminder` kind for the three-monthly
+  reminder of the rules on profiles.
+
+### 10. Screens
+
+`app/profile.tsx`, `app/members/_layout.tsx` (holds the loaded list in memory
+so going back does not reload it), `app/members/index.tsx` and
+`app/members/[id].tsx`, with screens in `apps/member/src/screens`. The list
+is a `FlatList` in its own frame rather than inside `Screen`'s `ScrollView`,
+so it stays virtualized. Profile code is imported only by these routes, so
+the first page grows by at most a few kB. Home and account link to the
+profile and the list while profiles are on, and make no extra request when
+they load. Nothing is kept on the device. On `not_available` the app drops
+its controls and goes home; on `not_found` it offers the list. Native builds
+use the same screens; no device has run them.
+
+### 11. Static export and link previews
+
+The member app is exported as static pages, and `/members/<id>` is a dynamic
+route. Caddy rewrites `/members/*` to that route's page, which holds no
+profile data; no page carries per-profile head or preview tags. A test
+fetches a real profile's address without a session and finds no profile text.
+This is a change to `deploy/Caddyfile` and needs a security review.
+
+### 12. Documents
+
+- Privacy notice: a new version with a "Your profile" section, the
+  `profile` and `removed_profile` items (a new `shownTo` field in the
+  inventory, rendered as a sentence), the purpose "so that other members can
+  recognise you", the profile agreement, and rewording of the sentences that
+  become false (`inShort.kept`, `inShort.whoCanSee`, `whatWeKeep.notKept`,
+  `group.whileYouHaveAnAccount`, `whoCanSee.who`, `whoCanSee.sharing`), the
+  essential messages (profile removal, the rules reminder), the breach email's
+  list of what is held, and the delete-account screen.
+- Terms: a "Profiles" section (legal-counsel's wording: only about yourself;
+  a name you are known by; nothing you know is false or misleading; no
+  accusing or insulting a person or organisation; no contact details, links
+  or others' details; nothing an exit agreement asks you to keep private;
+  the licence to show it; no copying outside; not checked and not connected
+  with any employer; removal and how to disagree; complaints to the contact
+  address, handled by the founder as grievance officer within the stated
+  days), and the reworded "find out whether someone is a member" rule, which
+  also survives leaving.
+- The notice's word cap is raised from 3,700 to 3,900 (decision below).
 
 ## Risks / Trade-offs
 
-- [A note used for contact details or someone else's information] → The
-  form says not to; the terms forbid it; the operator can remove a profile
-  and the member is told why.
-- [A member's former employer and year of leaving reveal that they left
-  early, which the design of the documents treats as sensitive] → Every
-  field but the name is optional, visible only to signed-in members of an
-  invite-only service, never indexed, never in a link preview.
-- [The switch is turned on before the documents are approved] → The runbook
-  makes publishing the new versions and the lawyer's reading preconditions,
-  and the operator's switch step checks that no configured version is a
-  draft.
-- [Older app versions] → All routes and the config field are added; nothing
-  existing changes shape.
-- [Notice word cap] → The notice is at 3,698 of 3,700 words; adding the
-  profile item needs cuts or a founder decision to raise the cap.
+- [A member writes about someone else or impersonates them] → Text rules,
+  reserved names, "not checked" on every profile, the report link, hiding at
+  once, removal with a kept copy, and the terms.
+- [Former employer and year left reveal an early exit, which can attract
+  fraud] → Optional, empty by default, no prompts to complete, visible only
+  to signed-in members, never cached, indexed or previewed, read limits.
+- [The intermediary rules apply once members show profiles to each other] →
+  The terms, the grievance route, the runbook's timelines and the
+  three-monthly reminder are built; a qualified lawyer confirms before the
+  switch goes on.
+- [A restore brings back deleted or removed profiles] → The restore
+  procedure re-applies profile deletions and removals from the request list
+  and sends the restore email, which asks members to check their profile,
+  before the service reopens.
+- [Grapheme counting missing on Hermes] → Checked in the native build;
+  polyfill only there; the server decides.
+- [The list grows] → 500 cap, virtualized list, index; paging and
+  compression owed before the service grows past about 100 members.
 
 ## Migration Plan
 
-1. Merge and deploy with `PROFILES=off`: the migration adds an empty table;
-   nothing changes for members.
-2. Draft the new document versions, have the personas and then a qualified
-   lawyer read them, have the founder approve and publish them, and send the
-   change notice 14 days ahead.
-3. On or after the day the versions take effect, the founder sets
-   `PROFILES=on` and deploys.
-4. Rollback: set `PROFILES=off` and deploy; profiles are hidden, not deleted.
-   Going back past the migration is not needed, since it only adds.
+1. Merge and deploy with `PROFILES_ON = false`: two empty tables, a widened
+   agreement check, the notice in force unchanged.
+2. Draft the new document versions; persona review; a qualified lawyer reads
+   them; the founder approves and publishes them; members are emailed 14 days
+   ahead.
+3. On or after the day they take effect, a commit sets `PROFILES_ON = true`;
+   the build checks the documents; the founder approves the deploy and
+   creates their own profile first.
+4. Rollback: a commit setting it back to `false` and a deploy; profiles are
+   hidden, not deleted, and members can still delete their own.
 
 ## Open Questions
 
-- The reasons offered for removal by the operator, worded with the
-  legal-counsel persona; they change catalogue wording only.
-- Whether the members list needs paging before the service reaches a few
-  hundred members; the 500 limit is a guard, not a design for scale.
+- The exact hourly allowances, to be tuned after the pilot's first month.
 
 ## Review
 
-Not yet reviewed. To be reviewed before approval by: `ceo` and `cto` (the
-proposal), `architect` (this design), `security-engineer` (new routes,
-member-written text shown to others), `privacy-specialist` and
-`compliance-officer` (new personal data shared with other members),
-`legal-counsel` (terms and notice changes), and `performance-engineer` (the
-members list and the member app's added screens).
+Reviewed on 2026-12-02 by `ceo`, `cto`, `architect`, `security-engineer`,
+`privacy-specialist`, `compliance-officer`, `legal-counsel` and
+`performance-engineer`, against the first draft of this change. None of this
+is legal advice.
+
+The founder asked on 2026-12-02 for the work to go ahead "as much as possible
+without asking". Points marked **Decided by Claude** were settled under that
+instruction, with the reviewers' positions recorded so the founder can
+reverse any of them; anything only the founder can do stays a founder task.
+
+| Reviewer | Raised | Decision |
+|---|---|---|
+| ceo | Right first feature; build after the pilot is deployed; nothing touching deploy settings before the first deploy | Built now, merged with the switch off; no deploy setting added (decision 6) |
+| ceo | A success measure that can fail | Proposal's measure rewritten: count, fixed questions at days 14 and 30, a written stop threshold |
+| ceo | Cut the city; cut the removal email; founder creates the first profile | Done (decisions 1, 9; Migration Plan) |
+| ceo | A prompt on home to create a profile | **Decided by Claude:** a plain link only, no prompt (privacy's position: no nudging to share an early exit) |
+| ceo, cto | Hold invitations until profiles can be on, and fold the lawyer's reading into one hour | **Founder to decide** (task 5.1); does not change what is built |
+| cto | Merging changes the published notice | Decision 7 |
+| cto | No new deployment setting; a switch in the code with a build check | Decision 6. **Decided by Claude**, against the architect's `FEATURES_ON` setting, which would change root-run deploy files before the first deploy and need a security review; cost: switching off needs a commit and a deploy |
+| cto, security | No per-session limits exist | Security asked for them, the architect and CTO said none for ten members. **Decided by Claude:** build them (decision 8); they are cheap and follow the existing pattern |
+| cto, architect, security, performance | Grapheme counting: database checks, code-point ceilings, Hermes | Decision 4 |
+| cto | Split the change | Kept as one change with ordered groups; the documents group is separate in the tasks |
+| architect | No `not_available` code; `PUT` and path parameters; uuid ids; order of checks; PUT semantics; response shapes; module boundary; India time; own profile while off | Decisions 3, 4, 6 |
+| architect | Removal cannot email from the operator container | Decision 9: the command prints the email |
+| security | `no-store`; explicit response fields; bidi and invisible characters; impersonation; removal by profile address; strict switch | Decisions 3, 4, 9, 6; confusable check owed |
+| security, performance | Static export of `/members/[id]`, link previews | Decision 11 |
+| security | Forbid `dangerouslySetInnerHTML` and `dataDetectorType` in the member app | Task 3.5 |
+| privacy | In-app agreement (the documents promise it) | Decision 5 |
+| privacy | A restore re-shows withdrawn profiles | Risks; task 4.3 |
+| privacy | The inventory cannot say who sees an item; sentences become false | Decision 12 |
+| privacy | Drop the note; no timestamps; non-members of the list can look | Decisions 1, 3; the notice says so |
+| privacy, ceo | Raise the word cap to 3,900 rather than cut settled text | **Decided by Claude:** raised to 3,900 |
+| compliance, legal | Intermediary duties: grievance officer, timelines, three-monthly reminder, report route | Decisions 9, 12; runbook task; lawyer confirms |
+| compliance, legal | Keep a removed profile 180 days (IT Rules 3(1)(g)) | **Decided by Claude:** kept, operator-only, then deleted (decision 2), pending the lawyer; a member's own deletion is immediate |
+| compliance | WCAG 2.2 AA; reflow at 320 px; manual screen-reader pass | Spec requirement; tasks 3.2, 5.4 |
+| compliance | Lawyer's advice stays out of the repository | Task 5.2 records only the date and versions |
+| legal | Removal reasons and terms wording | Decisions 9, 12 |
+| performance | Virtualized list, cached list, route-only imports, list index, budgets | Decisions 2, 10; task 4.4 |
+
+Questions for a qualified lawyer, before the switch goes on: whether the
+founder is an intermediary for profiles and which IT Rules duties apply as
+amended in 2026; whether removed profiles must be kept 180 days; whether
+agreement at profile creation meets the "not by email alone" promise and
+grants the licence; the founder's exposure for what members write, and
+whether reading profiles changes it; whether to continue as an individual;
+employer names as descriptive use; whether the no-copy rule survives leaving.
+
+The plan, with these decisions, was taken forward to building on 2026-12-02
+under the same instruction; building changes nothing members see while the
+switch is off.
+
+Unresolved, visible until settled: none blocks building. Switching on waits
+for the lawyer, the published documents and the founder.
