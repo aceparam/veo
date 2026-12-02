@@ -95,14 +95,16 @@ export function MembersListScreen() {
     },
     [scrollOffset],
   );
-  // Back from a profile: once the list is tall enough, it is put back where
-  // the person left it. Entries not yet drawn are estimated by the list from
-  // those that are, so the place is the same to within a little.
+  // Back from a profile: the list is put back where the person left it.
+  // Entries not yet drawn are only estimated, so until the list is tall
+  // enough it is moved to its end, which draws more; each time it grows it
+  // is moved on, and once it reaches the place it stops there.
   const restore = useCallback(
     (_width: number, height: number) => {
-      if (restored.current || height < scrollOffset.current) return;
-      restored.current = true;
-      list.current?.scrollToOffset({ offset: scrollOffset.current, animated: false });
+      if (restored.current) return;
+      const target = scrollOffset.current;
+      if (height >= target) restored.current = true;
+      list.current?.scrollToOffset({ offset: Math.min(target, height), animated: false });
     },
     [scrollOffset],
   );

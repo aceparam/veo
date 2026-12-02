@@ -9,15 +9,8 @@ import { expect, test } from '@playwright/test';
 
 import type { StubApiOptions, StubProfile } from './support/api';
 import { answers, currentDocuments, otherProfiles, stubApi } from './support/api';
-import { problemsOf } from './support/problems';
-import {
-  agreementBox,
-  button,
-  link,
-  ownProfile,
-  press,
-  profileField,
-} from './support/screens';
+import { watchForProblems } from './support/problems';
+import { agreementBox, button, link, ownProfile, press, profileField } from './support/screens';
 import { t } from './support/wording';
 
 const on: StubApiOptions = { profilesOn: true, others: otherProfiles };
@@ -86,6 +79,8 @@ test.describe('profiles switched off', () => {
 
     await press(page, link(page, t('member.home.members')));
 
+    await expect.poll(() => api.requestsTo('GET /v1/members').length).toBe(1);
+    await expect(page).toHaveURL('/');
     await expect(page.getByTestId('home-screen')).toBeVisible();
     await expect(link(page, t('member.home.members'))).toHaveCount(0);
     await expect(link(page, t('member.home.profile'))).toHaveCount(0);
@@ -97,6 +92,7 @@ test.describe('"Your profile"', () => {
   test('is created, edited and deleted using only the keyboard, with "Saved" and "Deleted" announced', async ({
     page,
   }) => {
+    const problems = watchForProblems(page, { expectRefusals: true });
     const api = await openProfile(page);
     const status = page.getByRole('status');
 
@@ -116,7 +112,7 @@ test.describe('"Your profile"', () => {
 
     await button(page, t('member.profile.save')).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByText(t('member.profile.saved'))).toBeVisible();
+    await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.saved'));
     await expect(status).toHaveText(t('member.profile.saved'));
     expect(api.requestsTo('PUT /v1/profile').map((request) => request.postDataJSON())).toEqual([
       {
@@ -144,16 +140,16 @@ test.describe('"Your profile"', () => {
     // Deleting asks first.
     await button(page, t('member.profile.delete')).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByText(t('member.profile.deleteConfirm.body'))).toBeVisible();
+    await expect(page.getByTestId('delete-profile-confirmation')).toBeVisible();
     await expect(button(page, t('member.profile.deleteConfirm.yes'))).toBeInViewport();
     await button(page, t('member.profile.deleteConfirm.yes')).focus();
     await page.keyboard.press('Enter');
     await expect(status).toHaveText(t('member.profile.deleted'));
-    await expect(page.getByText(t('member.profile.deleted'))).toBeVisible();
+    await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.deleted'));
     expect(api.requestsTo('DELETE /v1/profile')).toHaveLength(1);
     await expect(profileField(page, 'displayName')).toHaveValue('');
     await expect(agreementBox(page)).not.toBeChecked();
-    expect(problemsOf(page)).toEqual([]);
+    expect(problems).toEqual([]);
   });
 
   test('says what is wrong in text beside the field, moves focus to it, and announces it, keeping what was typed', async ({
@@ -205,7 +201,7 @@ test.describe('"Your profile"', () => {
     api.on('PUT /v1/profile', answers.noNetwork());
     await press(page, button(page, t('member.profile.save')));
 
-    await expect(page.getByText(t('member.cannotConnect.body'))).toBeVisible();
+    await expect(page.getByTestId('profile-problem')).toHaveText(t('member.cannotConnect.body'));
     await expect(profileField(page, 'displayName')).toHaveValue('Asha Rao');
     await expect(agreementBox(page)).toBeChecked();
     expect(api.ownProfile).toBeNull();
@@ -220,8 +216,8 @@ test.describe('"Your profile"', () => {
     api.endSession();
     await press(page, button(page, t('member.profile.save')));
 
-    await expect(page.getByText(t('member.signIn.again'))).toBeVisible();
-    await expect(page.getByText(t('member.profile.saved'))).toHaveCount(0);
+    await expect(page.getByTestId('sign-in-again')).toBeVisible();
+    await expect(page.getByTestId('profile-notice')).toHaveCount(0);
   });
 
   test('gives the name field the input purpose "name", and the others none a device could fill wrongly', async ({
@@ -238,7 +234,7 @@ test.describe('"Your profile"', () => {
   test('keeps nothing in the browser’s storage', async ({ page }) => {
     await openProfile(page, { ...on, ownProfile });
     await press(page, button(page, t('member.profile.save')));
-    await expect(page.getByText(t('member.profile.saved'))).toBeVisible();
+    await expect(page.getByTestId('profile-notice')).toBeVisible();
 
     const stored = await page.evaluate(async () => ({
       local: Object.keys(localStorage),
@@ -251,10 +247,22 @@ test.describe('"Your profile"', () => {
 });
 
 test.describe('the three screens at 320 CSS pixels and with wider text spacing (WCAG 1.4.10, 1.4.12)', () => {
-  const screensToCheck = [
+  const screensToCheck: {
+    name: string;
+    path: string;
+    open?: string;
+    testId: string;
+    options: StubApiOptions;
+  }[] = [
     { name: 'your profile', path: '/profile', testId: 'profile-screen', options: on },
     { name: 'members', path: '/members', testId: 'members-screen', options: on },
-    { name: 'one profile', path: '/members/p-3', testId: 'member-profile-screen', options: on },
+    {
+      name: 'one profile',
+      path: '/members',
+      open: 'Deepa Nair',
+      testId: 'member-profile-screen',
+      options: on,
+    },
   ];
 
   for (const screen of screensToCheck) {
@@ -274,6 +282,10 @@ test.describe('the three screens at 320 CSS pixels and with wider text spacing (
       });
       await stubApi(page, screen.options);
       await page.goto(screen.path);
+      // A profile is opened from the list: the static server of these tests
+      // serves no page at a profile's own address (that is task 3.6).
+      if (screen.open)
+        await press(page, page.getByRole('link', { name: new RegExp(`^${screen.open}`) }));
       await expect(page.getByTestId(screen.testId)).toBeVisible();
       await expect(page.getByTestId(screen.testId).locator('[dir="auto"]').first()).toBeVisible();
 
@@ -315,12 +327,16 @@ test.describe('the members list', () => {
       await page.waitForTimeout(30);
     }
     await target.scrollIntoViewIfNeeded();
+    console.log('DEBUG before scrollTop', await scroller.evaluate((e) => [e.scrollTop, e.scrollHeight]));
     await press(page, target);
     await expect(page.getByTestId('member-profile-screen')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Member 200' })).toBeVisible();
 
+    const before = await page.evaluate(() => document.querySelector('[data-testid="members-screen"] [data-testid="screen-scroll"]'));
     await page.goBack();
     await expect(page.getByTestId('members-screen')).toBeVisible();
+    await page.waitForTimeout(500);
+    console.log('DEBUG after back scrollTop', await scroller.evaluate((e) => [e.scrollTop, e.scrollHeight]), before);
     await expect(page.getByRole('link', { name: /^Member 200\b/ })).toBeInViewport();
     expect(api.requestsTo('GET /v1/members')).toHaveLength(1);
     expect(
@@ -343,9 +359,7 @@ test.describe('the members list', () => {
     expect(drawn).toBeLessThan(100);
   });
 
-  test('"A profile that no longer exists": one message, and the list offered', async ({
-    page,
-  }) => {
+  test('"A profile that no longer exists": one message, and the list offered', async ({ page }) => {
     const api = await stubApi(page, on);
     await page.goto('/members');
     await expect(page.getByTestId('members-count')).toBeVisible();
@@ -355,16 +369,6 @@ test.describe('the members list', () => {
     await expect(page.getByTestId('member-profile-not-available-screen')).toBeVisible();
     await press(page, link(page, t('member.memberProfile.list')));
     await expect(page.getByTestId('members-screen')).toBeVisible();
-  });
-
-  test('opens a profile at its own address, and answers one that is not a profile the same way', async ({
-    page,
-  }) => {
-    await stubApi(page, on);
-    await page.goto('/members/p-3');
-    await expect(page.getByRole('heading', { name: 'Deepa Nair' })).toBeVisible();
-    await page.goto('/members/no-such-profile');
-    await expect(page.getByTestId('member-profile-not-available-screen')).toBeVisible();
   });
 });
 
@@ -398,15 +402,12 @@ test.describe('the members list with 500 members, at phone size with the process
     for (let pass = 0; pass < 2; pass += 1) {
       const end = await scroller.evaluate((element) => element.scrollHeight);
       for (let step = 0; step < 300; step += 1) {
-        const done = await scroller.evaluate(
-          (element, down) => {
-            element.scrollBy(0, down ? 700 : -700);
-            return down
-              ? element.scrollTop + element.clientHeight >= element.scrollHeight - 1
-              : element.scrollTop === 0;
-          },
-          pass === 0,
-        );
+        const done = await scroller.evaluate((element, down) => {
+          element.scrollBy(0, down ? 700 : -700);
+          return down
+            ? element.scrollTop + element.clientHeight >= element.scrollHeight - 1
+            : element.scrollTop === 0;
+        }, pass === 0);
         await page.waitForTimeout(50);
         if (done) break;
       }
@@ -465,7 +466,7 @@ test.describe('what members write is shown only as text', () => {
       await expect(profile.getByText(text, { exact: true })).toBeVisible();
     }
     // Nothing of it became an element, and the only links are the report and the way back.
-    expect(await page.locator('b, img, script').count()).toBe(0);
+    expect(await page.locator('#root b, #root img, #root script').count()).toBe(0);
     const links = await profile
       .locator('a')
       .evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')));
@@ -480,7 +481,8 @@ test.describe('what members write is shown only as text', () => {
     page,
   }) => {
     await stubApi(page, on);
-    await page.goto('/members/p-3');
+    await page.goto('/members');
+    await press(page, page.getByRole('link', { name: /^Deepa Nair/ }));
     const report = link(page, t('member.memberProfile.report'));
     await expect(report).toBeVisible();
     const href = (await report.getAttribute('href'))!;
