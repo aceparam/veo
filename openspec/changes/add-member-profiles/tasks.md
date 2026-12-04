@@ -35,7 +35,7 @@
 - [x] 4.2 Have the legal-counsel, privacy-specialist and compliance-officer personas review the drafted text; record what each raises in `design.md`. Reviewed on 2026-12-02 and recorded in design.md; fixes applied
 - [ ] 4.3 Runbook: switching profiles on and off; reporting, hiding and removing a profile with the intermediary timelines (acknowledge in 24 hours, decide in 7 days, impersonation within 2 hours by hiding, a court or authority order within 3 hours); the three-monthly rules reminder; the restore procedure re-applying profile deletions and removals before reopening; a copy of a member's data including the profile and agreement; verify the founder can follow "hide a profile" without help. Written as runbook section 24 with edits to 9, 12.3, 17.2, 19, 21, 22 and 23; the founder's run of "hide a profile" is still to do
 - [x] 4.4 Measure the member web export: the first page grows by at most 3 kB compressed and each new route script stays under 10 kB; record the numbers. Measured on 2026-12-02 at gzip -9: first page 424,358 bytes against 422,496 before (+1.9 kB); route scripts 3.3, 2.2, 1.4 and 0.2 kB
-- [ ] 4.5 Update `CLAUDE.md`: the profile among the stored personal data, the switch, and the owed items (paging and compression of the list past about 100 members, a confusable-name check, report and block in the app before a store release)
+- [x] 4.5 Update `CLAUDE.md`: the profile among the stored personal data, the switch, and the owed items (paging and compression of the list past about 100 members, a confusable-name check, report and block in the app before a store release)
 
 ## 5. Founder
 
