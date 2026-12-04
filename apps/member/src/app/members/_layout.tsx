@@ -8,7 +8,9 @@ import { useFeatureFlag, useSession } from '../../shell/ShellContext';
 /**
  * Everything under `/members`: the list and one profile. The list is held
  * here, in memory, and stays drawn but hidden while a profile is open, so
- * that going back shows it where it was left, without loading it again. Anyone who is not signed in, and everyone while profiles are off
+ * that going back shows it where it was left, without loading it again. It
+ * is loaded only once it is shown, so opening a profile at its own address
+ * does not load it. Anyone who is not signed in, and everyone while profiles are off
  * (or once the service has said they are), is taken home.
  */
 export default function MembersLayout() {

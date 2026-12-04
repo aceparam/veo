@@ -4,10 +4,13 @@
 // are longer than everything else it says, so their wording is kept in a
 // catalogue of its own that the app never imports (`@app/i18n/documents`).
 // This looks at the files of the export itself and fails if a sentence of
-// either document turns up in one.
+// either document turns up in one. It also holds the first page's scripts
+// under a ceiling (task 4.6 of add-member-profiles).
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 
+import { routeDocumentation } from '@app/contract/openapi';
 import { en } from '@app/i18n';
 import { documentsEn } from '@app/i18n/documents';
 import { expect, test } from '@playwright/test';
@@ -34,6 +37,27 @@ function searchable(message: string): string {
 
 const containing = (words: string) =>
   files.filter(({ text }) => text.includes(words)).map(({ file }) => file);
+
+/**
+ * The most the scripts the first page loads may weigh together, compressed
+ * with gzip at its highest level, in bytes. The app is already over the web
+ * budget (design decision 10 of establish-product-foundation); this stops it
+ * growing unnoticed. Measured on 2026-12-04 at 424,803 bytes. Raising it is a
+ * decision to record in the change that needs it, not a fix for a failure.
+ */
+const FIRST_PAGE_SCRIPT_CEILING = 430_000;
+
+/** The scripts `index.html` loads, each with its size compressed at gzip -9. */
+function firstPageScripts(): { file: string; gzipBytes: number }[] {
+  const html = readFileSync(path.join(exportDirectory, 'index.html'), 'utf8');
+  const sources = new Set(
+    [...html.matchAll(/<script[^>]*\ssrc="([^"]+\.js)"/g)].map((match) => match[1] ?? ''),
+  );
+  return [...sources].map((source) => ({
+    file: path.basename(source),
+    gzipBytes: gzipSync(readFileSync(path.join(exportDirectory, source)), { level: 9 }).length,
+  }));
+}
 
 test.describe('the member web export', () => {
   test('is looked at where its wording is: a sentence of the sign-up screen is found in it', () => {
@@ -73,6 +97,28 @@ test.describe('the member web export', () => {
     // in the app does.
     for (const signature of ['"ady-JO"', 'intl-segmenter']) {
       expect(containing(signature), signature).toEqual([]);
+    }
+  });
+
+  test('loads at most 430,000 bytes of script, compressed, on its first page', () => {
+    const scripts = firstPageScripts();
+    // The page's own scripts are found: the runtime, the shared code and the entry.
+    expect(scripts.length).toBeGreaterThanOrEqual(3);
+    expect(scripts.some(({ file }) => file.startsWith('entry-'))).toBe(true);
+    const total = scripts.reduce((sum, { gzipBytes }) => sum + gzipBytes, 0);
+    console.log(`First page scripts at gzip -9: ${String(total)} bytes`);
+    expect(total, JSON.stringify(scripts)).toBeLessThanOrEqual(FIRST_PAGE_SCRIPT_CEILING);
+  });
+
+  test('does not carry the sentences the OpenAPI document gives each route', () => {
+    // Every client imports the route table; the sentences are kept apart
+    // from it, in `@app/contract/openapi`, which the app does not import.
+    const sentences = Object.values(routeDocumentation)
+      .flatMap((route) => [route.summary, route.success])
+      .filter((sentence) => searchable(sentence).length >= 40);
+    expect(sentences.length).toBeGreaterThan(10);
+    for (const sentence of sentences) {
+      expect(containing(searchable(sentence)), sentence).toEqual([]);
     }
   });
 

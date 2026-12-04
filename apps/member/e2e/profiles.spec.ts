@@ -4,6 +4,8 @@
 // screen is held to (phone-width, accessibility and text-size specs run over
 // them too, through `profileScreens`), the list's speed with 500 members,
 // and member text shown only as text. Every name is made up.
+import path from 'node:path';
+
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
@@ -214,6 +216,39 @@ test.describe('"Your profile"', () => {
     expect(api.ownProfile).toBeNull();
   });
 
+  test('saves in a browser without Intl.Segmenter (Firefox before 125, Safari before 14.1), leaving the count to the service', async ({
+    page,
+  }) => {
+    // Task 2.8 of add-member-profiles. Taken away before the app's scripts run.
+    await page.addInitScript(() => {
+      delete (Intl as { Segmenter?: unknown }).Segmenter;
+    });
+    const problems = watchForProblems(page);
+    const api = await openProfile(page);
+    expect(await page.evaluate(() => 'Segmenter' in Intl)).toBe(false);
+    // 60 characters as people see them, and more than 60 code points: the
+    // service accepts it, so the app must not refuse it by counting code points.
+    const name = 'कि'.repeat(60);
+    await profileField(page, 'displayName').fill(name);
+    await press(page, agreementBox(page));
+    await press(page, button(page, t('member.profile.save')));
+
+    await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.saved'));
+    expect(
+      api
+        .requestsTo('PUT /v1/profile')
+        .map((request) => (request.postDataJSON() as { displayName: string }).displayName),
+    ).toEqual([name]);
+    // What every browser can check alike is still checked before sending.
+    await profileField(page, 'displayName').fill('Asha\u202eRao');
+    await press(page, button(page, t('member.profile.save')));
+    await expect(page.getByTestId('profile-displayName-field-error')).toHaveText(
+      t('member.profile.error.notAllowedCharacter'),
+    );
+    expect(api.requestsTo('PUT /v1/profile')).toHaveLength(1);
+    expect(problems).toEqual([]);
+  });
+
   test('"Session ended while editing": goes to sign in, without claiming the profile was saved', async ({
     page,
   }) => {
@@ -359,6 +394,38 @@ test.describe('the members list', () => {
     const drawn = await page.getByTestId('member-entry').count();
     expect(drawn).toBeGreaterThan(0);
     expect(drawn).toBeLessThan(100);
+  });
+
+  test('"Opening a shared profile link": shows the profile without loading the list, which loads once it is shown', async ({
+    page,
+  }) => {
+    // Task 2.8 of add-member-profiles. The web server answers a profile's
+    // address with the page of the `/members/[id]` route (`deploy/Caddyfile`);
+    // `expo serve` does not, so the test answers it the same way.
+    const api = await stubApi(page, on);
+    const profilePage = path.resolve(__dirname, '../dist/members/[id].html');
+    await page.route(
+      (url) => url.pathname === '/members/p-3',
+      (route) => route.fulfill({ path: profilePage, contentType: 'text/html' }),
+    );
+    await page.goto('/members/p-3');
+    await expect(page.getByTestId('member-profile-screen')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Deepa Nair' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(api.requestsTo('GET /v1/members/{profileId}').map((request) => request.url())).toEqual([
+      expect.stringMatching(/\/v1\/members\/p-3$/),
+    ]);
+    expect(api.requestsTo('GET /v1/members')).toHaveLength(0);
+
+    // The list is loaded when it is shown, once, and kept while a profile is open.
+    await press(page, link(page, t('member.memberProfile.list')));
+    await expect(page.getByTestId('members-screen')).toBeVisible();
+    await expect(page.getByTestId('members-count')).toBeVisible();
+    await press(page, page.getByRole('link', { name: /^Bina Shah/ }));
+    await expect(page.getByRole('heading', { name: 'Bina Shah' })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('members-count')).toBeVisible();
+    expect(api.requestsTo('GET /v1/members')).toHaveLength(1);
   });
 
   test('"A profile that no longer exists": one message, and the list offered', async ({ page }) => {

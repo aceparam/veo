@@ -13,8 +13,12 @@ import {
   routeMethods,
   routes,
 } from '../src/index.ts';
-import type { JsonObject, JsonValue } from '../src/openapi.ts';
-import { buildOpenApiDocument, serializeOpenApiDocument } from '../src/openapi.ts';
+import type { JsonObject, JsonValue, RouteDocumentation } from '../src/openapi.ts';
+import {
+  buildOpenApiDocument,
+  routeDocumentation,
+  serializeOpenApiDocument,
+} from '../src/openapi.ts';
 
 const baselineUrl = new URL('../openapi/v1.json', import.meta.url);
 
@@ -112,43 +116,42 @@ describe('a route table with routes that change things', () => {
     readNote: {
       ...base,
       method: 'GET',
-      summary: 'Read the note.',
       session: 'not_required',
       success: {
         status: 200,
         name: 'NoteResponse',
-        description: 'The note.',
         schema: noteResponseSchema,
       },
     },
     writeNote: {
       ...base,
       method: 'POST',
-      summary: 'Write the note.',
       session: 'not_required',
       request: { name: 'NoteRequest', schema: noteRequestSchema },
       success: {
         status: 202,
         name: 'EmptyResponse',
-        description: 'Accepted.',
         schema: emptyResponseSchema,
       },
     },
     removeNote: {
       ...base,
       method: 'DELETE',
-      summary: 'Remove the note.',
       session: 'not_required',
       success: {
         status: 200,
         name: 'EmptyResponse',
-        description: 'Removed.',
         schema: emptyResponseSchema,
       },
     },
   } as const satisfies Record<string, RouteDefinition>;
+  const documentation = {
+    readNote: { summary: 'Read the note.', success: 'The note.' },
+    writeNote: { summary: 'Write the note.', success: 'Accepted.' },
+    removeNote: { summary: 'Remove the note.', success: 'Removed.' },
+  } as const satisfies Record<keyof typeof table, RouteDocumentation>;
 
-  const document = buildOpenApiDocument(table);
+  const document = buildOpenApiDocument(table, documentation);
   const operations = (document.paths as Record<string, Record<string, JsonObject>>)[base.path];
   const schemas = (document.components as JsonObject).schemas as JsonObject;
 
@@ -187,9 +190,39 @@ describe('a route table with routes that change things', () => {
   });
 
   it('gives the same document every time', () => {
-    expect(serializeOpenApiDocument(buildOpenApiDocument(table))).toBe(
+    expect(serializeOpenApiDocument(buildOpenApiDocument(table, documentation))).toBe(
       serializeOpenApiDocument(document),
     );
+  });
+});
+
+describe('the sentences of each route (task 4.6 of add-member-profiles)', () => {
+  it('are kept apart from the route table that clients import, which holds none', () => {
+    // Every client imports `routes`; the member app's first page carries
+    // whatever it holds. The sentences are published from here instead.
+    const prose: string[] = [];
+    const look = (node: unknown, at: string) => {
+      if (node === null || typeof node !== 'object') return;
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'summary' || key === 'description') prose.push(`${at}.${key}`);
+        if (!(value instanceof z.ZodType)) look(value, `${at}.${key}`);
+      }
+    };
+    look(routes, 'routes');
+    expect(prose).toEqual([]);
+  });
+
+  it('describe every route of the table and no other', () => {
+    expect(Object.keys(routeDocumentation).sort()).toEqual(Object.keys(routes).sort());
+    const operations = Object.values(buildOpenApiDocument().paths as Record<string, JsonObject>)
+      .flatMap((byMethod) => Object.values(byMethod) as JsonObject[])
+      .map((operation) => ({
+        id: operation.operationId as keyof typeof routeDocumentation,
+        summary: operation.summary,
+      }));
+    for (const { id, summary } of operations) {
+      expect(summary, id).toBe(routeDocumentation[id].summary);
+    }
   });
 });
 
@@ -223,8 +256,17 @@ describe('a route with a parameter in its path, and a route that puts', () => {
       const held = [...route.path.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
       expect(held.sort(), name).toEqual(Object.keys(route.params ?? {}).sort());
     }
-    expect(() => buildOpenApiDocument({ broken: { ...routes.member, params: {} } })).toThrow(
-      '{profileId}',
+    expect(() =>
+      buildOpenApiDocument(
+        { broken: { ...routes.member, params: {} } },
+        { broken: routeDocumentation.member },
+      ),
+    ).toThrow('{profileId}');
+    expect(() =>
+      buildOpenApiDocument({ broken: routes.member }, { broken: routeDocumentation.health }),
+    ).toThrow('{profileId}, which its documentation does not describe');
+    expect(() => buildOpenApiDocument({ broken: routes.member }, {})).toThrow(
+      'The route broken has no documentation.',
     );
   });
 

@@ -69,7 +69,9 @@ const keyOf = (member: MemberListEntry) => member.id;
  *
  * The `members` layout keeps it, and what it holds, while a profile opened
  * from it is shown, hiding it meanwhile; so going back to it neither loads
- * it again nor loses the place the person had scrolled to.
+ * it again nor loses the place the person had scrolled to. A profile opened
+ * at its own address, from a shared link, does not load the list: it is
+ * loaded only when it is first shown.
  */
 export function MembersListScreen({ hidden = false }: { readonly hidden?: boolean }) {
   const { state, load } = useMembers();
@@ -78,9 +80,12 @@ export function MembersListScreen({ hidden = false }: { readonly hidden?: boolea
   const title = t('member.members.title');
   const announce = useAnnounce();
 
+  // Loaded when the list is first shown, not while it waits hidden behind a
+  // profile opened from a shared link (task 2.8 of add-member-profiles);
+  // once loaded, it is kept for going back.
   useEffect(() => {
-    if (state.status === 'idle') load();
-  }, [state.status, load]);
+    if (state.status === 'idle' && !hidden) load();
+  }, [state.status, load, hidden]);
 
   const announcement =
     state.status === 'loaded'

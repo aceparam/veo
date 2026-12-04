@@ -306,23 +306,23 @@ bytes each and are stored as plain SHA-256 hashes.
 
 ## What it serves
 
-| Route                                 | Session  | Answer                                                                                                                                         |
-| ------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/health`                      | no       | 200 `{ "status": "ok" }` while the service is running.                                                                                         |
-| `GET /v1/health/ready`                | no       | 200 `{ "status": "ready" }`, with `lastPurgeAt` once the scheduled purge has succeeded; or 503 `not_ready` if the database is not reachable.   |
-| `GET /v1/config`                      | no       | 200 with `minimumVersions`, `featureFlags` and, when configured, `documents`.                                                                  |
-| `POST /v1/invitations/check`          | no       | 200 `{}` for an invitation that can be used now; 400 `invitation_not_valid` otherwise, without saying why.                                     |
-| `POST /v1/sign-in/codes`              | no       | 202 `{}` always. A code is sent afterwards, or nothing is; the answer does not say which.                                                      |
-| `POST /v1/sign-in/sessions`           | no       | 200 with the account and a session; 400 `code_not_accepted` or `invitation_not_valid`.                                                         |
-| `DELETE /v1/sign-in/sessions/current` | required | 200 `{}`: signed out.                                                                                                                          |
-| `GET /v1/account`                     | required | 200 with `email`, `joinedAt` and `agreements`; `agreements.profileShownToMembers` (both versions and the time) while the member has a profile. |
-| `POST /v1/account/deletion-codes`     | required | 202 `{}`: a code to confirm deletion is sent to the account's address.                                                                         |
-| `DELETE /v1/account`                  | required | 200 `{}` with that code: the account is deleted. 400 `code_not_accepted` otherwise, and nothing is deleted.                                    |
-| `GET /v1/profile`                     | required | 200 `{ profile }`, `null` when there is none. Served while profiles are off.                                                                   |
-| `PUT /v1/profile`                     | required | 200 the profile as stored. 400 `invalid_request` naming each field, `agreement` too; 404 `not_available` while profiles are off.               |
-| `DELETE /v1/profile`                  | required | 200 `{}`: the profile and its agreement are deleted, or there was none. Served while profiles are off, and never limited.                      |
-| `GET /v1/members`                     | required | 200 `{ members }`: up to 500 shown profiles, by lower-cased name then id. 404 `not_available` while profiles are off.                          |
-| `GET /v1/members/{profileId}`         | required | 200 the profile. 404 `not_found` for any profile that cannot be shown, `not_available` while profiles are off.                                 |
+| Route                                 | Session  | Answer                                                                                                                                                        |
+| ------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`                      | no       | 200 `{ "status": "ok" }` while the service is running.                                                                                                        |
+| `GET /v1/health/ready`                | no       | 200 `{ "status": "ready" }`, with `lastPurgeAt` once the scheduled purge has succeeded; or 503 `not_ready` if the database is not reachable.                  |
+| `GET /v1/config`                      | no       | 200 with `minimumVersions`, `featureFlags` and, when configured, `documents`.                                                                                 |
+| `POST /v1/invitations/check`          | no       | 200 `{}` for an invitation that can be used now; 400 `invitation_not_valid` otherwise, without saying why.                                                    |
+| `POST /v1/sign-in/codes`              | no       | 202 `{}` always. A code is sent afterwards, or nothing is; the answer does not say which.                                                                     |
+| `POST /v1/sign-in/sessions`           | no       | 200 with the account and a session; 400 `code_not_accepted` or `invitation_not_valid`.                                                                        |
+| `DELETE /v1/sign-in/sessions/current` | required | 200 `{}`: signed out.                                                                                                                                         |
+| `GET /v1/account`                     | required | 200 with `email`, `joinedAt` and `agreements`; `agreements.profileShownToMembers` (both versions and the time) while the member has a profile.                |
+| `POST /v1/account/deletion-codes`     | required | 202 `{}`: a code to confirm deletion is sent to the account's address.                                                                                        |
+| `DELETE /v1/account`                  | required | 200 `{}` with that code: the account is deleted. 400 `code_not_accepted` otherwise, and nothing is deleted.                                                   |
+| `GET /v1/profile`                     | required | 200 `{ profile }`, `null` when there is none. Served while profiles are off.                                                                                  |
+| `PUT /v1/profile`                     | required | 200 the profile as stored. 400 `invalid_request` naming each field, `agreement` too; 404 `not_available` while profiles are off.                              |
+| `DELETE /v1/profile`                  | required | 200 `{}`: the profile and its agreement are deleted, or there was none. Served while profiles are off, and never limited.                                     |
+| `GET /v1/members`                     | required | 200 `{ members }`: up to 500 shown profiles and the member's own whatever its state, by lower-cased name then id. 404 `not_available` while profiles are off. |
+| `GET /v1/members/{profileId}`         | required | 200 the profile, or the member's own whatever its state. 404 `not_found` for any profile that cannot be shown, `not_available` while profiles are off.        |
 
 `lastPurgeAt` is the time, as ISO 8601 in UTC, at which the purge the service
 runs on its own schedule last succeeded (see [What is stored, and for how

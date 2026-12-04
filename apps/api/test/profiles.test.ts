@@ -1,4 +1,4 @@
-import type { ErrorResponse, Profile, RouteName } from '@app/contract';
+import type { ErrorResponse, MemberListEntry, Profile, RouteName } from '@app/contract';
 import { errorResponseSchema, routes } from '@app/contract';
 import type { DocumentHistory, DocumentVersion } from '@app/i18n/documents';
 import { documentHistory } from '@app/i18n/documents';
@@ -725,6 +725,128 @@ describe('a profile is shown only while a current agreement exists (review of ta
       (await save(renewed, asha, { agreement: { ...AGREEMENT, terms: '2026-12-20' } })).status,
     ).toBe(200);
     expect(await seenBy(renewed, viewer, saved.id)).toEqual({ listed: true, status: 200 });
+  });
+});
+
+describe('a member always sees their own profile (task 2.8)', () => {
+  /** What one member sees of one profile: whether it is listed, and the answer for it. */
+  async function seenBy(testApp: TestApp, viewer: Person, id: string) {
+    const listResponse = await call(testApp, 'members', { client: viewer.client });
+    const { members } = await json<{ members: Profile[] }>(listResponse);
+    const one = await call(testApp, 'member', { client: viewer.client, params: { profileId: id } });
+    return {
+      listed: members.find((entry) => entry.id === id) ?? null,
+      status: one.status,
+      body: (await one.json()) as unknown,
+    };
+  }
+
+  async function asha(testApp: TestApp) {
+    const person = await signUp(testApp);
+    const saved = await createProfile(testApp, person, {
+      displayName: 'Asha Rao',
+      formerEmployer: 'Example Bank',
+      role: 'Clerk',
+      yearLeft: 2019,
+    });
+    const listEntry: MemberListEntry = {
+      id: saved.id,
+      displayName: 'Asha Rao',
+      formerEmployer: 'Example Bank',
+      yearLeft: 2019,
+    };
+    return { person, saved, listEntry };
+  }
+
+  /** The member sees their profile, exactly as when it is shown, and another member does not. */
+  async function expectOnlyOwnSees(
+    testApp: TestApp,
+    own: { person: Person; saved: Profile; listEntry: MemberListEntry },
+    viewer: Person,
+  ) {
+    expect(await seenBy(testApp, own.person, own.saved.id)).toEqual({
+      listed: own.listEntry,
+      status: 200,
+      body: own.saved,
+    });
+    const other = await seenBy(testApp, viewer, own.saved.id);
+    expect(other.listed).toBeNull();
+    expect(other.status).toBe(404);
+    const unknown = await call(testApp, 'member', {
+      client: viewer.client,
+      params: { profileId: UNKNOWN_PROFILE_ID },
+    });
+    const { requestId: _a, ...seen } = other.body as ErrorResponse;
+    const { requestId: _b, ...notFound } = (await unknown.json()) as ErrorResponse;
+    expect(seen).toEqual(notFound);
+  }
+
+  it('shows a hidden profile, held by the operator, to its member in the list and by address, exactly as a shown one', async () => {
+    const testApp = createTestApp(ON);
+    const own = await asha(testApp);
+    const viewer = await signUp(testApp);
+    const id = await memberId(own.person);
+    await db.execute(
+      sql`insert into profile_hold (member_id, reason, created_at) values (${id}, 'under_review', now())`,
+    );
+    await db.execute(sql`update profile set hidden_at = now() where id = ${own.saved.id}`);
+    await expectOnlyOwnSees(testApp, own, viewer);
+  });
+
+  it('shows a profile created while a hold is on to its member, though it is hidden from the start', async () => {
+    const testApp = createTestApp(ON);
+    const person = await signUp(testApp);
+    const viewer = await signUp(testApp);
+    const id = await memberId(person);
+    await db.execute(
+      sql`insert into profile_hold (member_id, reason, created_at) values (${id}, 'under_review', now())`,
+    );
+    const saved = await createProfile(testApp, person, { displayName: 'Asha Rao' });
+    expect(await rows(sql`select hidden_at is not null as hidden from profile`)).toEqual([
+      { hidden: true },
+    ]);
+    await expectOnlyOwnSees(
+      testApp,
+      { person, saved, listEntry: { id: saved.id, displayName: 'Asha Rao' } },
+      viewer,
+    );
+  });
+
+  it('shows a profile without a current agreement to its member', async () => {
+    const testApp = createTestApp(ON);
+    const own = await asha(testApp);
+    const viewer = await signUp(testApp);
+    await db.execute(sql`delete from agreement where kind = 'profile_shown_to_members'`);
+    await expectOnlyOwnSees(testApp, own, viewer);
+  });
+
+  it('keeps the member’s own entry in its alphabetical place among the others', async () => {
+    const testApp = createTestApp(ON);
+    const viewer = await signUp(testApp);
+    const own = await asha(testApp);
+    const bala = await createProfile(testApp, await signUp(testApp), { displayName: 'Bala' });
+    const aarav = await createProfile(testApp, await signUp(testApp), { displayName: 'Aarav' });
+    await db.execute(sql`update profile set hidden_at = now() where id = ${own.saved.id}`);
+    const names = async (person: Person) =>
+      (
+        await json<{ members: Profile[] }>(
+          await call(testApp, 'members', { client: person.client }),
+        )
+      ).members.map(({ id }) => id);
+    expect(await names(own.person)).toEqual([aarav.id, own.saved.id, bala.id]);
+    expect(await names(viewer)).toEqual([aarav.id, bala.id]);
+  });
+
+  it('still answers "not available" for the list and one profile, the own included, while profiles are off', async () => {
+    const on = createTestApp(ON);
+    const own = await asha(on);
+    const off = createTestApp();
+    for (const response of [
+      await call(off, 'members', { client: own.person.client }),
+      await call(off, 'member', { client: own.person.client, params: { profileId: own.saved.id } }),
+    ]) {
+      expect((await refusal(response)).code).toBe('not_available');
+    }
   });
 });
 
