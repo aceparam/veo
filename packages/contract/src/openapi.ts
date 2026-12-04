@@ -5,7 +5,7 @@ import type { ErrorCode } from './errors.ts';
 import { errorResponseSchema, errorStatus } from './errors.ts';
 import { CLIENT_PLATFORM_HEADER, CLIENT_VERSION_HEADER, REQUEST_ID_HEADER } from './headers.ts';
 import { opaqueIdSchema } from './identifiers.ts';
-import type { RouteDefinition } from './routes.ts';
+import type { RouteDefinition, RouteName } from './routes.ts';
 import { API_PREFIX, pathParameterNames, routeErrorCodes, routes } from './routes.ts';
 import { versionSchema } from './version.ts';
 
@@ -14,6 +14,95 @@ export type JsonValue =
 export type JsonObject = { [key: string]: JsonValue };
 
 const ERROR_RESPONSE = 'ErrorResponse';
+
+/**
+ * The sentences the document gives one route: its summary, what its
+ * success means, and what each parameter of its path is. They are kept
+ * here, apart from the route table, because every client imports the
+ * table and none imports this entry point: the member app's first page
+ * then does not carry them (task 4.6 of add-member-profiles).
+ */
+export interface RouteDocumentation {
+  readonly summary: string;
+  /** The description of the success response. */
+  readonly success: string;
+  /** What each parameter of the path is, by name. Left out for a path that has none. */
+  readonly params?: Readonly<Record<string, string>>;
+}
+
+/** The sentences of each route of the contract, by route name. */
+export const routeDocumentation = {
+  health: {
+    summary: 'Report whether the service is running.',
+    success: 'The service is running.',
+  },
+  readiness: {
+    summary: 'Report whether the service can reach its database.',
+    success: 'The service can reach its database.',
+  },
+  config: {
+    summary: 'Return the minimum supported app versions and the feature flags.',
+    success: 'The current client configuration.',
+  },
+  checkInvitation: {
+    summary: 'Say whether an invitation can be used to create an account now.',
+    success: 'The invitation can be used to create an account now.',
+  },
+  requestSignInCode: {
+    summary: 'Ask for a code to be sent to an email address, to sign in or to create an account.',
+    success:
+      'The request was taken. The answer is the same whether or not a code will be sent, so it does not reveal who has an account.',
+  },
+  verifySignInCode: {
+    summary:
+      'Exchange an email address and the code sent to it for a session. Creates the account when the code was sent for sign-up.',
+    success:
+      'The person is signed in. A browser is given the session as a cookie; an Android or iOS app is given sessionToken.',
+  },
+  signOut: {
+    summary: 'Sign out: end the session the request carries.',
+    success: 'The session has ended and is refused from now on.',
+  },
+  account: {
+    summary:
+      'Return the email address, the date of joining and the agreements of the signed-in member.',
+    success: 'The account of the signed-in member.',
+  },
+  requestAccountDeletionCode: {
+    summary: 'Send a fresh code to the signed-in member, to confirm deleting their account.',
+    success: 'The request was taken.',
+  },
+  deleteAccount: {
+    summary: 'Delete the account of the signed-in member, given the code sent to confirm it.',
+    success: 'The account is deleted and every session of it has ended.',
+  },
+  profile: {
+    summary: "Return the signed-in member's own profile, or null when there is none.",
+    success:
+      "The member's own profile. Answered whether or not profiles are on, so a member can always see what they saved.",
+  },
+  saveProfile: {
+    summary:
+      "Create or change the signed-in member's profile. A field left out keeps its value; null clears it.",
+    success: 'The profile as stored, which every signed-in member can now see.',
+  },
+  deleteProfile: {
+    summary:
+      "Delete the signed-in member's profile and the agreement to show it. The account stays.",
+    success:
+      'The profile is deleted, or there was none. Answered whether or not profiles are on, and never limited.',
+  },
+  members: {
+    summary: 'List the members who have a profile, by display name.',
+    success:
+      'Every member with a profile that is shown, the signed-in member included, ordered by display name. At most 500.',
+  },
+  member: {
+    summary: "Return one member's profile.",
+    success: 'The profile.',
+    params: { profileId: 'The id of a profile, as the members list gives it.' },
+  },
+} as const satisfies Record<RouteName, RouteDocumentation>;
 
 const SESSION_REQUIRED =
   'Needs the session of a signed-in member: the session cookie from a browser, or Authorization: Bearer with the session token from an Android or iOS app. Without a valid session the answer is 401 sign_in_required.';
@@ -56,32 +145,39 @@ function errorResponses(route: RouteDefinition): JsonObject {
 }
 
 /** The parameters of a route's path, in the order the path holds them. */
-function pathParameters(route: RouteDefinition): JsonObject[] {
+function pathParameters(route: RouteDefinition, documentation: RouteDocumentation): JsonObject[] {
   return pathParameterNames(route.path).map((name) => {
     const parameter = route.params?.[name];
     if (!parameter)
       throw new Error(`${route.path} holds {${name}}, which params does not describe.`);
+    const description = documentation.params?.[name];
+    if (description === undefined)
+      throw new Error(`${route.path} holds {${name}}, which its documentation does not describe.`);
     return {
       name,
       in: 'path',
       required: true,
-      description: parameter.description,
+      description,
       schema: describe(parameter.schema),
     };
   });
 }
 
-function operation(name: string, route: RouteDefinition): JsonObject {
+function operation(
+  name: string,
+  route: RouteDefinition,
+  documentation: RouteDocumentation,
+): JsonObject {
   const identified = route.clientIdentification === 'required';
   const parameters = [
-    ...pathParameters(route),
+    ...pathParameters(route, documentation),
     ...(identified
       ? [reference('parameters', 'ClientPlatform'), reference('parameters', 'ClientVersion')]
       : []),
   ];
   return {
     operationId: name,
-    summary: route.summary,
+    summary: documentation.summary,
     ...(route.session === 'required' ? { description: SESSION_REQUIRED } : {}),
     ...(parameters.length > 0 ? { parameters } : {}),
     ...(route.request
@@ -89,7 +185,7 @@ function operation(name: string, route: RouteDefinition): JsonObject {
       : {}),
     responses: {
       [String(route.success.status)]: {
-        description: route.success.description,
+        description: documentation.success,
         headers: responseHeaders,
         content: jsonBody(route.success.name),
       },
@@ -103,11 +199,13 @@ function operation(name: string, route: RouteDefinition): JsonObject {
  * is deterministic: the same contract always gives the same document, which
  * is what lets the committed copy act as the published baseline.
  *
- * `definitions` is the route table to describe, by route name. It is the
- * contract's own table unless a test passes another.
+ * `definitions` is the route table to describe, by route name, and
+ * `documentation` the sentences of each of its routes, by the same names.
+ * They are the contract's own unless a test passes others.
  */
 export function buildOpenApiDocument(
   definitions: Readonly<Record<string, RouteDefinition>> = routes,
+  documentation: Readonly<Record<string, RouteDocumentation>> = routeDocumentation,
 ): JsonObject {
   const paths: JsonObject = {};
   const schemas: JsonObject = { [ERROR_RESPONSE]: describe(errorResponseSchema) };
@@ -117,7 +215,9 @@ export function buildOpenApiDocument(
     if (!route) continue;
     // Routes are keyed by method and path together, so two routes may share a path.
     const operations = (paths[route.path] ?? {}) as JsonObject;
-    operations[route.method.toLowerCase()] = operation(name, route);
+    const sentences = documentation[name];
+    if (!sentences) throw new Error(`The route ${name} has no documentation.`);
+    operations[route.method.toLowerCase()] = operation(name, route, sentences);
     paths[route.path] = operations;
     if (route.request) schemas[route.request.name] = describe(route.request.schema);
     schemas[route.success.name] = describe(route.success.schema);

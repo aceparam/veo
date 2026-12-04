@@ -502,6 +502,25 @@ To fix before profiles are switched on (task 2.8):
 - Opening a shared profile link also loads the whole list; load the list
   only when it is shown.
 
+Tasks 2.8 and 4.6 built on 2026-12-04 (developer): a member's own profile
+is in their list and at its address whatever its state; without
+`Intl.Segmenter` the web app counts nothing beyond the code-point ceiling
+(a code-point count would refuse names the server accepts); the members list
+loads only when shown; the routes' OpenAPI sentences live outside the table
+the client imports (first page −0.7 kB), and a test caps the first page at
+430,000 bytes. Noted: the member's own entry sits inside the 500 limit, and
+the added condition should be re-measured with the paging owed past about
+100 members.
+
+Security review of tasks 2.8 and 4.6 (2026-12-04): nothing blocks merging.
+The own-profile condition matches only the caller's row (the member id comes
+from the session and is unique on `profile`), switched-off and `not_found`
+answers are unchanged, the web fallback only loosens the app's own check,
+and the OpenAPI move changes nothing at run time. Left for later: the
+published description of `GET /v1/members` still says "shown, the signed-in
+member included" (documentation only), and a test with two hidden members
+each seeing only their own.
+
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
 amended in 2026; whether removed profiles must be kept 180 days; whether

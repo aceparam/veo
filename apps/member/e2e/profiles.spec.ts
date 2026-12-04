@@ -4,7 +4,9 @@
 // screen is held to (phone-width, accessibility and text-size specs run over
 // them too, through `profileScreens`), the list's speed with 500 members,
 // and member text shown only as text. Every name is made up.
-import type { Page } from '@playwright/test';
+import path from 'node:path';
+
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
 import type { StubApiOptions, StubProfile } from './support/api';
@@ -45,6 +47,49 @@ function manyProfiles(count: number): StubProfile[] {
       ...(index % 2 === 0 ? { formerEmployer: `Example Employer ${number}` } : {}),
       ...(index % 3 === 0 ? { yearLeft: 2000 + (index % 26) } : {}),
     };
+  });
+}
+
+/** The names of the entries drawn at the list's display, top to bottom. */
+function namesAtDisplay(scroller: Locator) {
+  return scroller.evaluate((element) => {
+    const view = element.getBoundingClientRect();
+    return [...element.querySelectorAll<HTMLElement>('[data-testid="member-entry"]')]
+      .filter((entry) => {
+        const box = entry.getBoundingClientRect();
+        return box.bottom > view.top && box.top < view.bottom;
+      })
+      .map((entry) => entry.innerText.split('\n')[0]);
+  });
+}
+
+/**
+ * Checks, once and without waiting, that the list shows the entry of the
+ * member called `name` at its display together with the entries around it.
+ */
+async function expectDrawnAround(scroller: Locator, name: string) {
+  const shown = await namesAtDisplay(scroller);
+  expect(shown, 'drawn at once where it was left').toContain(name);
+  expect(shown.length, 'entries drawn at once around it').toBeGreaterThan(2);
+}
+
+/**
+ * Whether the list has drawn the lowest fifth of its display (or is at its
+ * end): after a scroll of four fifths of a screen, that part was beyond the
+ * display before, so the entries between are drawn too.
+ */
+function lowerEdgeDrawn(scroller: Locator) {
+  return scroller.evaluate((element) => {
+    const view = element.getBoundingClientRect();
+    const lowerFifth = view.bottom - view.height / 5;
+    const atEnd = element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
+    return (
+      atEnd ||
+      [...element.querySelectorAll('[data-testid="member-entry"]')].some((entry) => {
+        const box = entry.getBoundingClientRect();
+        return box.top < view.bottom && box.bottom > lowerFifth;
+      })
+    );
   });
 }
 
@@ -214,6 +259,39 @@ test.describe('"Your profile"', () => {
     expect(api.ownProfile).toBeNull();
   });
 
+  test('saves in a browser without Intl.Segmenter (Firefox before 125, Safari before 14.1), leaving the count to the service', async ({
+    page,
+  }) => {
+    // Task 2.8 of add-member-profiles. Taken away before the app's scripts run.
+    await page.addInitScript(() => {
+      delete (Intl as { Segmenter?: unknown }).Segmenter;
+    });
+    const problems = watchForProblems(page);
+    const api = await openProfile(page);
+    expect(await page.evaluate(() => 'Segmenter' in Intl)).toBe(false);
+    // 60 characters as people see them, and more than 60 code points: the
+    // service accepts it, so the app must not refuse it by counting code points.
+    const name = 'कि'.repeat(60);
+    await profileField(page, 'displayName').fill(name);
+    await press(page, agreementBox(page));
+    await press(page, button(page, t('member.profile.save')));
+
+    await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.saved'));
+    expect(
+      api
+        .requestsTo('PUT /v1/profile')
+        .map((request) => (request.postDataJSON() as { displayName: string }).displayName),
+    ).toEqual([name]);
+    // What every browser can check alike is still checked before sending.
+    await profileField(page, 'displayName').fill('Asha\u202eRao');
+    await press(page, button(page, t('member.profile.save')));
+    await expect(page.getByTestId('profile-displayName-field-error')).toHaveText(
+      t('member.profile.error.notAllowedCharacter'),
+    );
+    expect(api.requestsTo('PUT /v1/profile')).toHaveLength(1);
+    expect(problems).toEqual([]);
+  });
+
   test('"Session ended while editing": goes to sign in, without claiming the profile was saved', async ({
     page,
   }) => {
@@ -326,19 +404,36 @@ test.describe('the members list', () => {
       (window as unknown as { notReloaded: boolean }).notReloaded = true;
     });
 
-    // Down to the 200th member, scrolling as a person would.
-    const target = page.getByRole('link', { name: /^Member 200\b/ });
+    // Down to the 200th member, scrolling as a person would: most of a
+    // screenful at a time, each time once the entries now at the display are
+    // drawn, until the 200th is at the display. The list draws entries in
+    // batches up to a few screens beyond the display and drops them again as
+    // it catches up, so an entry that is drawn may be one nobody can see yet,
+    // and one about to go.
     const scroller = page.getByTestId('members-screen').getByTestId('screen-scroll');
-    for (let step = 0; step < 200 && !(await target.isVisible()); step += 1) {
-      await scroller.evaluate((element) => element.scrollBy(0, 600));
-      await page.waitForTimeout(30);
+    for (let step = 0; !(await namesAtDisplay(scroller)).includes('Member 200'); step += 1) {
+      expect(step, 'screenfuls scrolled').toBeLessThan(200);
+      await scroller.evaluate((element) => element.scrollBy(0, element.clientHeight * 0.8));
+      await expect.poll(() => lowerEdgeDrawn(scroller)).toBe(true);
     }
+    const target = page.getByRole('link', { name: /^Member 200\b/ });
+    await expect(target).toBeInViewport();
     await target.scrollIntoViewIfNeeded();
     await press(page, target);
     await expect(page.getByTestId('member-profile-screen')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Member 200' })).toBeVisible();
+    // Some browsers send the hidden list a scroll event while the profile is
+    // shown; the list must still be drawn at its place when shown again.
+    const hiddenList = page
+      .getByTestId('screen-scroll')
+      .filter({ has: page.getByTestId('member-entry') });
+    await hiddenList.evaluate((element) => element.dispatchEvent(new Event('scroll')));
     await page.goBack();
     await expect(page.getByTestId('members-screen')).toBeVisible();
+    // Shown as it was left, at once, with the entries around it: not drawn
+    // again from the top. (The entry last pressed is kept drawn whatever
+    // happens, so it alone proves nothing.)
+    await expectDrawnAround(scroller, 'Member 200');
     await expect(page.getByRole('link', { name: /^Member 200\b/ })).toBeInViewport();
     expect(api.requestsTo('GET /v1/members')).toHaveLength(1);
     expect(
@@ -347,7 +442,11 @@ test.describe('the members list', () => {
 
     // And through the link on the profile, the same.
     await press(page, page.getByRole('link', { name: /^Member 201\b/ }));
+    await expect(page.getByRole('heading', { name: 'Member 201' })).toBeVisible();
+    await hiddenList.evaluate((element) => element.dispatchEvent(new Event('scroll')));
     await press(page, link(page, t('member.memberProfile.list')));
+    await expect(page.getByTestId('members-screen')).toBeVisible();
+    await expectDrawnAround(scroller, 'Member 201');
     await expect(page.getByRole('link', { name: /^Member 201\b/ })).toBeInViewport();
     expect(api.requestsTo('GET /v1/members')).toHaveLength(1);
   });
@@ -359,6 +458,38 @@ test.describe('the members list', () => {
     const drawn = await page.getByTestId('member-entry').count();
     expect(drawn).toBeGreaterThan(0);
     expect(drawn).toBeLessThan(100);
+  });
+
+  test('"Opening a shared profile link": shows the profile without loading the list, which loads once it is shown', async ({
+    page,
+  }) => {
+    // Task 2.8 of add-member-profiles. The web server answers a profile's
+    // address with the page of the `/members/[id]` route (`deploy/Caddyfile`);
+    // `expo serve` does not, so the test answers it the same way.
+    const api = await stubApi(page, on);
+    const profilePage = path.resolve(__dirname, '../dist/members/[id].html');
+    await page.route(
+      (url) => url.pathname === '/members/p-3',
+      (route) => route.fulfill({ path: profilePage, contentType: 'text/html' }),
+    );
+    await page.goto('/members/p-3');
+    await expect(page.getByTestId('member-profile-screen')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Deepa Nair' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(api.requestsTo('GET /v1/members/{profileId}').map((request) => request.url())).toEqual([
+      expect.stringMatching(/\/v1\/members\/p-3$/),
+    ]);
+    expect(api.requestsTo('GET /v1/members')).toHaveLength(0);
+
+    // The list is loaded when it is shown, once, and kept while a profile is open.
+    await press(page, link(page, t('member.memberProfile.list')));
+    await expect(page.getByTestId('members-screen')).toBeVisible();
+    await expect(page.getByTestId('members-count')).toBeVisible();
+    await press(page, page.getByRole('link', { name: /^Bina Shah/ }));
+    await expect(page.getByRole('heading', { name: 'Bina Shah' })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('members-count')).toBeVisible();
+    expect(api.requestsTo('GET /v1/members')).toHaveLength(1);
   });
 
   test('"A profile that no longer exists": one message, and the list offered', async ({ page }) => {

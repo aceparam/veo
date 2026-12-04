@@ -59,7 +59,9 @@ them. When the API answers a profile request `not_available` (profiles were
 switched off while the app was open), the shell turns the flag off for the
 rest of the run (`featureSwitchedOff`), so every profile control goes and the
 person is back home. The list stays drawn, hidden, while a profile opened
-from it is shown, so going back neither loads it again nor loses the place.
+from it is shown, so going back neither loads it again nor loses the place;
+it is loaded only once it is shown, so a profile opened at its own address
+(a shared link) does not load the whole list.
 No profile route imports anything another route needs, so their code stays
 out of the script every page loads; nothing of a profile is stored on the
 device. A profile's own address (`/members/<id>`) is served only once the
@@ -153,7 +155,7 @@ src/flows/        The steps that share an address: SignInFlow, InvitationFlow, D
 src/screens/      One file per screen.
 src/profiles/     What only the profile routes use: the profile form's checks and wording, and the members list held by members/_layout.
 src/components/   Screen, AppText, AppButton, AppLink, TextField, Checkbox, FormMessage and the screen announcer.
-src/forms/        What forms share: the messages for failures, sending one thing at a time, and counting characters as people see them (countGraphemes: the .ts file loads an Intl.Segmenter polyfill for Hermes, the .web.ts file loads nothing).
+src/forms/        What forms share: the messages for failures, sending one thing at a time, and counting characters as people see them (countGraphemes: the .ts file loads an Intl.Segmenter polyfill for Hermes, the .web.ts file loads nothing and, in a browser without Intl.Segmenter, counts nothing, leaving the length in characters to the API).
 src/theme/        Colour, spacing and text tokens.
 src/i18n.ts       Wording for the device or browser language, from @app/i18n, and dates written out.
 src/__tests__/    Component tests (Jest).

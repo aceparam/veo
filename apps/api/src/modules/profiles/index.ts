@@ -20,7 +20,7 @@ import {
   profileAgreementNeedsRenewal,
   profilesSwitchProblems,
 } from '@app/i18n/documents';
-import { and, asc, count, eq, inArray, isNull, lte, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 
 import type { Member, ProfileAgreementVersions } from '../accounts/index.ts';
 import {
@@ -199,6 +199,17 @@ function shownToMembers(db: Executor, agreements: readonly ProfileAgreementVersi
   );
 }
 
+/**
+ * A condition the profiles one member sees meet: those shown to members,
+ * and their own whatever its state (task 2.8). A member whose profile is
+ * hidden, held or without a current agreement sees it in the list and at
+ * its address as before, so that nothing they are shown tells them it is
+ * hidden; no answer carries its state.
+ */
+function seenBy(db: Executor, memberId: string, agreements: readonly ProfileAgreementVersions[]) {
+  return or(eq(profile.memberId, memberId), shownToMembers(db, agreements));
+}
+
 const SIGN_IN_AGAIN = 'Sign in to use this route.';
 
 /**
@@ -362,16 +373,16 @@ export function createDeleteProfileHandler(options: Pick<ProfilesOptions, 'db'>)
 }
 
 /**
- * `GET /v1/members`: every profile shown to members, the signed-in
- * member's own included, by lower-cased display name and then id, which is
- * the order of the list index. At most `MEMBERS_LIST_MAX`. No role, no
- * account, no times.
+ * `GET /v1/members`: every profile shown to members, and the signed-in
+ * member's own whatever its state, by lower-cased display name and then id,
+ * which is the order of the list index. At most `MEMBERS_LIST_MAX`. No
+ * role, no account, no times, and nothing that says an entry is hidden.
  */
 export function createMembersHandler(
   options: Pick<ProfilesOptions, 'db' | 'documents' | 'history'>,
 ): SignedInHandler {
   const agreements = currentProfileAgreements(options.documents, options.history);
-  return async (c) => {
+  return async (c, signedIn) => {
     const rows = await options.db
       .select({
         id: profile.id,
@@ -380,7 +391,7 @@ export function createMembersHandler(
         yearLeft: profile.yearLeft,
       })
       .from(profile)
-      .where(shownToMembers(options.db, agreements))
+      .where(seenBy(options.db, signedIn.member.id, agreements))
       .orderBy(asc(sql`lower(${profile.displayName})`), asc(profile.id))
       .limit(MEMBERS_LIST_MAX);
     const members: MemberListEntry[] = rows.map((row) => ({
@@ -398,22 +409,23 @@ export function createMembersHandler(
 const NO_SUCH_PROFILE = 'There is no such profile.';
 
 /**
- * `GET /v1/members/{profileId}`: one profile shown to members. An id that is
- * not a UUID is answered before any query; an unknown, deleted or hidden
- * profile, or one whose member is suspended, gets the same `not_found`, so
- * the answer does not say which.
+ * `GET /v1/members/{profileId}`: one profile shown to members, or the
+ * signed-in member's own whatever its state. An id that is not a UUID is
+ * answered before any query; an unknown, deleted or hidden profile, or one
+ * whose member is suspended, gets the same `not_found`, so the answer does
+ * not say which.
  */
 export function createMemberHandler(
   options: Pick<ProfilesOptions, 'db' | 'documents' | 'history'>,
 ): SignedInHandler {
   const agreements = currentProfileAgreements(options.documents, options.history);
-  return async (c) => {
+  return async (c, signedIn) => {
     const profileId = c.req.param('profileId') ?? '';
     if (!PROFILE_ID.test(profileId)) return sendError(c, 'not_found', NO_SUCH_PROFILE);
     const [row] = await options.db
       .select()
       .from(profile)
-      .where(and(eq(profile.id, profileId), shownToMembers(options.db, agreements)))
+      .where(and(eq(profile.id, profileId), seenBy(options.db, signedIn.member.id, agreements)))
       .limit(1);
     if (!row) return sendError(c, 'not_found', NO_SUCH_PROFILE);
     return c.json(shownProfile(row));

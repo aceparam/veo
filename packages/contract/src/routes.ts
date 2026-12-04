@@ -34,13 +34,24 @@ export type EmptyResponse = z.infer<typeof emptyResponseSchema>;
 /** The name of the empty success in the OpenAPI document. */
 const EMPTY_RESPONSE = 'EmptyResponse';
 
-/** One parameter of a route's path, such as `profileId` in `/v1/members/{profileId}`. */
+/**
+ * One parameter of a route's path, such as `profileId` in
+ * `/v1/members/{profileId}`. What it means is published from
+ * `routeDocumentation` in `@app/contract/openapi`.
+ */
 export interface PathParameter {
-  readonly description: string;
   /** Always a plain string schema: a path parameter is opaque, like any identifier. */
   readonly schema: z.ZodType<string>;
 }
 
+/**
+ * A route as the server and every client use it. The sentences the
+ * OpenAPI document gives each route (its summary, what its success means,
+ * what each path parameter is) are in `routeDocumentation` in
+ * `@app/contract/openapi`, which clients do not import, so that the
+ * member app's first page does not carry them (task 4.6 of
+ * add-member-profiles).
+ */
 export interface RouteDefinition {
   readonly method: RouteMethod;
   /**
@@ -51,7 +62,6 @@ export interface RouteDefinition {
   readonly path: `${typeof API_PREFIX}/${string}`;
   /** The parameters of the path, by name. Left out for a path that has none. */
   readonly params?: Readonly<Record<string, PathParameter>>;
-  readonly summary: string;
   /** Whether the request must carry the client platform and version headers. */
   readonly clientIdentification: 'required' | 'not_required';
   /** Whether an outdated Android or iOS app is refused with `update_required`. */
@@ -74,7 +84,6 @@ export interface RouteDefinition {
     readonly status: 200 | 202;
     /** Name of the response body in the OpenAPI document. */
     readonly name: string;
-    readonly description: string;
     /** Always a JSON object. Use `emptyResponseSchema` when there is nothing to return. */
     readonly schema: z.ZodType;
   };
@@ -86,14 +95,12 @@ export const routes = {
   health: {
     method: 'GET',
     path: `${API_PREFIX}/health`,
-    summary: 'Report whether the service is running.',
     clientIdentification: 'not_required',
     minimumVersionEnforced: false,
     session: 'not_required',
     success: {
       status: 200,
       name: 'HealthResponse',
-      description: 'The service is running.',
       schema: healthResponseSchema,
     },
     errors: [],
@@ -101,14 +108,12 @@ export const routes = {
   readiness: {
     method: 'GET',
     path: `${API_PREFIX}/health/ready`,
-    summary: 'Report whether the service can reach its database.',
     clientIdentification: 'not_required',
     minimumVersionEnforced: false,
     session: 'not_required',
     success: {
       status: 200,
       name: 'ReadinessResponse',
-      description: 'The service can reach its database.',
       schema: readinessResponseSchema,
     },
     errors: ['not_ready'],
@@ -116,7 +121,6 @@ export const routes = {
   config: {
     method: 'GET',
     path: `${API_PREFIX}/config`,
-    summary: 'Return the minimum supported app versions and the feature flags.',
     clientIdentification: 'required',
     // An outdated app must still be able to learn what the minimum version is.
     minimumVersionEnforced: false,
@@ -124,7 +128,6 @@ export const routes = {
     success: {
       status: 200,
       name: 'ConfigResponse',
-      description: 'The current client configuration.',
       schema: configResponseSchema,
     },
     errors: [],
@@ -132,7 +135,6 @@ export const routes = {
   checkInvitation: {
     method: 'POST',
     path: `${API_PREFIX}/invitations/check`,
-    summary: 'Say whether an invitation can be used to create an account now.',
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'not_required',
@@ -140,7 +142,6 @@ export const routes = {
     success: {
       status: 200,
       name: EMPTY_RESPONSE,
-      description: 'The invitation can be used to create an account now.',
       schema: emptyResponseSchema,
     },
     // One answer for an invitation that is used, expired, revoked or unknown.
@@ -149,7 +150,6 @@ export const routes = {
   requestSignInCode: {
     method: 'POST',
     path: `${API_PREFIX}/sign-in/codes`,
-    summary: 'Ask for a code to be sent to an email address, to sign in or to create an account.',
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'not_required',
@@ -157,8 +157,6 @@ export const routes = {
     success: {
       status: 202,
       name: EMPTY_RESPONSE,
-      description:
-        'The request was taken. The answer is the same whether or not a code will be sent, so it does not reveal who has an account.',
       schema: emptyResponseSchema,
     },
     // Never `invitation_not_valid`: that would reveal something before the address is proved.
@@ -167,8 +165,6 @@ export const routes = {
   verifySignInCode: {
     method: 'POST',
     path: `${API_PREFIX}/sign-in/sessions`,
-    summary:
-      'Exchange an email address and the code sent to it for a session. Creates the account when the code was sent for sign-up.',
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'not_required',
@@ -176,8 +172,6 @@ export const routes = {
     success: {
       status: 200,
       name: 'SessionResponse',
-      description:
-        'The person is signed in. A browser is given the session as a cookie; an Android or iOS app is given sessionToken.',
       schema: sessionResponseSchema,
     },
     // One answer, `code_not_accepted`, for a code that is wrong, expired, used, superseded or exhausted.
@@ -186,14 +180,12 @@ export const routes = {
   signOut: {
     method: 'DELETE',
     path: `${API_PREFIX}/sign-in/sessions/current`,
-    summary: 'Sign out: end the session the request carries.',
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
     success: {
       status: 200,
       name: EMPTY_RESPONSE,
-      description: 'The session has ended and is refused from now on.',
       schema: emptyResponseSchema,
     },
     errors: [],
@@ -201,15 +193,12 @@ export const routes = {
   account: {
     method: 'GET',
     path: `${API_PREFIX}/account`,
-    summary:
-      'Return the email address, the date of joining and the agreements of the signed-in member.',
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
     success: {
       status: 200,
       name: 'AccountResponse',
-      description: 'The account of the signed-in member.',
       schema: accountResponseSchema,
     },
     errors: [],
@@ -217,14 +206,12 @@ export const routes = {
   requestAccountDeletionCode: {
     method: 'POST',
     path: `${API_PREFIX}/account/deletion-codes`,
-    summary: 'Send a fresh code to the signed-in member, to confirm deleting their account.',
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
     success: {
       status: 202,
       name: EMPTY_RESPONSE,
-      description: 'The request was taken.',
       schema: emptyResponseSchema,
     },
     errors: ['too_many_requests'],
@@ -232,7 +219,6 @@ export const routes = {
   deleteAccount: {
     method: 'DELETE',
     path: `${API_PREFIX}/account`,
-    summary: 'Delete the account of the signed-in member, given the code sent to confirm it.',
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
@@ -240,7 +226,6 @@ export const routes = {
     success: {
       status: 200,
       name: EMPTY_RESPONSE,
-      description: 'The account is deleted and every session of it has ended.',
       schema: emptyResponseSchema,
     },
     // Guessing is bounded by the wrong attempts a code allows and by how many
@@ -250,15 +235,12 @@ export const routes = {
   profile: {
     method: 'GET',
     path: `${API_PREFIX}/profile`,
-    summary: "Return the signed-in member's own profile, or null when there is none.",
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
     success: {
       status: 200,
       name: 'OwnProfileResponse',
-      description:
-        "The member's own profile. Answered whether or not profiles are on, so a member can always see what they saved.",
       schema: ownProfileResponseSchema,
     },
     errors: ['too_many_requests'],
@@ -266,8 +248,6 @@ export const routes = {
   saveProfile: {
     method: 'PUT',
     path: `${API_PREFIX}/profile`,
-    summary:
-      "Create or change the signed-in member's profile. A field left out keeps its value; null clears it.",
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
@@ -275,7 +255,6 @@ export const routes = {
     success: {
       status: 200,
       name: 'Profile',
-      description: 'The profile as stored, which every signed-in member can now see.',
       schema: profileSchema,
     },
     // `invalid_request` also when the agreement to show the profile is needed and missing.
@@ -284,16 +263,12 @@ export const routes = {
   deleteProfile: {
     method: 'DELETE',
     path: `${API_PREFIX}/profile`,
-    summary:
-      "Delete the signed-in member's profile and the agreement to show it. The account stays.",
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
     success: {
       status: 200,
       name: EMPTY_RESPONSE,
-      description:
-        'The profile is deleted, or there was none. Answered whether or not profiles are on, and never limited.',
       schema: emptyResponseSchema,
     },
     errors: [],
@@ -301,15 +276,12 @@ export const routes = {
   members: {
     method: 'GET',
     path: `${API_PREFIX}/members`,
-    summary: 'List the members who have a profile, by display name.',
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
     success: {
       status: 200,
       name: 'MembersResponse',
-      description:
-        'Every member with a profile that is shown, the signed-in member included, ordered by display name. At most 500.',
       schema: membersResponseSchema,
     },
     errors: ['not_available', 'too_many_requests'],
@@ -319,18 +291,15 @@ export const routes = {
     path: `${API_PREFIX}/members/{profileId}`,
     params: {
       profileId: {
-        description: 'The id of a profile, as the members list gives it.',
         schema: opaqueIdSchema,
       },
     },
-    summary: "Return one member's profile.",
     clientIdentification: 'required',
     minimumVersionEnforced: true,
     session: 'required',
     success: {
       status: 200,
       name: 'Profile',
-      description: 'The profile.',
       schema: profileSchema,
     },
     // One answer, `not_found`, for a profile that is unknown, deleted, hidden or of a suspended member.
