@@ -27,7 +27,7 @@
 - [x] 3.5 Web: a lint rule or test forbidding `dangerouslySetInnerHTML` and `dataDetectorType` in the member app, and browser tests showing markup, a `javascript:` address, a web address and a phone number as plain text
 - [x] 3.6 Web: the static page for `/members/[id]` and the Caddy rewrite; verify a profile's address fetched without a session holds no profile text; request a security-engineer review of the Caddyfile change. Caddy answers `/members/<id>` with the exported `members/[id].html` and `/members` with the list page through explicit handles; image and arrangement tests show a profile address without a session holds no profile text; the security review is task 2.7
 - [ ] 3.7 Web: the full journey (agree, create, see in the list, edit, delete, delete the account) against the real API in the integration and one-origin tests, at phone size. Integration test done at both sizes (agree, create, list, open, edit, delete, recreate, delete the account); the one-origin journey adds profiles once `PROFILES_ON` is true, since the image refuses the local test switch
-- [ ] 3.8 Mobile: the same screens compile into the Android debug build in CI; record that no Android phone or iPhone has run them, and add the list's scrolling on a low-cost Android phone to the owed on-device checks. Not compiled here (no Android SDK); CI's Android job compiles it
+- [x] 3.8 Mobile: the same screens compile into the Android debug build in CI; record that no Android phone or iPhone has run them, and add the list's scrolling on a low-cost Android phone to the owed on-device checks. Not compiled here (no Android SDK); CI's Android debug build passed on 2026-12-04 at 16e1944; no device has run the screens
 
 ## 4. Documents and operations
 
