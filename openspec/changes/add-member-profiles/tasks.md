@@ -16,7 +16,7 @@
 - [x] 2.4 Per-member limits (20 saves, 300 reads an hour) under a keyed hash, added to the limit-count inventory item; verify by tests the refusal with `Retry-After` and that the counts hold no member id
 - [x] 2.5 Verify that deleting an account deletes its profile and agreement and that the closed-account record holds no profile field
 - [x] 2.6 Operator: `profile:hide`, `profile:show`, `profile:remove` (address or profile address at a prompt, confirmation, reason from the catalogue list, copy to `removed_profile`, printed email, one journal line each), the purge of `removed_profile` after 180 days, the profile count in `members:count`, and a `rules-reminder` kind for `members:notify`; verify by API tests, the no-leaks test and through `pilot-operator` in the arrangement test. Reasons are the terms' rules, the prohibited-content rule included, and an order; `profile:hide` also takes `under-review`, whose email names no rule; `profile:delete` for a member's emailed request keeps no copy; `profiles:clear-agreements` for the restore procedure; verified by API tests, the no-leaks test, and through `pilot-operator` in the arrangement with the journal (90 of 90)
-- [ ] 2.7 Request a security-engineer review of the finished API and operator diff; record it in `design.md`
+- [x] 2.7 Request a security-engineer review of the finished API and operator diff; record it in `design.md`. Reviewed on 2026-12-02; the four findings fixed and verified on 2026-12-04 (a hold on the member, invisible names refused, `.` and `..` refused as a path parameter, a warning above a printed address)
 
 ## 3. Member app
 

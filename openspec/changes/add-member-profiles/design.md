@@ -460,6 +460,25 @@ fixed before the switch goes on:
 The full member browser suite passed on 2026-12-02 (736 passed, 64 skipped
 by project).
 
+Fixed on 2026-12-04, with these decisions, each kept:
+
+- **The hold is inherited, not refused:** a profile saved while its member
+  is held is created hidden and the save is answered as usual, so the member
+  is not told of a report by an error (which matters where the law forbids
+  telling them) and can still delete what they wrote. `profile:show` given
+  the account's email lifts a hold whose profile was deleted. The hold is a
+  new item in the pending notice (`profileHold`).
+- **Emoji selectors** are allowed only straight after a visible character;
+  the default-ignorable set is written as code-point ranges and tested
+  against Node's property, so it does not depend on Hermes.
+- **A `.` or `..` id** is refused by the contract and shown as not found by
+  the screen without a request.
+- **0003 was amended** (still new against `main`); a local database that ran
+  the earlier 0003 must be reset. No server exists.
+- **The whole pending notice is now 4,165 of 4,175 words**, so quoting the
+  agreement box at publication (about 30 words) needs the limit raised again
+  or a cut; decided at publication with the founder's approval of the text.
+
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
 amended in 2026; whether removed profiles must be kept 180 days; whether
