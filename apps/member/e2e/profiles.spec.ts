@@ -50,18 +50,27 @@ function manyProfiles(count: number): StubProfile[] {
   });
 }
 
-/** Whether the entry of the member called `name` is drawn at the list's display. */
-function atDisplay(scroller: Locator, name: string) {
-  return scroller.evaluate((element, displayName) => {
+/** The names of the entries drawn at the list's display, top to bottom. */
+function namesAtDisplay(scroller: Locator) {
+  return scroller.evaluate((element) => {
     const view = element.getBoundingClientRect();
-    return [...element.querySelectorAll<HTMLElement>('[data-testid="member-entry"]')].some(
-      (entry) => {
+    return [...element.querySelectorAll<HTMLElement>('[data-testid="member-entry"]')]
+      .filter((entry) => {
         const box = entry.getBoundingClientRect();
-        const shownName = entry.innerText.split('\n')[0];
-        return box.bottom > view.top && box.top < view.bottom && shownName === displayName;
-      },
-    );
-  }, name);
+        return box.bottom > view.top && box.top < view.bottom;
+      })
+      .map((entry) => entry.innerText.split('\n')[0]);
+  });
+}
+
+/**
+ * Checks, once and without waiting, that the list shows the entry of the
+ * member called `name` at its display together with the entries around it.
+ */
+async function expectDrawnAround(scroller: Locator, name: string) {
+  const shown = await namesAtDisplay(scroller);
+  expect(shown, 'drawn at once where it was left').toContain(name);
+  expect(shown.length, 'entries drawn at once around it').toBeGreaterThan(2);
 }
 
 /**
@@ -402,7 +411,7 @@ test.describe('the members list', () => {
     // it catches up, so an entry that is drawn may be one nobody can see yet,
     // and one about to go.
     const scroller = page.getByTestId('members-screen').getByTestId('screen-scroll');
-    for (let step = 0; !(await atDisplay(scroller, 'Member 200')); step += 1) {
+    for (let step = 0; !(await namesAtDisplay(scroller)).includes('Member 200'); step += 1) {
       expect(step, 'screenfuls scrolled').toBeLessThan(200);
       await scroller.evaluate((element) => element.scrollBy(0, element.clientHeight * 0.8));
       await expect.poll(() => lowerEdgeDrawn(scroller)).toBe(true);
@@ -413,8 +422,18 @@ test.describe('the members list', () => {
     await press(page, target);
     await expect(page.getByTestId('member-profile-screen')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Member 200' })).toBeVisible();
+    // Some browsers send the hidden list a scroll event while the profile is
+    // shown; the list must still be drawn at its place when shown again.
+    const hiddenList = page
+      .getByTestId('screen-scroll')
+      .filter({ has: page.getByTestId('member-entry') });
+    await hiddenList.evaluate((element) => element.dispatchEvent(new Event('scroll')));
     await page.goBack();
     await expect(page.getByTestId('members-screen')).toBeVisible();
+    // Shown as it was left, at once, with the entries around it: not drawn
+    // again from the top. (The entry last pressed is kept drawn whatever
+    // happens, so it alone proves nothing.)
+    await expectDrawnAround(scroller, 'Member 200');
     await expect(page.getByRole('link', { name: /^Member 200\b/ })).toBeInViewport();
     expect(api.requestsTo('GET /v1/members')).toHaveLength(1);
     expect(
@@ -423,7 +442,11 @@ test.describe('the members list', () => {
 
     // And through the link on the profile, the same.
     await press(page, page.getByRole('link', { name: /^Member 201\b/ }));
+    await expect(page.getByRole('heading', { name: 'Member 201' })).toBeVisible();
+    await hiddenList.evaluate((element) => element.dispatchEvent(new Event('scroll')));
     await press(page, link(page, t('member.memberProfile.list')));
+    await expect(page.getByTestId('members-screen')).toBeVisible();
+    await expectDrawnAround(scroller, 'Member 201');
     await expect(page.getByRole('link', { name: /^Member 201\b/ })).toBeInViewport();
     expect(api.requestsTo('GET /v1/members')).toHaveLength(1);
   });

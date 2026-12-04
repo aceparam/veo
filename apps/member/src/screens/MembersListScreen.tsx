@@ -2,7 +2,7 @@ import type { MemberListEntry } from '@app/contract';
 import { Link } from 'expo-router';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '../components/AppButton';
@@ -172,8 +172,24 @@ export function MembersListScreen({ hidden = false }: { readonly hidden?: boolea
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
-  // Out of sight and out of reach of the keyboard and screen readers.
-  hidden: { display: 'none' },
+  // Out of sight and out of reach of the keyboard and screen readers. On the
+  // web the list stays laid out, invisible, behind the profile: hidden with
+  // `display: none` it has no layout, so its scrolling area reads as scrolled
+  // to the top, and a scroll event then (some browsers send one) moves the
+  // list's drawn window to the top. Shown again at the place it was left,
+  // it would draw nothing there until it had drawn every entry from the top.
+  hidden: Platform.select({
+    web: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      visibility: 'hidden',
+      pointerEvents: 'none',
+    },
+    default: { display: 'none' },
+  }),
   main: { flex: 1 },
   content: { padding: spacing.large, gap: spacing.medium },
   column: {
