@@ -479,6 +479,20 @@ Fixed on 2026-12-04, with these decisions, each kept:
   agreement box at publication (about 30 words) needs the limit raised again
   or a cut; decided at publication with the founder's approval of the text.
 
+Final review of pull request 6 (2026-12-04), an independent code review:
+nothing to fix before merging. The task 2.7
+security review covered `deploy/Caddyfile`, `deploy/server/operator` and
+`deploy/tools/settings.mjs` as they stand; the fixes that followed changed
+none of them. To fix before profiles are switched on (task 2.8):
+
+- A held or hidden member does not see their own profile in the list and
+  gets "not found" for it, which tells them they are hidden; show a member
+  their own profile whatever its state.
+- A browser without `Intl.Segmenter` (Firefox before 125, Safari before
+  14.1) cannot save a profile; fall back to the server's count.
+- Opening a shared profile link also loads the whole list; load the list
+  only when it is shown.
+
 Questions for a qualified lawyer, before the switch goes on: whether the
 founder is an intermediary for profiles and which IT Rules duties apply as
 amended in 2026; whether removed profiles must be kept 180 days; whether
