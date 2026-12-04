@@ -87,6 +87,7 @@ describe('every table and column of the database', () => {
       'member',
       'member_notice',
       'profile',
+      'profile_hold',
       'rate_limit',
       'removed_profile',
       'session',

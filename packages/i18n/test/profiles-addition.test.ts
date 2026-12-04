@@ -42,7 +42,7 @@ const BEFORE_PROFILES = {
   words: 3673,
 } as const;
 
-const laterItems: InventoryItemId[] = ['profile', 'removedProfile'];
+const laterItems: InventoryItemId[] = ['profile', 'removedProfile', 'profileHold'];
 
 /** The inventory and periods as they were before: nothing a later version adds. */
 const withoutLater: Partial<DocumentSources> = {

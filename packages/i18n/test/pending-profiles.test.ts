@@ -375,9 +375,19 @@ describe('the pending privacy notice', () => {
     );
   });
 
+  it('lists the hold on a hidden profile, which a profile made after deleting it inherits', () => {
+    // The security review of task 2.7: the hold is on the account.
+    const hold = documentLines(notice, 'fullList').find((line) =>
+      line.startsWith('A hold on your profile: '),
+    );
+    expect(hold).toBe(
+      'A hold on your profile: If we hide your profile: why and when, until we show, remove or delete it. A profile you make meanwhile is hidden too. Kept for as long as you have an account. Why: to stop misuse.',
+    );
+  });
+
   it('says what becomes of each when an account is deleted', () => {
     const outcomes = sectionText(notice, 'afterDeletion');
-    expect(outcomes).toMatch(/Removed at once: [^\n]*your profile\./);
+    expect(outcomes).toMatch(/Removed at once: [^\n]*your profile; a hold on your profile\./);
     expect(outcomes).toMatch(/no longer tied to an account: [^\n]*a profile we removed\./);
   });
 

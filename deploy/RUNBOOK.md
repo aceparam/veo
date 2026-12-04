@@ -3330,6 +3330,9 @@ Four rules for every command of this section:
   contact mailbox, to that member alone** (To only, never Cc or Bcc),
   unless the lawyer has told you the law stops you telling them (24.6).
   The member's address is the one the command shows, or the one you typed.
+  When it shows the address, the line above it says: "Do not paste this
+  output anywhere; it holds a member's email address." Do not: copy only
+  the address into the email, then `clear`.
 
 ### 24.1 Hide a profile
 
@@ -3356,6 +3359,9 @@ You do not need to have decided anything to hide.
 6. Good: it says the profile is hidden, and prints the email to send. No
    other member can see the profile from their next request; the member
    still sees it on their Your profile page and can change or delete it.
+   The hiding is held on the account: if the member deletes the profile
+   and makes a new one, the new one is hidden too, until you show it
+   (24.4). The email tells them so.
 7. Send the printed email (the four rules above).
 8. Type `clear`.
 9. Write the line in the request list (24.11), with the time.
@@ -3452,7 +3458,16 @@ sudo pilot-operator profile:show
 
 It asks for the profile, then for confirmation, and prints the email to
 send: that the profile is shown again, as it was. Send it, `clear`, and
-write the line (24.11).
+write the line (24.11). It also lifts the hold on the account.
+
+If the member **deleted the hidden profile** meanwhile, its address names
+nothing and the command says no profile was found. Run it again with the
+member's **email address**: it says the account has no profile now and
+that the hold is lifted, so a profile the member makes later will be
+shown. There is no email to send for that; write the line.
+
+Removing (below) and deleting at the member's request (24.5) lift the hold
+too.
 
 **Remove** (it breaks a rule of the terms, or a court or an authority
 ordered it removed and the lawyer has confirmed the order):

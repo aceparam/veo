@@ -20,7 +20,7 @@ import {
   profileAgreementNeedsRenewal,
   profilesSwitchProblems,
 } from '@app/i18n/documents';
-import { and, asc, count, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, lte, notInArray, sql } from 'drizzle-orm';
 
 import type { Member, ProfileAgreementVersions } from '../accounts/index.ts';
 import {
@@ -36,11 +36,11 @@ import type { Clock } from '../clock/index.ts';
 import type { Db, Executor } from '../database/index.ts';
 import { InvalidRequestError, parseInput, readJsonBody, sendError } from '../errors/index.ts';
 import type { SignedInHandler } from '../signed-in/index.ts';
-import type { RemovalReason } from './schema.ts';
-import { profile, removedProfile } from './schema.ts';
+import type { HoldReason, RemovalReason } from './schema.ts';
+import { profile, profileHold, removedProfile } from './schema.ts';
 
-export type { RemovalReason } from './schema.ts';
-export { removalReasons } from './schema.ts';
+export type { HoldReason, RemovalReason } from './schema.ts';
+export { holdReasons, removalReasons } from './schema.ts';
 
 /**
  * How long a profile the operator removed is kept, for the operator alone,
@@ -167,10 +167,25 @@ export function currentProfileAgreements(
   return current;
 }
 
+/** The members the operator has put a hold on (`profile:hide`): a sub-query. */
+function heldMemberIds(db: Executor) {
+  return db.select({ memberId: profileHold.memberId }).from(profileHold);
+}
+
+/** Whether the operator has put a hold on a member's profile. */
+async function isHeld(db: Executor, memberId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ memberId: profileHold.memberId })
+    .from(profileHold)
+    .where(eq(profileHold.memberId, memberId))
+    .limit(1);
+  return row !== undefined;
+}
+
 /**
- * A condition every profile shown to other members meets: not hidden, its
- * member active, and its member's agreement to show it on record and
- * current. A profile whose agreement is missing, for example after a
+ * A condition every profile shown to other members meets: not hidden, no
+ * hold on its member, its member active, and its member's agreement to
+ * show it on record and current. A profile whose agreement is missing, for example after a
  * restored backup's agreements were cleared, or was given at versions that
  * since need fresh agreement, is shown to nobody else until its member
  * checks it and agrees again (the privacy review of task 4.2).
@@ -178,6 +193,7 @@ export function currentProfileAgreements(
 function shownToMembers(db: Executor, agreements: readonly ProfileAgreementVersions[]) {
   return and(
     isNull(profile.hiddenAt),
+    notInArray(profile.memberId, heldMemberIds(db)),
     inArray(profile.memberId, activeMemberIds(db)),
     inArray(profile.memberId, membersWithProfileAgreement(db, agreements)),
   );
@@ -211,6 +227,13 @@ export function createOwnProfileHandler(options: Pick<ProfilesOptions, 'db'>): S
  * be given now at their versions; then the profile is written, created or
  * updated on the member's id, so its id stays the same across edits and two
  * first saves at once make one profile.
+ *
+ * A profile created while the operator holds the member's profile hidden
+ * (`profile:hide`, then the member deleted theirs) is created hidden: the
+ * hold is on the member, so deleting and saving again does not undo it.
+ * The save is not refused, so the answer does not tell the member of a
+ * report the law may forbid telling them about, and they can still
+ * correct or delete what they wrote (the security review of task 2.7).
  */
 export function createSaveProfileHandler(options: ProfilesOptions): SignedInHandler {
   const history = options.history ?? documentHistory;
@@ -265,6 +288,8 @@ export function createSaveProfileHandler(options: ProfilesOptions): SignedInHand
         problems.push({ field: 'displayName', message: 'Required when the profile is created.' });
       }
       if (problems.length > 0) throw new InvalidRequestError(problems);
+      // Read under the member's lock, which `profile:hide` also takes.
+      const held = existing === null && (await isHeld(tx, member.id));
 
       const changes = {
         ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
@@ -282,6 +307,7 @@ export function createSaveProfileHandler(options: ProfilesOptions): SignedInHand
           formerEmployer: input.formerEmployer ?? null,
           role: input.role ?? null,
           yearLeft: input.yearLeft ?? null,
+          hiddenAt: held ? now : null,
           createdAt: now,
           updatedAt: now,
         })
@@ -445,14 +471,53 @@ export async function lockProfileForOperator(
   return { member, profileId: row.id, hidden: row.hiddenAt !== null };
 }
 
-/** Hides a profile from every other member from the next request. Its member still sees it. */
-export async function hideProfile(tx: Executor, profileId: string, now: Date): Promise<void> {
-  await tx.update(profile).set({ hiddenAt: now }).where(eq(profile.id, profileId));
+/**
+ * Hides a profile from every other member from the next request, and puts
+ * a hold on its member, so that a profile they make after deleting this
+ * one is hidden too. Its member still sees theirs.
+ */
+export async function hideProfile(
+  tx: Executor,
+  found: ProfileForOperator,
+  reason: HoldReason,
+  now: Date,
+): Promise<void> {
+  await tx
+    .insert(profileHold)
+    .values({ memberId: found.member.id, reason, createdAt: now })
+    .onConflictDoUpdate({ target: profileHold.memberId, set: { reason, createdAt: now } });
+  await tx.update(profile).set({ hiddenAt: now }).where(eq(profile.id, found.profileId));
 }
 
-/** Shows a hidden profile again, unchanged. */
-export async function showProfile(tx: Executor, profileId: string): Promise<void> {
-  await tx.update(profile).set({ hiddenAt: null }).where(eq(profile.id, profileId));
+/** Lifts the hold on a member's profile, if there is one. */
+async function clearHold(tx: Executor, memberId: string): Promise<void> {
+  await tx.delete(profileHold).where(eq(profileHold.memberId, memberId));
+}
+
+/**
+ * Lifts the hold on the account with this email address when the account
+ * has no profile: its member deleted the hidden one. Without this, a
+ * profile they make later would be hidden for a matter already settled.
+ * Locks the member's row; `false` when there is no such account or no hold.
+ * The member's address is never returned.
+ */
+export async function liftHoldWithoutProfile(tx: Executor, email: string): Promise<boolean> {
+  const member = await lockMemberByEmail(tx, email);
+  if (!member) return false;
+  const [own] = await tx
+    .select({ id: profile.id })
+    .from(profile)
+    .where(eq(profile.memberId, member.id))
+    .limit(1);
+  if (own || !(await isHeld(tx, member.id))) return false;
+  await clearHold(tx, member.id);
+  return true;
+}
+
+/** Shows a hidden profile again, unchanged, and lifts the hold on its member. */
+export async function showProfile(tx: Executor, found: ProfileForOperator): Promise<void> {
+  await clearHold(tx, found.member.id);
+  await tx.update(profile).set({ hiddenAt: null }).where(eq(profile.id, found.profileId));
 }
 
 /**
@@ -481,12 +546,14 @@ export async function removeProfile(
   });
   await tx.delete(profile).where(eq(profile.id, found.profileId));
   await deleteProfileAgreement(tx, found.member.id);
+  await clearHold(tx, found.member.id);
   return purgeAfter;
 }
 
 /**
  * Deletes a profile because its member asked: as the app's own delete does,
- * the profile and the agreement go, and no copy is kept.
+ * the profile and the agreement go, and no copy is kept. Any hold on the
+ * member is lifted with it: the matter it was for is settled.
  */
 export async function deleteProfileOnRequest(
   tx: Executor,
@@ -494,6 +561,7 @@ export async function deleteProfileOnRequest(
 ): Promise<void> {
   await tx.delete(profile).where(eq(profile.id, found.profileId));
   await deleteProfileAgreement(tx, found.member.id);
+  await clearHold(tx, found.member.id);
 }
 
 /** How many profiles there are, and how many of them are hidden: numbers only, for `members:count`. */

@@ -96,6 +96,13 @@ describe('the profile calls', () => {
     expect(only().url).toBe('/v1/members/%2E%2E%2Faccount%3Fx%3D1%23frag');
   });
 
+  it('getMember sends nothing for an id that is ".", ".." or empty, which no encoding keeps on its path', async () => {
+    for (const id of ['.', '..', '']) {
+      await expect(clientFor().getMember(id), id).rejects.toThrow('profileId');
+    }
+    expect(server.requests).toHaveLength(0);
+  });
+
   it('sends the cookie on web, and no Authorization header', async () => {
     const inits: RequestInit[] = [];
     const recording: typeof fetch = (input, init) => {

@@ -117,6 +117,13 @@ export const documentEntries = {
   'site.privacy.item.removedProfile.name': 'a profile we removed',
   'site.privacy.item.removedProfile.holds':
     'If we remove your profile for breaking our terms, or on an official order: what it said, and why and when we removed it, not linked to your account. Only {responsibleName} can read it. Kept for {removedDays} days, then deleted, unless a court or an authority lawfully asks us to keep it longer.',
+  // The hold the operator puts on an account when hiding its profile, so
+  // that deleting the profile and making a new one does not undo the hiding
+  // (the security review of task 2.7). Kept at most while the account
+  // exists, as the item says after this, and usually less.
+  'site.privacy.item.profileHold.name': 'a hold on your profile',
+  'site.privacy.item.profileHold.holds':
+    'If we hide your profile: why and when, until we show, remove or delete it. A profile you make meanwhile is hidden too.',
   'site.privacy.changeLog.profiles':
     'A draft that adds profiles: what one holds, who can see it, the agreement to show it, and the copy we keep of a profile we remove.',
 
@@ -241,7 +248,7 @@ export const versions = {
   privacyNotice: {
     version: 'draft-8',
     effectiveDate: null,
-    fingerprint: '7db8e0467ef7b42a39353a755fd76b818b1fa4e76d648d12b51fca01f281eeda',
+    fingerprint: 'c86626a9ec65765843710b8adf7242648da6a08dd216c73f9e38fb5c6d721511',
     kind: 'change',
     whatChanged: entry('site.privacy.changeLog.profiles'),
     agreedWordingChanged: false,

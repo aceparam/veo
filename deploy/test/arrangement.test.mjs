@@ -1662,6 +1662,11 @@ describe("the operator's tools", () => {
     t.after(() => forget(first.member, second.member));
     const hiddenAt = () =>
       sql(`select hidden_at is not null from profile where id = '${first.id}'`).trim();
+    // The hold on the member that hiding sets and showing lifts.
+    const held = () =>
+      sql(
+        `select count(*) from profile_hold h join profile p on p.member_id = h.member_id where p.id = '${first.id}'`,
+      ).trim();
 
     // A wrong word changes nothing; a reason that is not on the list starts nothing.
     const stopped = script(arrangement, 'operator', ['profile:hide', '--reason', 'under-review'], {
@@ -1689,14 +1694,23 @@ describe("the operator's tools", () => {
     assert.equal(hidden.status, 0, hidden.output);
     assert.match(hidden.output, /Subject: We have hidden your profile for now/);
     assert.equal(hiddenAt(), 't');
+    assert.equal(held(), '1');
 
     const shown = script(arrangement, 'operator', ['profile:show'], {
       input: `${first.address}\nSHOW\n`,
     });
     assert.equal(shown.status, 0, shown.output);
     assert.equal(hiddenAt(), 'f');
-    // Given the profile's address, it says where to send the email.
-    assert.match(shown.output, new RegExp(`^To: ${first.member.address}$`, 'm'));
+    assert.equal(held(), '0');
+    // Given the profile's address, it says where to send the email, below a
+    // warning not to paste what it printed anywhere.
+    assert.match(
+      shown.output,
+      new RegExp(
+        `^Do not paste this output anywhere; it holds a member's email address\\.\\r?\\nTo: ${first.member.address}$`,
+        'm',
+      ),
+    );
 
     const removed = script(
       arrangement,

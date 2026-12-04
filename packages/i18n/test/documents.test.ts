@@ -58,7 +58,7 @@ import { documentMessagePlaceholders, placeholdersIn, sampleValues } from './pla
  * no wording yet (add-member-profiles, decision 7), which this type keeps
  * the tests from asking for.
  */
-type NoticeItemId = Exclude<keyof typeof inventory, 'profile' | 'removedProfile'>;
+type NoticeItemId = Exclude<keyof typeof inventory, 'profile' | 'removedProfile' | 'profileHold'>;
 
 // The terms and the privacy notice as a page will show them (tasks 3.2 and
 // 3.3 of add-terms-and-privacy-notice, as the reviews of the first draft and

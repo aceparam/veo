@@ -60,7 +60,11 @@ Every call can also fail with `update_required`, `client_identification_required
 `internal_error` and the three client failure codes.
 
 `getMember` puts the id into the path encoded, `.` included, so an id can
-never lead the request to another path. `not_available` from a profile call
+never lead the request to another path. An id that is empty, `.` or `..`
+names another path however it is encoded, so the client refuses it before
+sending anything, by throwing: check it with `isPathParameterValue` from
+`@app/contract` first and treat it as not found, as the profile screen
+does. `not_available` from a profile call
 means profiles are switched off: drop the profile controls and go home.
 
 `requestSignInCode` succeeds whether or not a code is sent: the API gives the

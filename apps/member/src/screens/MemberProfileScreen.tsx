@@ -1,5 +1,5 @@
 import type { Profile } from '@app/contract';
-import { FEATURE_PROFILES } from '@app/contract';
+import { FEATURE_PROFILES, isPathParameterValue } from '@app/contract';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
@@ -44,7 +44,9 @@ function reportHref(contactAddress: string, id: string): string {
  * link; above them, that it is written by the member and not checked. Then
  * the way to report it. The id is the one the list gave, sent as it is: ids
  * are opaque, the client encodes it, and the service answers `not_found` for
- * one it does not know.
+ * one it does not know. An id that no path can carry (empty, `.` or `..`,
+ * which would name another path however it is encoded) is answered as not
+ * found without asking.
  *
  * A profile that cannot be shown, whatever the reason, gets one message and
  * the way back to the list. If the service says profiles are not available,
@@ -52,10 +54,14 @@ function reportHref(contactAddress: string, id: string): string {
  */
 export function MemberProfileScreen({ id }: { readonly id: string }) {
   const { api, contact, featureSwitchedOff } = useShell();
-  const [shown, setShown] = useState<Shown>({ status: 'loading' });
+  const usable = isPathParameterValue(id);
+  const [shown, setShown] = useState<Shown>(
+    usable ? { status: 'loading' } : { status: 'notAvailable' },
+  );
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!usable) return;
     let stale = false;
     void api.getMember(id).then((result) => {
       if (stale) return;
@@ -79,7 +85,7 @@ export function MemberProfileScreen({ id }: { readonly id: string }) {
     return () => {
       stale = true;
     };
-  }, [api, id, attempt, featureSwitchedOff]);
+  }, [api, id, usable, attempt, featureSwitchedOff]);
 
   const backToList = (
     <AppLink label={t('member.memberProfile.list')} href="/members" testID="members-link" />

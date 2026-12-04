@@ -87,13 +87,82 @@ export function currentYearInIndia(now: Date): number {
  * characters that reverse or isolate the direction of text, invisible
  * characters and tag characters are all refused.
  */
-const REFUSED_CHARACTER = /[\p{Cc}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|(?![‌‍])\p{Cf}/u;
+const REFUSED_CHARACTER = /[\p{Cc}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|(?![\u200C\u200D])\p{Cf}/u;
+
+/** A character class of code points and ranges, written as escapes. */
+function codePointClass(ranges: readonly (readonly [number, number?])[]): string {
+  const escape = (codePoint: number) => `\\u{${codePoint.toString(16)}}`;
+  return `[${ranges
+    .map(([from, to]) => (to === undefined ? escape(from) : `${escape(from)}-${escape(to)}`))
+    .join('')}]`;
+}
+
+/**
+ * The default-ignorable code points of Unicode 16 (the property
+ * Default_Ignorable_Code_Point of DerivedCoreProperties.txt): characters a
+ * font draws as nothing, such as the Hangul fillers U+115F, U+1160, U+3164
+ * and U+FFA0, which are letters, the combining grapheme joiner U+034F and
+ * the variation selectors. Written out rather than as `\p{DI}`, so that the
+ * rule is the same on every engine that runs it, Hermes included; a test
+ * holds it to the property as Node knows it. Built from code points, since
+ * several of these combine with what comes before them and cannot be
+ * written plainly in a class.
+ */
+export const DEFAULT_IGNORABLE = new RegExp(
+  codePointClass([
+    [0xad],
+    [0x34f],
+    [0x61c],
+    [0x115f, 0x1160],
+    [0x17b4, 0x17b5],
+    [0x180b, 0x180f],
+    [0x200b, 0x200f],
+    [0x202a, 0x202e],
+    [0x2060, 0x206f],
+    [0x3164],
+    [0xfe00, 0xfe0f],
+    [0xfeff],
+    [0xffa0],
+    [0xfff0, 0xfff8],
+    [0x1bca0, 0x1bca3],
+    [0x1d173, 0x1d17a],
+    [0xe0000, 0xe0fff],
+  ]),
+  'u',
+);
+
+/** The two joiners Indian scripts need: U+200C and U+200D. */
+const JOINERS = codePointClass([[0x200c, 0x200d]]);
+/** The two selectors that choose how an emoji or a symbol is drawn: U+FE0E and U+FE0F. */
+const PRESENTATION_SELECTORS = codePointClass([[0xfe0e, 0xfe0f]]);
+
+/**
+ * A default-ignorable character a field may not hold: all of them but the
+ * joiners and the presentation selectors, which are allowed only straight
+ * after a character that is drawn, so that an emoji such as a red heart
+ * keeps its colour but a selector cannot stand alone, follow a space,
+ * a joiner or another selector.
+ */
+const REFUSED_IGNORABLE = new RegExp(
+  [
+    `(?!${JOINERS}|${PRESENTATION_SELECTORS})${DEFAULT_IGNORABLE.source}`,
+    `(?:^|\\s|${JOINERS}|${PRESENTATION_SELECTORS})${PRESENTATION_SELECTORS}`,
+  ].join('|'),
+  'u',
+);
+
+/**
+ * Characters that are not default-ignorable but are drawn as a blank all
+ * the same, and so would make a name that cannot be seen: the braille
+ * pattern blank U+2800.
+ */
+const BLANK_CHARACTER = /\u2800/u;
 
 /** A run of combining marks. */
 const COMBINING_MARKS = /\p{M}+/gu;
 
-/** A letter or a digit, of any script. */
-const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+/** A letter or a digit, of any script, that is drawn: not one of the default-ignorable fillers. */
+const LETTER_OR_DIGIT = new RegExp(`(?!${DEFAULT_IGNORABLE.source})[\\p{L}\\p{N}]`, 'u');
 
 /** What is left of a name to compare with the reserved names: its letters and digits, folded. */
 function reservedForm(text: string): string {
@@ -135,7 +204,9 @@ export interface ProfileTextRules {
  */
 export function profileTextProblems(text: string, rules: ProfileTextRules): ProfileTextProblem[] {
   const problems: ProfileTextProblem[] = [];
-  if (REFUSED_CHARACTER.test(text)) problems.push('not_allowed_character');
+  if (REFUSED_CHARACTER.test(text) || REFUSED_IGNORABLE.test(text) || BLANK_CHARACTER.test(text)) {
+    problems.push('not_allowed_character');
+  }
   for (const [run] of text.matchAll(COMBINING_MARKS)) {
     if ([...run].length > PROFILE_MAX_COMBINING_MARKS) {
       problems.push('too_many_marks');

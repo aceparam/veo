@@ -119,3 +119,38 @@ export const removedProfile = pgTable(
     ),
   ],
 );
+
+/**
+ * Why the operator hid a member's profile: a rule of the terms, a court's
+ * or an authority's order (`removalReasons` above), or `under_review`, a
+ * report still being looked into, which names no rule.
+ */
+export const holdReasons = ['under_review', ...removalReasons] as const;
+export type HoldReason = (typeof holdReasons)[number];
+
+/**
+ * A hold the operator put on a member's profile with `profile:hide`: while
+ * it exists, no profile of that member is shown to anyone else (the
+ * security review of task 2.7 of `add-member-profiles`). It is on the
+ * member, not the profile, so that a member cannot undo it by deleting
+ * their profile and making a new one: a profile made while the hold exists
+ * is hidden too. The member can still delete theirs. Cleared by
+ * `profile:show`, `profile:remove` and `profile:delete`, and deleted with
+ * the member.
+ */
+export const profileHold = pgTable(
+  'profile_hold',
+  {
+    memberId: uuid('member_id')
+      .primaryKey()
+      .references(() => member.id, { onDelete: 'cascade' }),
+    reason: text('reason', { enum: holdReasons }).notNull(),
+    createdAt: time('created_at').notNull(),
+  },
+  () => [
+    check(
+      'profile_hold_reason_known',
+      sql.raw(`"reason" in (${holdReasons.map((reason) => `'${reason}'`).join(', ')})`),
+    ),
+  ],
+);

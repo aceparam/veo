@@ -169,6 +169,13 @@ export const noticesEn = {
   // profile said.
   'notice.profile.opening': 'This is a message about your {productName} account.',
 
+  // Not part of an email: the line the commands print to the operator above
+  // the member's email address, when they were given the profile's address
+  // and print the account's address to send to (the security review of
+  // task 2.7).
+  'notice.profile.operator.doNotPaste':
+    "Do not paste this output anywhere; it holds a member's email address.",
+
   // The rules of the terms' section "Profiles", one for each reason a
   // profile may be removed, in the terms' order and worded as the terms
   // word them (packages/i18n/test holds the two together). A court's or an
@@ -200,7 +207,7 @@ export const noticesEn = {
   'notice.profile.hidden.underReview':
     'We have hidden your profile from the other members while we look into a report about it. We have not decided anything yet, and nothing has been deleted.',
   'notice.profile.hidden.next':
-    'You can still see your profile on the Your profile page, and change or delete it. We will write to you again once we have decided. If you want to tell us anything about it, reply to this email.',
+    'You can still see your profile on the Your profile page, and change or delete it. A new profile you make meanwhile is hidden too. We will write to you again once we have decided. If you want to tell us anything about it, reply to this email.',
 
   // Shown again, as it was.
   'notice.profile.shown.subject': 'Your profile is shown again',

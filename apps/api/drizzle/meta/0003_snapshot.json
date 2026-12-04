@@ -677,6 +677,56 @@
       },
       "isRLSEnabled": false
     },
+    "public.profile_hold": {
+      "name": "profile_hold",
+      "schema": "",
+      "columns": {
+        "member_id": {
+          "name": "member_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "profile_hold_member_id_member_id_fk": {
+          "name": "profile_hold_member_id_member_id_fk",
+          "tableFrom": "profile_hold",
+          "tableTo": "member",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "profile_hold_reason_known": {
+          "name": "profile_hold_reason_known",
+          "value": "\"reason\" in ('under_review', 'about_someone_else', 'presents_as_someone_else', 'false_or_misleading', 'accuses_or_insults', 'contact_details_link_or_another_person', 'former_employer_agreement', 'abusive_threatening_or_unlawful', 'prohibited_content', 'court_or_authority_order')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.removed_profile": {
       "name": "removed_profile",
       "schema": "",

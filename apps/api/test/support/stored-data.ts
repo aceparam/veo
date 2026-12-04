@@ -149,6 +149,14 @@ export const storedColumns = {
     created_at: { item: 'profile', holds: 'timeCreatedAndChanged' },
     updated_at: { item: 'profile', holds: 'timeCreatedAndChanged' },
   },
+  // The hold the operator puts on a member's profile by hiding it, which a
+  // profile made after deleting the hidden one inherits (the security
+  // review of task 2.7).
+  profile_hold: {
+    member_id: { item: 'account', holds: 'accountIdentifier' },
+    reason: { item: 'profileHold', holds: 'reasonHidden' },
+    created_at: { item: 'profileHold', holds: 'timeHidden' },
+  },
   removed_profile: {
     // Made for the copy, not the profile's own id, so it links to nothing.
     id: rowIdentifier,

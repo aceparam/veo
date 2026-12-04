@@ -646,6 +646,49 @@ describe('the operator’s profile commands', () => {
   });
 });
 
+describe('a profile made while its member’s profile is held hidden', () => {
+  // The security review of task 2.7: deleting a hidden profile and saving a
+  // new one keeps it hidden. Neither the answers, the logs nor the hold say
+  // anything the profile does, and the answers do not say it is hidden.
+  it('is answered as any save, and nothing it says reaches a log or the hold', async () => {
+    const testApp = createTestApp({ profilesOn: true });
+    const agreement = {
+      terms: TEST_DOCUMENTS.terms.version,
+      privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+    };
+    const person = await signUp(testApp);
+    const viewer = await signUp(testApp);
+    const body = { displayName: 'Quietmarker Name', role: 'Quietmarker Role', agreement };
+    expect((await call(testApp, 'saveProfile', { client: person.client, body })).status).toBe(200);
+    expect(
+      (
+        await runCommand(
+          testApp,
+          ['profile:hide', '--reason', 'under-review', '--confirmed'],
+          person.email,
+        )
+      ).exitCode,
+    ).toBe(0);
+    const logged = testApp.logLines.length;
+    expect((await call(testApp, 'deleteProfile', { client: person.client })).status).toBe(200);
+    const saved = await call(testApp, 'saveProfile', { client: person.client, body });
+    const answer = await saved.text();
+    expect(saved.status).toBe(200);
+    expect(answer).not.toMatch(/hidden|hold|review/i);
+    const { id } = JSON.parse(answer) as { id: string };
+    const one = await call(testApp, 'member', { client: viewer.client, params: { profileId: id } });
+    expect(one.status).toBe(404);
+    expect(await one.text()).not.toMatch(/quietmarker|hidden|hold/i);
+    const list = await call(testApp, 'members', { client: viewer.client });
+    expect(await list.text()).not.toMatch(/quietmarker/i);
+    const lines = testApp.logLines.slice(logged).join('\n');
+    expect(lines).not.toMatch(/quietmarker/i);
+    expect(lines).not.toContain(person.email);
+    const held = await db.execute(sql`select * from profile_hold`);
+    expect(JSON.stringify(held.rows)).not.toMatch(/quietmarker/i);
+  });
+});
+
 describe('the running service', () => {
   it('writes them only in the development sender’s lines: every other line it prints is free of them', async () => {
     const environment = {

@@ -554,20 +554,21 @@ and people will soon be refused. With no header configured, which only the
 
 ### What is stored, and for how long
 
-| Record                 | Holds                                                                                            | Deleted                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| `member`               | Email address, status (`active` or `suspended`), date of joining.                                | When the account is deleted.                                  |
-| `agreement`            | The three agreements: kind, version shown, time.                                                 | With the member.                                              |
-| `session`              | Hash of the secret, channel, kind of client, start, last use, expiry. No address, no device.     | With the member; otherwise 30 days after it ended or expired. |
-| `sign_in_code`         | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours (see below). |
-| `invitation`           | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                         |
-| `rate_limit`           | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                  |
-| `account_event`        | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                |
-| `member_notice`        | Which notice `members:notify` sent to which account, when it was first run, tried and accepted.  | With the member. Nothing about the person but the identifier. |
-| `closed_account`       | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                       |
-| `former_member_notice` | Which breach notice `members:notify` sent to which closed-account record, and when.              | With the closed-account record.                               |
-| `profile`              | A member's profile: name, and optionally former employer, role, year left; hidden or not; times. | When the member deletes it, or with the member.               |
-| `removed_profile`      | A profile the operator removed: the four fields, the reason, when. Not linked to anyone.         | 180 days after it was removed (the purge is task 2.6).        |
+| Record                 | Holds                                                                                            | Deleted                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `member`               | Email address, status (`active` or `suspended`), date of joining.                                | When the account is deleted.                                        |
+| `agreement`            | The three agreements: kind, version shown, time.                                                 | With the member.                                                    |
+| `session`              | Hash of the secret, channel, kind of client, start, last use, expiry. No address, no device.     | With the member; otherwise 30 days after it ended or expired.       |
+| `sign_in_code`         | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours (see below).       |
+| `invitation`           | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                               |
+| `rate_limit`           | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                        |
+| `account_event`        | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                      |
+| `member_notice`        | Which notice `members:notify` sent to which account, when it was first run, tried and accepted.  | With the member. Nothing about the person but the identifier.       |
+| `closed_account`       | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                             |
+| `former_member_notice` | Which breach notice `members:notify` sent to which closed-account record, and when.              | With the closed-account record.                                     |
+| `profile`              | A member's profile: name, and optionally former employer, role, year left; hidden or not; times. | When the member deletes it, or with the member.                     |
+| `removed_profile`      | A profile the operator removed: the four fields, the reason, when. Not linked to anyone.         | 180 days after it was removed (the purge is task 2.6).              |
+| `profile_hold`         | The operator's hold on a member's profile: account identifier, reason, when.                     | When the operator shows, removes or deletes it, or with the member. |
 
 `agreement` also holds, from the first save of a profile, the agreement that
 it may be shown to every signed-in member (`profile_shown_to_members`), whose
@@ -1179,9 +1180,18 @@ profile's address:` and reads one line from standard input: an email
   should not be repeated to the member, since hiding comes first and the
   decision later. A named rule is worded "a report that it may break this
   rule"; neither says the profile broke anything.
-- **`profile:hide`** sets `hidden_at`: no other member sees it from their
-  next request; its member still does. Hiding a hidden profile changes
-  nothing and exits 1. **`profile:show`** clears it.
+- **`profile:hide`** sets `hidden_at` and puts a hold on the member
+  (`profile_hold`: the member, the reason, the time; the security review of
+  task 2.7): no other member sees the profile from their next request; its
+  member still does. Because the hold is on the member, a profile they save
+  after deleting the hidden one is created hidden too, and the save is
+  answered as any other, so the member is not told of a report by an error
+  and can still correct or delete what they wrote. Hiding a hidden profile
+  changes nothing and exits 1. **`profile:show`** clears both. Given the
+  email address of an account whose member deleted the hidden profile, it
+  lifts the hold alone and prints that there is no email to send.
+  `profile:remove` and `profile:delete` lift the hold too, and deleting the
+  account deletes it.
 - **`profile:remove`**, in one transaction after locking the member's row,
   copies the four fields to `removed_profile` with the reason, the time and
   `purge_after` 180 days on (`REMOVED_PROFILE_RETENTION_DAYS`), tied to no
@@ -1196,7 +1206,10 @@ profile's address:` and reads one line from standard input: an email
   profile says. Given the email address, it prints `To: the address you
 typed`; given the profile's address, it prints `To:` and the member's
   address, the one address it prints, since the founder could not know it
-  otherwise. The output goes to the terminal only.
+  otherwise, with the catalogue's warning on the line above
+  (`notice.profile.operator.doNotPaste`: "Do not paste this output
+  anywhere; it holds a member's email address."). The output goes to the
+  terminal only.
 - **The record.** The commands log nothing. The server's wrapper writes one
   line to the system journal (`journalctl -t pilot-profiles`): the action
   (`profile_hidden`, `profile_shown`, `profile_removed`,
@@ -1395,34 +1408,34 @@ test/              one file per area, plus shared support
 A module exposes what others may use from its `index.ts`. A module reaches
 another only through those exports, never through its tables.
 
-| Module                 | What it owns                                                                                                                                                                                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `configuration`        | Reading and validating the environment, including the rules that depend on the email sender and, with the development sender, on whether the service listens on this machine alone. Also what `migrate` and each operator command read, which is less.                      |
-| `last-resort`          | Ending the process on a failure that nothing caught, with its name and code in the log and nothing else.                                                                                                                                                                    |
-| `logging`              | The structured logger.                                                                                                                                                                                                                                                      |
-| `request-context`      | The request identifier and the request log.                                                                                                                                                                                                                                 |
-| `errors`               | The standard error shape, input validation, 404, 429 and 500 handling, and what may be logged about a failure.                                                                                                                                                              |
-| `browser-access`       | Which browser origins may read responses, and which one may send credentials.                                                                                                                                                                                               |
-| `client-compatibility` | Client identification and the minimum-version rule.                                                                                                                                                                                                                         |
-| `database`             | The Postgres connection, the readiness probe and running migrations.                                                                                                                                                                                                        |
-| `health`               | `GET /v1/health` and `GET /v1/health/ready`, which also reports when the scheduled purge last succeeded.                                                                                                                                                                    |
-| `client-config`        | `GET /v1/config`.                                                                                                                                                                                                                                                           |
-| `clock`                | The time now, as something a test can replace.                                                                                                                                                                                                                              |
-| `secrets`              | Generating secrets and codes, their stored forms, the daily key for the limits, constant-time comparison. No database, no logging.                                                                                                                                          |
-| `rate-limits`          | The `rate_limit` table: counting per address and per network origin (an IPv6 origin by its /64), and how the origin is found: from the trusted header, and only when it holds an address.                                                                                   |
-| `accounts`             | The `member`, `agreement` and `closed_account` tables, and `GET /v1/account`.                                                                                                                                                                                               |
-| `invitations`          | The `invitation` table: creating, checking, claiming and revoking, and `POST /v1/invitations/check`.                                                                                                                                                                        |
-| `sign-in`              | The `sign_in_code` table, the email senders (the development one and the one that sends through Resend), the two emails, the name and address email is sent from, and the routes that ask for a code and exchange one for a session.                                        |
-| `sessions`             | The `session` table, the cookie, and reading a session from a request.                                                                                                                                                                                                      |
-| `signed-in`            | The check that a request is made by an active member with an acceptable session, `requireFeature` and `limitPerMember` after it, and `DELETE /v1/sign-in/sessions/current`.                                                                                                 |
-| `account-deletion`     | `POST /v1/account/deletion-codes` and `DELETE /v1/account`, and the one function that deletes an account, which the operator's `account:delete` uses too.                                                                                                                   |
-| `account-events`       | The `account_event` table.                                                                                                                                                                                                                                                  |
-| `background`           | Running work after a response: failures caught and logged, and a way to wait for it all.                                                                                                                                                                                    |
-| `retention`            | Purging what is past its time, by calling each module in turn, and the schedule that does it inside the service every six hours, and again five minutes after a run that failed.                                                                                            |
-| `shutdown`             | Stopping in order: the purge schedule ended, no new requests, background work finished, database closed.                                                                                                                                                                    |
-| `operator`             | The operator commands, reading the lines a command is given on standard input, whether an invitation may only be for the founder (`documents-gate.ts`), and `members:notify` (`notify.ts`).                                                                                 |
-| `profiles`             | The `profile` and `removed_profile` tables and the five profile routes. It reads members only through `accounts` (`activeMemberIds`, `lockMemberById`, the profile agreement). `profilesStartProblems` is what `main.ts` refuses to start with while `PROFILES_ON` is true. |
-| `member-notices`       | The `member_notice` and `former_member_notice` tables, the wording of each notice from `@app/i18n/notices`, and sending one notice to every member (and, for a breach, former member) once.                                                                                 |
+| Module                 | What it owns                                                                                                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `configuration`        | Reading and validating the environment, including the rules that depend on the email sender and, with the development sender, on whether the service listens on this machine alone. Also what `migrate` and each operator command read, which is less.                                      |
+| `last-resort`          | Ending the process on a failure that nothing caught, with its name and code in the log and nothing else.                                                                                                                                                                                    |
+| `logging`              | The structured logger.                                                                                                                                                                                                                                                                      |
+| `request-context`      | The request identifier and the request log.                                                                                                                                                                                                                                                 |
+| `errors`               | The standard error shape, input validation, 404, 429 and 500 handling, and what may be logged about a failure.                                                                                                                                                                              |
+| `browser-access`       | Which browser origins may read responses, and which one may send credentials.                                                                                                                                                                                                               |
+| `client-compatibility` | Client identification and the minimum-version rule.                                                                                                                                                                                                                                         |
+| `database`             | The Postgres connection, the readiness probe and running migrations.                                                                                                                                                                                                                        |
+| `health`               | `GET /v1/health` and `GET /v1/health/ready`, which also reports when the scheduled purge last succeeded.                                                                                                                                                                                    |
+| `client-config`        | `GET /v1/config`.                                                                                                                                                                                                                                                                           |
+| `clock`                | The time now, as something a test can replace.                                                                                                                                                                                                                                              |
+| `secrets`              | Generating secrets and codes, their stored forms, the daily key for the limits, constant-time comparison. No database, no logging.                                                                                                                                                          |
+| `rate-limits`          | The `rate_limit` table: counting per address and per network origin (an IPv6 origin by its /64), and how the origin is found: from the trusted header, and only when it holds an address.                                                                                                   |
+| `accounts`             | The `member`, `agreement` and `closed_account` tables, and `GET /v1/account`.                                                                                                                                                                                                               |
+| `invitations`          | The `invitation` table: creating, checking, claiming and revoking, and `POST /v1/invitations/check`.                                                                                                                                                                                        |
+| `sign-in`              | The `sign_in_code` table, the email senders (the development one and the one that sends through Resend), the two emails, the name and address email is sent from, and the routes that ask for a code and exchange one for a session.                                                        |
+| `sessions`             | The `session` table, the cookie, and reading a session from a request.                                                                                                                                                                                                                      |
+| `signed-in`            | The check that a request is made by an active member with an acceptable session, `requireFeature` and `limitPerMember` after it, and `DELETE /v1/sign-in/sessions/current`.                                                                                                                 |
+| `account-deletion`     | `POST /v1/account/deletion-codes` and `DELETE /v1/account`, and the one function that deletes an account, which the operator's `account:delete` uses too.                                                                                                                                   |
+| `account-events`       | The `account_event` table.                                                                                                                                                                                                                                                                  |
+| `background`           | Running work after a response: failures caught and logged, and a way to wait for it all.                                                                                                                                                                                                    |
+| `retention`            | Purging what is past its time, by calling each module in turn, and the schedule that does it inside the service every six hours, and again five minutes after a run that failed.                                                                                                            |
+| `shutdown`             | Stopping in order: the purge schedule ended, no new requests, background work finished, database closed.                                                                                                                                                                                    |
+| `operator`             | The operator commands, reading the lines a command is given on standard input, whether an invitation may only be for the founder (`documents-gate.ts`), and `members:notify` (`notify.ts`).                                                                                                 |
+| `profiles`             | The `profile`, `profile_hold` and `removed_profile` tables and the five profile routes. It reads members only through `accounts` (`activeMemberIds`, `lockMemberById`, the profile agreement). `profilesStartProblems` is what `main.ts` refuses to start with while `PROFILES_ON` is true. |
+| `member-notices`       | The `member_notice` and `former_member_notice` tables, the wording of each notice from `@app/i18n/notices`, and sending one notice to every member (and, for a breach, former member) once.                                                                                                 |
 
 To add a route: add it to the contract (see the contract's README), write its
 handler in a module, add it to `openRoutes` or `memberRoutes` in `src/app.ts`

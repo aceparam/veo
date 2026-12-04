@@ -793,11 +793,16 @@ describe('deleting the account (task 2.5)', () => {
       yearLeft: 1999,
     });
     const id = await memberId(person);
+    // A hold the operator put on the profile goes too (the security review of task 2.7).
+    await db.execute(
+      sql`insert into profile_hold (member_id, reason, created_at) values (${id}, 'under_review', now())`,
+    );
     const code = await deletionCode(testApp, person);
     expect(
       (await call(testApp, 'deleteAccount', { client: person.client, body: { code } })).status,
     ).toBe(200);
 
+    expect(await rows(sql`select * from profile_hold`)).toEqual([]);
     expect(await rows(sql`select * from profile`)).toEqual([]);
     expect(await rows(sql`select * from agreement where member_id = ${id}`)).toEqual([]);
     const closed = await rows(sql`select * from closed_account`);

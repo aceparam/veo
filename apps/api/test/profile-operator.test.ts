@@ -395,6 +395,188 @@ describe('profile:remove', () => {
   });
 });
 
+describe('the hold on a hidden profile (the security review of task 2.7)', () => {
+  /** The member's profile deleted in the app, and a new one saved in its place. */
+  async function deleteAndSaveAgain(testApp: TestApp, owner: Person) {
+    expect((await call(testApp, 'deleteProfile', { client: owner.client })).status).toBe(200);
+    const saved = await call(testApp, 'saveProfile', {
+      client: owner.client,
+      body: { displayName: 'Opmarker Again', agreement: AGREEMENT },
+    });
+    // Not refused: the answer does not tell the member of a report.
+    expect(saved.status).toBe(200);
+    const again = await json<Profile>(saved);
+    expect(Object.keys(again).sort()).toEqual(['displayName', 'id']);
+    return again;
+  }
+
+  const holds = () => rows(sql`select reason from profile_hold`);
+
+  it('keeps a profile hidden when its member deletes it and saves a new one, until profile:show', async () => {
+    const testApp = createTestApp(ON);
+    const { owner, viewer, profile, address } = await profileAndViewer(testApp);
+    await command(
+      testApp,
+      ['profile:hide', '--reason', 'presents-as-someone-else', '--confirmed'],
+      address,
+    );
+    expect(await holds()).toEqual([{ reason: 'presents_as_someone_else' }]);
+
+    const again = await deleteAndSaveAgain(testApp, owner);
+    expect(again.id).not.toBe(profile.id);
+    expect(await seen(testApp, viewer, again.id)).toEqual({ listed: false, status: 404 });
+    expect(await seen(testApp, viewer, profile.id)).toEqual({ listed: false, status: 404 });
+    // Its member still sees it, and can change it: still hidden.
+    expect(await json(await call(testApp, 'profile', { client: owner.client }))).toEqual({
+      profile: again,
+    });
+    const edited = await call(testApp, 'saveProfile', {
+      client: owner.client,
+      body: { role: 'Opmarker Role' },
+    });
+    expect(edited.status).toBe(200);
+    expect(await seen(testApp, viewer, again.id)).toEqual({ listed: false, status: 404 });
+    // A count of hidden profiles includes it.
+    expect((await command(testApp, ['members:count'])).printed.join('\n')).toContain(
+      'Profiles: 1, of which hidden: 1.',
+    );
+
+    const shown = await command(testApp, ['profile:show', '--confirmed'], owner.email);
+    expect(shown).toMatchObject({ exitCode: 0, complaints: [] });
+    expect(await holds()).toEqual([]);
+    expect(await seen(testApp, viewer, again.id)).toEqual({ listed: true, status: 200 });
+  });
+
+  it('stays on the account while the member has no profile, until profile:show is given the account’s address', async () => {
+    const testApp = createTestApp(ON);
+    const { owner, viewer, address } = await profileAndViewer(testApp);
+    await command(
+      testApp,
+      ['profile:hide', '--reason', 'under-review', '--confirmed'],
+      owner.email,
+    );
+    expect((await call(testApp, 'deleteProfile', { client: owner.client })).status).toBe(200);
+    expect(await rows(sql`select id from profile`)).toEqual([]);
+    expect(await holds()).toEqual([{ reason: 'under_review' }]);
+
+    // The profile's address names nothing now.
+    const byAddress = await command(testApp, ['profile:show', '--confirmed'], address);
+    expect(byAddress.exitCode).toBe(1);
+    expect(byAddress.complaints[0]).toMatch(/give the account's email address to lift the hold/);
+    expect(await holds()).toHaveLength(1);
+
+    const lifted = await command(testApp, ['profile:show', '--confirmed'], owner.email);
+    expect(lifted).toMatchObject({ exitCode: 0, complaints: [] });
+    expect(lifted.printed).toEqual([
+      'That account has no profile now: its member deleted the hidden one. The hold on it is lifted, so a profile its member makes will be shown. There is no email to send.',
+    ]);
+    expect(await holds()).toEqual([]);
+    const saved = await call(testApp, 'saveProfile', {
+      client: owner.client,
+      body: { displayName: 'Opmarker New', agreement: AGREEMENT },
+    });
+    const made = await json<Profile>(saved);
+    expect(await seen(testApp, viewer, made.id)).toEqual({ listed: true, status: 200 });
+
+    // With neither a profile nor a hold, there is nothing to show.
+    expect((await call(testApp, 'deleteProfile', { client: owner.client })).status).toBe(200);
+    const nothing = await command(testApp, ['profile:show', '--confirmed'], owner.email);
+    expect(nothing.exitCode).toBe(1);
+  });
+
+  it.each([
+    ['profile:remove', ['--reason', 'about-someone-else']],
+    ['profile:delete', []],
+  ] as const)('is lifted by %s, so a profile made afterwards is shown', async (name, options) => {
+    const testApp = createTestApp(ON);
+    const { owner, viewer } = await profileAndViewer(testApp);
+    await command(
+      testApp,
+      ['profile:hide', '--reason', 'under-review', '--confirmed'],
+      owner.email,
+    );
+    const done = await command(testApp, [name, ...options, '--confirmed'], owner.email);
+    expect(done).toMatchObject({ exitCode: 0, complaints: [] });
+    expect(await holds()).toEqual([]);
+
+    const saved = await call(testApp, 'saveProfile', {
+      client: owner.client,
+      body: { displayName: 'Opmarker New', agreement: AGREEMENT },
+    });
+    const made = await json<Profile>(saved);
+    expect(await seen(testApp, viewer, made.id)).toEqual({ listed: true, status: 200 });
+  });
+
+  it('is deleted with the account', async () => {
+    const testApp = createTestApp(ON);
+    const { owner } = await profileAndViewer(testApp);
+    await command(
+      testApp,
+      ['profile:hide', '--reason', 'under-review', '--confirmed'],
+      owner.email,
+    );
+    expect((await call(testApp, 'deleteProfile', { client: owner.client })).status).toBe(200);
+    expect(await holds()).toHaveLength(1);
+    expect((await command(testApp, ['account:delete'], owner.email)).exitCode).toBe(0);
+    expect(await holds()).toEqual([]);
+  });
+
+  it('holds the reason and when, and nothing the profile said', async () => {
+    const testApp = createTestApp(ON);
+    const { owner } = await profileAndViewer(testApp);
+    const now = testApp.clock.now();
+    await command(
+      testApp,
+      ['profile:hide', '--reason', 'court-or-authority-order', '--confirmed'],
+      owner.email,
+    );
+    const held = await rows(sql`select * from profile_hold`);
+    expect(held).toHaveLength(1);
+    expect(Object.keys(held[0] ?? {}).sort()).toEqual(['created_at', 'member_id', 'reason']);
+    expect(held[0]?.reason).toBe('court_or_authority_order');
+    expect(new Date(String(held[0]?.created_at)).getTime()).toBe(now.getTime());
+    expect(JSON.stringify(held)).not.toMatch(/opmarker/i);
+  });
+});
+
+describe('the warning above a member’s address (the security review of task 2.7)', () => {
+  const WARNING = noticesEn['notice.profile.operator.doNotPaste'];
+
+  it('is the catalogue’s line', () => {
+    expect(WARNING).toBe("Do not paste this output anywhere; it holds a member's email address.");
+  });
+
+  it.each([
+    ['profile:hide', ['--reason', 'under-review']],
+    ['profile:remove', ['--reason', 'about-someone-else']],
+    ['profile:delete', []],
+  ] as const)(
+    'comes straight above "To:" when %s prints the address it was given a profile’s address for',
+    async (name, options) => {
+      const testApp = createTestApp(ON);
+      const { owner, address } = await profileAndViewer(testApp);
+      const done = await command(testApp, [name, ...options, '--confirmed'], address);
+      expect(done.exitCode).toBe(0);
+      const to = done.printed.indexOf(`To: ${owner.email}`);
+      expect(to).toBeGreaterThan(0);
+      expect(done.printed[to - 1]).toBe(WARNING);
+      expect(done.printed.filter((line) => line === WARNING)).toHaveLength(1);
+    },
+  );
+
+  it('is not printed when the command was given the email address, which it does not repeat', async () => {
+    const testApp = createTestApp(ON);
+    const { owner } = await profileAndViewer(testApp);
+    const done = await command(
+      testApp,
+      ['profile:hide', '--reason', 'under-review', '--confirmed'],
+      owner.email,
+    );
+    expect(done.printed).toContain('To: the address you typed');
+    expect(done.printed).not.toContain(WARNING);
+  });
+});
+
 describe('profile:delete', () => {
   it('deletes the profile and its agreement because its member asked, keeps no copy, and prints a short confirmation', async () => {
     const testApp = createTestApp(ON);

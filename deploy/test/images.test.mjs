@@ -1014,6 +1014,32 @@ describe('the web image', () => {
       assert.doesNotMatch(profilePage.text, /og:|twitter:|<meta name="description"/);
     });
 
+    it('answers an encoded slash or a dot-segment after /members/ with no profile page and no file outside the export (the security review of task 2.7)', () => {
+      const page = (file) => docker('exec', web, 'cat', `/srv/member/${file}`).trim();
+      const profilePage = page('members/[id].html');
+      // The pages such an address may meet, all of the export: Caddy decodes
+      // the path and resolves its dots within the export, so `%2e%2e` is the
+      // front door's page and the others are not found.
+      const allowed = new Map([
+        [page('index.html'), 200],
+        [page('+not-found.html'), 404],
+      ]);
+      const passwd = docker('exec', web, 'cat', '/etc/passwd').split('\n')[0];
+      for (const address of [
+        '/members/a%2Fb',
+        '/members/%2e%2e',
+        '/members/..%2f..%2fetc%2fpasswd',
+      ]) {
+        // As sent: curl would otherwise resolve the dots itself.
+        const answer = get(`https://${MEMBER}${address}`, '--path-as-is');
+        const text = answer.text.trim();
+        assert.notEqual(text, profilePage, address);
+        assert.equal(answer.status, allowed.get(text), `${address}: ${String(answer.status)}`);
+        assert.ok(!answer.text.includes(passwd), address);
+        assert.doesNotMatch(answer.text, /root:[^:]*:0:0:/, address);
+      }
+    });
+
     it('answers an address that is no screen with its own not-found page and status 404', () => {
       const notFound = get(`https://${MEMBER}/+not-found.html`);
       assert.equal(notFound.status, 200);

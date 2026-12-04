@@ -418,6 +418,28 @@ export const inventory = {
     whenAccountDeleted: 'staysUnlinkedForItsPeriod',
     fromNotice: 'profiles',
   },
+  /**
+   * A hold on a member's profile (`profile_hold`): set when the operator
+   * hides the profile, with the reason (a rule of the terms, an order, or a
+   * report still being looked into) and when. It is on the account, not the
+   * profile, so that a profile the member makes after deleting the hidden
+   * one is hidden too (the security review of task 2.7 of
+   * add-member-profiles). Deleted when the operator shows, removes or
+   * deletes the profile, and with the account. Read by the operator alone.
+   */
+  profileHold: {
+    holds: ['reasonHidden', 'timeHidden'],
+    about: ['members'],
+    purposes: ['stopMisuse'],
+    // At most: like the profile itself, it usually goes sooner.
+    keptWhileAccountExists: true,
+    periods: {},
+    where: 'database',
+    group: 'whileYouHaveAnAccount',
+    companies: ['host'],
+    whenAccountDeleted: 'removedAtOnce',
+    fromNotice: 'profiles',
+  },
 
   // ── Outside the database ─────────────────────────────────────────────────
 

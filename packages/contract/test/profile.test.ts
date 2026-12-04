@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { RouteDefinition } from '../src/index.ts';
 import {
   currentYearInIndia,
+  DEFAULT_IGNORABLE,
   errorStatus,
   fillPath,
+  isPathParameterValue,
   memberListEntrySchema,
   normaliseProfileText,
   PROFILE_CODE_POINTS_PER_CHARACTER,
@@ -114,6 +116,67 @@ describe('a profile’s text', () => {
     expect(refusal({ displayName: ZWJ }).map((issue) => issue.problem)).toEqual(['no_letter']);
   });
 
+  it('refuses a name made only of characters drawn as nothing, though some are letters', () => {
+    // The Hangul fillers U+3164, U+115F, U+1160 and U+FFA0 are letters (Lo);
+    // the braille pattern blank U+2800 is a symbol; the combining grapheme
+    // joiner U+034F is a mark. Each is drawn as a blank (the security review
+    // of task 2.7).
+    for (const blank of ['\u3164', '\u115F', '\u1160', '\uFFA0', '\u2800', '\u034F']) {
+      for (const name of [blank, blank.repeat(5), `${blank} ${blank}`]) {
+        const problems = refusal({ displayName: name });
+        expect(problems.length, blank.codePointAt(0)?.toString(16)).toBeGreaterThan(0);
+        expect(problems.map((issue) => issue.problem)).toContain('not_allowed_character');
+      }
+      // Beside a visible name too, where it would pad or disguise it.
+      expect(
+        refusal({ displayName: `Asha${blank}Rao` }).map((issue) => issue.problem),
+        blank.codePointAt(0)?.toString(16),
+      ).toEqual(['not_allowed_character']);
+    }
+  });
+
+  it('refuses every default-ignorable character but the two joiners and an emoji’s selector', () => {
+    // The joiners, and the selectors when they follow a character, as here.
+    const allowed = new Set([0x200c, 0x200d, 0xfe0e, 0xfe0f]);
+    for (let code = 0; code <= 0x10ffff; code += 1) {
+      if (code >= 0xd800 && code <= 0xdfff) continue;
+      const character = String.fromCodePoint(code);
+      if (!/\p{Default_Ignorable_Code_Point}/u.test(character)) continue;
+      const problems = profileTextProblems(`Asha${character}Rao`, {
+        countGraphemes,
+        maxCharacters: 60,
+      });
+      if (allowed.has(code)) expect(problems, code.toString(16)).toEqual([]);
+      else expect(problems, code.toString(16)).toContain('not_allowed_character');
+    }
+  });
+
+  it('writes out the default-ignorable characters exactly as Unicode lists them', () => {
+    const differ: string[] = [];
+    for (let code = 0; code <= 0x10ffff; code += 1) {
+      if (code >= 0xd800 && code <= 0xdfff) continue;
+      const character = String.fromCodePoint(code);
+      if (
+        DEFAULT_IGNORABLE.test(character) !== /\p{Default_Ignorable_Code_Point}/u.test(character)
+      ) {
+        differ.push(code.toString(16));
+      }
+    }
+    expect(differ).toEqual([]);
+  });
+
+  it('keeps an emoji’s presentation selector after it, and refuses one with nothing before it', () => {
+    for (const name of ['Asha \u2764\uFE0F', 'Asha \u263A\uFE0E', 'Asha 1\uFE0F\u20E3']) {
+      expect(schema.safeParse({ displayName: name }).success, JSON.stringify(name)).toBe(true);
+    }
+    for (const name of ['\uFE0FAsha', 'Asha \uFE0F', 'Asha\u2764\uFE0F\uFE0F', '\uFE0F']) {
+      expect(
+        refusal({ displayName: name }).map((issue) => issue.problem),
+        JSON.stringify(name),
+      ).toContain('not_allowed_character');
+    }
+  });
+
   it('refuses characters that reverse or isolate the direction of the text after them', () => {
     // RLO, LRO, RLE, LRE, PDF, RLI, LRI, FSI, PDI, and the marks RLM and LRM.
     for (const control of ['‮', '‭', '‫', '‪', '‬', '⁧', '⁦', '⁨', '⁩', '‏', '‎']) {
@@ -138,10 +201,12 @@ describe('a profile’s text', () => {
       'Asha\uD800',
       'Asha\uDC00Rao',
     ]) {
-      const problems = refusal({ role: bad }).map((issue) => issue.problem);
-      // A variation selector (E01EF) is a mark, not a format character, and is allowed.
-      if (bad.includes('\u{E01EF}')) expect(problems).toEqual([]);
-      else expect(problems, JSON.stringify(bad)).toEqual(['not_allowed_character']);
+      // A variation selector (E01EF) is a mark, not a format character, but is
+      // default-ignorable, and refused as such (the security review of task 2.7).
+      expect(
+        refusal({ role: bad }).map((issue) => issue.problem),
+        JSON.stringify(bad),
+      ).toEqual(['not_allowed_character']);
     }
   });
 
@@ -271,8 +336,22 @@ describe('a path with a parameter', () => {
     expect(fillPath('/v1/members/{profileId}', { profileId: '../account?x=1#y' })).toBe(
       '/v1/members/%2E%2E%2Faccount%3Fx%3D1%23y',
     );
-    expect(fillPath('/v1/members/{profileId}', { profileId: '..' })).toBe('/v1/members/%2E%2E');
+    expect(fillPath('/v1/members/{profileId}', { profileId: '...' })).toBe('/v1/members/%2E%2E%2E');
+    expect(fillPath('/v1/members/{profileId}', { profileId: 'a..' })).toBe('/v1/members/a%2E%2E');
     expect(() => fillPath('/v1/members/{profileId}', {})).toThrow('profileId');
     expect(fillPath('/v1/config')).toBe('/v1/config');
+  });
+
+  it('refuses a value that is exactly "." or "..", or empty, which encoding cannot stop naming another path', () => {
+    // `%2E%2E` is `..` to a server that decodes it (RFC 3986, 2.3 and 6.2.2.2).
+    for (const value of ['.', '..', '']) {
+      expect(() => fillPath('/v1/members/{profileId}', { profileId: value }), value).toThrow(
+        'profileId',
+      );
+      expect(isPathParameterValue(value), value).toBe(false);
+    }
+    for (const value of ['...', '.a', 'a.', '%2E%2E', '4f1c2b9e-0000-4000-8000-000000000001']) {
+      expect(isPathParameterValue(value), value).toBe(true);
+    }
   });
 });

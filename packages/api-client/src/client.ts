@@ -97,6 +97,8 @@ export interface ApiClient {
   /**
    * `GET /v1/members/{profileId}`: one profile. `not_found` for a profile
    * that is not there, whatever the reason; `not_available` when profiles are off.
+   * Throws, sending nothing, for an id that is empty, `.` or `..`, which no
+   * path can carry: check it first with `isPathParameterValue`.
    */
   readonly getMember: (profileId: string) => Promise<ApiResult<Profile>>;
 }

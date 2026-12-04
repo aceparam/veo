@@ -6,6 +6,7 @@ import { currentYearInIndia } from '@app/contract';
 import { createTranslator } from '@app/i18n';
 import { screen, waitFor } from '@testing-library/react-native';
 
+import { MemberProfileScreen } from '../screens/MemberProfileScreen';
 import { renderApp, testPlatform } from '../test-support/renderApp';
 import { announcements, openUrlSpy } from '../test-support/spies';
 import type { StubApi, StubApiOptions } from '../test-support/stubApi';
@@ -441,6 +442,20 @@ describe(`profiles on ${testPlatform}`, () => {
         /\/v1\/members\/not-a-profile$/,
       );
     });
+
+    // The router resolves `/members/%2E%2E` itself before any screen sees it;
+    // the screen holds the rule all the same, for any other way an id arrives.
+    it.each(['..', '.', ''])(
+      'answers an id that no path can carry (%j) as not found, asking nothing',
+      async (id) => {
+        const api = on({ others: otherProfiles });
+        await renderApp(api, { children: <MemberProfileScreen id={id} /> });
+
+        await screen.findByTestId('member-profile-not-available-screen');
+        expect(link(t('member.memberProfile.list'))).toBeOnTheScreen();
+        expect(api.requestsTo('GET /v1/members/{profileId}')).toEqual([]);
+      },
+    );
 
     it('"Switched off while the app is open": the list answered not_available goes home, without profile controls', async () => {
       const api = on({ others: otherProfiles });

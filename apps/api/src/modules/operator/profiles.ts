@@ -7,11 +7,17 @@ import type { NoticeMessageKey } from '@app/i18n/notices';
 import { noticesEn } from '@app/i18n/notices';
 
 import type { Executor } from '../database/index.ts';
-import type { ProfileForOperator, ProfileTarget, RemovalReason } from '../profiles/index.ts';
+import type {
+  HoldReason,
+  ProfileForOperator,
+  ProfileTarget,
+  RemovalReason,
+} from '../profiles/index.ts';
 import {
   deleteProfileOnRequest,
   hideProfile,
   isProfileId,
+  liftHoldWithoutProfile,
   lockProfileForOperator,
   removalReasons,
   removeProfile,
@@ -243,12 +249,21 @@ export function profileEmail(
   };
 }
 
+/** The stored reason of a hold: `under-review` or one of the removal reasons. */
+function holdReasonOf(reason: ParsedOptions['reason']): HoldReason {
+  // Checked by optionsOf: hiding always has a reason.
+  if (reason === null) throw new Error('profile:hide was run without a reason.');
+  return reason === UNDER_REVIEW ? 'under_review' : reason;
+}
+
 /** What each command says it did, before the email. Never anything the profile says. */
 const doneLines: Record<ProfileCommand, readonly string[]> = {
   'profile:hide': [
-    'The profile is hidden. No other member can see it from their next request; its member still can, and can change or delete it.',
+    'The profile is hidden. No other member can see it from their next request; its member still can, and can change or delete it. A profile its member makes after deleting this one is hidden too, until profile:show.',
   ],
-  'profile:show': ['The profile is shown to the other members again, unchanged.'],
+  'profile:show': [
+    'The profile is shown to the other members again, unchanged, and the hold on its member is lifted.',
+  ],
   'profile:remove': [
     `The profile is removed, with its member's agreement to show it. The account stays. A copy is kept for the operator alone for ${String(REMOVED_PROFILE_RETENTION_DAYS)} days and then deleted.`,
     'Add a line to the private request list, so that a restore can remove it again.',
@@ -307,15 +322,26 @@ export async function runProfileCommand(
   const now = clock();
   const outcome = await db.transaction(async (tx) => {
     const found: ProfileForOperator | null = await lockProfileForOperator(tx, target);
-    if (found === null) return { problem: 'none' as const };
+    if (found === null) {
+      // The member deleted the hidden profile: showing lifts the hold on the
+      // account, so that a profile they make later is shown.
+      if (
+        command === 'profile:show' &&
+        target.by === 'email' &&
+        (await liftHoldWithoutProfile(tx, target.email))
+      ) {
+        return { problem: 'holdOnly' as const };
+      }
+      return { problem: 'none' as const };
+    }
     switch (command) {
       case 'profile:hide':
         if (found.hidden) return { problem: 'hidden' as const };
-        await hideProfile(tx, found.profileId, now);
+        await hideProfile(tx, found, holdReasonOf(options.reason), now);
         break;
       case 'profile:show':
         if (!found.hidden) return { problem: 'shown' as const };
-        await showProfile(tx, found.profileId);
+        await showProfile(tx, found);
         break;
       case 'profile:remove':
         // Checked by optionsOf: removal always has a reason from the list.
@@ -328,7 +354,17 @@ export async function runProfileCommand(
     return { problem: null, email: found.member.email };
   });
   if (outcome.problem === 'none') {
-    throw new ProfileUsageError('No profile was found for that address. Nothing was changed.');
+    throw new ProfileUsageError(
+      command === 'profile:show'
+        ? "No profile was found for that address. Nothing was changed. If its member deleted a hidden profile, give the account's email address to lift the hold on it."
+        : 'No profile was found for that address. Nothing was changed.',
+    );
+  }
+  if (outcome.problem === 'holdOnly') {
+    print(
+      'That account has no profile now: its member deleted the hidden one. The hold on it is lifted, so a profile its member makes will be shown. There is no email to send.',
+    );
+    return;
   }
   if (outcome.problem === 'hidden') {
     throw new ProfileUsageError(
@@ -348,8 +384,15 @@ export async function runProfileCommand(
       : "Send this email from the contact mailbox to the account's address:",
   );
   print('');
-  // The address only when the command could not know that it was known.
-  print(target.by === 'id' ? `To: ${outcome.email}` : 'To: the address you typed');
+  // The address only when the command could not know that it was known,
+  // with a warning above it, so the output is not pasted into a chat, an
+  // issue or a note with the address in it.
+  if (target.by === 'id') {
+    print(noticesEn['notice.profile.operator.doNotPaste']);
+    print(`To: ${outcome.email}`);
+  } else {
+    print('To: the address you typed');
+  }
   print(`Subject: ${email.subject}`);
   print('');
   for (const text of email.text.split('\n')) print(text);

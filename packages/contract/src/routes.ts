@@ -373,15 +373,36 @@ export function pathParameterNames(path: string): string[] {
 }
 
 /**
+ * Whether a value can fill a path parameter: anything but an empty value,
+ * `.` and `..`. Encoding cannot make those safe: an empty one names the
+ * route above, and a server or proxy that reads `%2E` as `.` (as RFC 3986
+ * lets it) takes `%2E%2E` as "the one above". A value that cannot fill a
+ * parameter names nothing, so a caller answers it as not found without
+ * asking.
+ */
+export function isPathParameterValue(value: string): boolean {
+  return value !== '' && value !== '.' && value !== '..';
+}
+
+/**
  * A route's path with each parameter filled in, encoded so that a value can
  * never add a segment, a query or a fragment. Throws when a parameter the
- * path holds is not given: a programming error.
+ * path holds is not given, or is a value no parameter can hold
+ * (`isPathParameterValue`): a programming error, which a caller avoids by
+ * checking first.
  */
 export function fillPath(path: string, params: Readonly<Record<string, string>> = {}): string {
   return path.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, (_whole, name: string) => {
     const value = Object.hasOwn(params, name) ? params[name] : undefined;
     if (value === undefined) throw new Error(`The path ${path} needs the parameter ${name}.`);
-    // `.` and `..` would otherwise be read as "this" and "the one above".
+    if (!isPathParameterValue(value)) {
+      throw new Error(
+        `The parameter ${name} of ${path} is empty, "." or "..", which would name another path.`,
+      );
+    }
+    // A `.` is encoded too, though that alone does not stop a dot-segment:
+    // the value is never exactly `.` or `..` (checked above), and one that
+    // only holds dots, such as `...`, is no dot-segment.
     return encodeURIComponent(value).replace(/\./g, '%2E');
   });
 }
