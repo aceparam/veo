@@ -479,11 +479,20 @@ Fixed on 2026-12-04, with these decisions, each kept:
   agreement box at publication (about 30 words) needs the limit raised again
   or a cut; decided at publication with the founder's approval of the text.
 
-Final review of pull request 6 (2026-12-04), an independent code review:
-nothing to fix before merging. The task 2.7
+Final review of pull request 6 (2026-12-04), an independent code review and
+the performance engineer: nothing in the code to fix before merging. The task 2.7
 security review covered `deploy/Caddyfile`, `deploy/server/operator` and
 `deploy/tools/settings.mjs` as they stand; the fixes that followed changed
-none of them. To fix before profiles are switched on (task 2.8):
+none of them. - **Decided by Claude:** the first page grows by 4.6 kB compressed, not the
+  1.9 kB first recorded, over the 3 kB limit: the shared text rules, the
+  wording and the routes' OpenAPI descriptions reach the first page because
+  the client imports every route. About 1% of the first page and an
+  estimated 25 ms on a slow connection; accepted, with a ceiling test and
+  the descriptions moved out of the client's import as task 4.6. The list
+  query uses its index from about 100,000 members (9.6 ms there) and takes
+  1.1 ms at 500.
+
+To fix before profiles are switched on (task 2.8):
 
 - A held or hidden member does not see their own profile in the list and
   gets "not found" for it, which tells them they are hidden; show a member
