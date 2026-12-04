@@ -6,7 +6,7 @@
 // and member text shown only as text. Every name is made up.
 import path from 'node:path';
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
 import type { StubApiOptions, StubProfile } from './support/api';
@@ -47,6 +47,40 @@ function manyProfiles(count: number): StubProfile[] {
       ...(index % 2 === 0 ? { formerEmployer: `Example Employer ${number}` } : {}),
       ...(index % 3 === 0 ? { yearLeft: 2000 + (index % 26) } : {}),
     };
+  });
+}
+
+/** Whether the entry of the member called `name` is drawn at the list's display. */
+function atDisplay(scroller: Locator, name: string) {
+  return scroller.evaluate((element, displayName) => {
+    const view = element.getBoundingClientRect();
+    return [...element.querySelectorAll<HTMLElement>('[data-testid="member-entry"]')].some(
+      (entry) => {
+        const box = entry.getBoundingClientRect();
+        const shownName = entry.innerText.split('\n')[0];
+        return box.bottom > view.top && box.top < view.bottom && shownName === displayName;
+      },
+    );
+  }, name);
+}
+
+/**
+ * Whether the list has drawn the lowest fifth of its display (or is at its
+ * end): after a scroll of four fifths of a screen, that part was beyond the
+ * display before, so the entries between are drawn too.
+ */
+function lowerEdgeDrawn(scroller: Locator) {
+  return scroller.evaluate((element) => {
+    const view = element.getBoundingClientRect();
+    const lowerFifth = view.bottom - view.height / 5;
+    const atEnd = element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
+    return (
+      atEnd ||
+      [...element.querySelectorAll('[data-testid="member-entry"]')].some((entry) => {
+        const box = entry.getBoundingClientRect();
+        return box.top < view.bottom && box.bottom > lowerFifth;
+      })
+    );
   });
 }
 
@@ -361,13 +395,20 @@ test.describe('the members list', () => {
       (window as unknown as { notReloaded: boolean }).notReloaded = true;
     });
 
-    // Down to the 200th member, scrolling as a person would.
-    const target = page.getByRole('link', { name: /^Member 200\b/ });
+    // Down to the 200th member, scrolling as a person would: most of a
+    // screenful at a time, each time once the entries now at the display are
+    // drawn, until the 200th is at the display. The list draws entries in
+    // batches up to a few screens beyond the display and drops them again as
+    // it catches up, so an entry that is drawn may be one nobody can see yet,
+    // and one about to go.
     const scroller = page.getByTestId('members-screen').getByTestId('screen-scroll');
-    for (let step = 0; step < 200 && !(await target.isVisible()); step += 1) {
-      await scroller.evaluate((element) => element.scrollBy(0, 600));
-      await page.waitForTimeout(30);
+    for (let step = 0; !(await atDisplay(scroller, 'Member 200')); step += 1) {
+      expect(step, 'screenfuls scrolled').toBeLessThan(200);
+      await scroller.evaluate((element) => element.scrollBy(0, element.clientHeight * 0.8));
+      await expect.poll(() => lowerEdgeDrawn(scroller)).toBe(true);
     }
+    const target = page.getByRole('link', { name: /^Member 200\b/ });
+    await expect(target).toBeInViewport();
     await target.scrollIntoViewIfNeeded();
     await press(page, target);
     await expect(page.getByTestId('member-profile-screen')).toBeVisible();
