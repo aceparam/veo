@@ -104,10 +104,14 @@ export function MembersListScreen({ hidden = false }: { readonly hidden?: boolea
     // Hiding the list can move it to its top; that is not the person scrolling.
     if (shown.current) offset.current = event.nativeEvent.contentOffset.y;
   }, []);
-  // Back from a profile: the list stayed as it was, drawn and measured, while
-  // it was hidden; it is put back at the place the person left it.
+  // Back from a profile on Android and iOS: the list stayed as it was, drawn
+  // and measured, while it was hidden; it is put back at the place the person
+  // left it. On the web it stays laid out while hidden, and the browser keeps
+  // its place itself, moving it when entries above the place are drawn with
+  // heights other than the list had estimated; putting back the number saved
+  // before would undo that and show entries above the place left.
   useEffect(() => {
-    if (hidden || offset.current === 0) return;
+    if (Platform.OS === 'web' || hidden || offset.current === 0) return;
     list.current?.scrollToOffset({ offset: offset.current, animated: false });
   }, [hidden]);
 
