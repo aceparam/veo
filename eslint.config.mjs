@@ -96,6 +96,31 @@ export default defineConfig(
     },
   },
 
+  // The member app shows what members write (add-member-profiles, task 3.5):
+  // text is only ever drawn as text. Nothing may be put into the page as
+  // markup, and no text may be turned into a link, a phone number or an
+  // address by the system.
+  {
+    name: 'member/plain-text-only',
+    files: ['apps/member/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXAttribute[name.name=/^(dangerouslySetInnerHTML|dataDetectorType)$/]',
+          message:
+            'The member app draws text only as text: no markup, and no links or numbers made by the system from what a member wrote.',
+        },
+        {
+          selector:
+            'Property[key.name=/^(dangerouslySetInnerHTML|dataDetectorType|innerHTML|outerHTML)$/], MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]',
+          message:
+            'The member app draws text only as text: no markup, and no links or numbers made by the system from what a member wrote.',
+        },
+      ],
+    },
+  },
+
   // Keep last: turns off rules that would disagree with Prettier.
   prettier,
 );

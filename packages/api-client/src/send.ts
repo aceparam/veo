@@ -2,6 +2,7 @@ import type { ClientIdentification, ClientPlatform, RouteDefinition } from '@app
 import {
   clientIdentificationHeaders,
   clientIdentificationSchema,
+  fillPath,
   isErrorCode,
   receivedErrorResponseSchema,
 } from '@app/contract';
@@ -69,6 +70,11 @@ export interface SendOptions {
    * sent with credentials.
    */
   readonly startsSession?: boolean;
+  /**
+   * The values of the route's path parameters, by name. Each is encoded, so
+   * a value can never add a segment, a query or a fragment to the path.
+   */
+  readonly params?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -115,6 +121,8 @@ export function createSender(options: ApiClientOptions): Send {
     body?: unknown,
     sendOptions: SendOptions = {},
   ): Promise<ApiResult<T>> {
+    // Before anything is sent: a parameter left out is a programming error.
+    const path = fillPath(route.path, sendOptions.params);
     const needsSession = route.session === 'required';
     const headers: Record<string, string> = { ...baseHeaders };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -141,7 +149,7 @@ export function createSender(options: ApiClientOptions): Send {
 
     const attempt = async (): Promise<ApiResult<T>> => {
       try {
-        const response = await request(`${baseUrl}${route.path}`, {
+        const response = await request(`${baseUrl}${path}`, {
           method: route.method,
           headers,
           signal: controller.signal,

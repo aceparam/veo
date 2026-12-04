@@ -28,7 +28,15 @@
  * `{newName}`, `{companyName}` and `{companyAddress}` are what the operator
  * typed, held to the rules in the API; `{reason}` is `notice.sooner.*`;
  * `{whatHappened}` and `{whatWeAreDoing}` are the operator's own sentences,
- * held to the rules in the API.
+ * held to the rules in the API; `{termsAddress}` and `{privacyNoticeAddress}`
+ * are the addresses of the two documents' pages; `{rule}` is one of
+ * `notice.profile.rule.*`; `{removedProfileDays}` is the period of
+ * `@app/contract` a removed profile is kept for.
+ *
+ * The section "One member's profile" at the end is not sent by
+ * `members:notify`: it is the email the operator's profile commands print
+ * for the founder to send, from the contact mailbox, to the one member
+ * whose profile was hidden, shown again, removed or deleted on request.
  */
 export const noticesEn = {
   // ── The frame of every notice ──────────────────────────────────────────
@@ -137,6 +145,93 @@ export const noticesEn = {
     'What we still hold about you is the record of your deleted account: your email address, when you joined and when you deleted it, and the versions of what you agreed to; your messages, if you wrote to us; and, at our email service, the emails we sent you in the last {emailServiceDays} days. "What happened", above, says which of these were affected. Depending on what happened, someone who should not have seen them may have, or they may have been changed or lost. Someone may now know that you were a member. They could write to you pretending to be us.',
   'notice.breach.formerMember.whatYouCanDo':
     'We do not ask anyone to send us a sign-in code: delete any email that asks for one, and type a code only into a sign-in page you opened yourself. Your account is already deleted, and the record of it is deleted {closedAccountDays} days after you deleted it. If you have a question, write to us.',
+
+  // ── A reminder of the rules for profiles, every three months ───────────
+  // The three things the reminder says (spec member-profiles, "A reminder of
+  // the rules every three months"): that breaking the rules can lead to
+  // removal or suspension, that some breaches are offences that must be
+  // reported to the authorities, and where the terms and the privacy notice
+  // are. Sent only while profiles are on.
+  'notice.rulesReminder.subject': 'A reminder of the rules for profiles',
+  'notice.rulesReminder.what':
+    'Every three months we remind every member of the rules for profiles, which are in the section "Profiles" of our terms. They apply to every profile, yours included if you have one.',
+  'notice.rulesReminder.consequences':
+    'If a profile breaks these rules, we may hide it or remove it, and we may suspend the account of the member who wrote it.',
+  'notice.rulesReminder.offences':
+    'Some breaches are also offences under the law, and where the law requires it we must report them to the authorities.',
+  'notice.rulesReminder.where':
+    'You can read the terms at {termsAddress} and the privacy notice, which says what we do with a profile, at {privacyNoticeAddress}',
+
+  // ── One member's profile ───────────────────────────────────────────────
+  // What the operator's profile commands print for the founder to send to
+  // the one member concerned (decision 9 and the review of task 4.2). The
+  // first line says nothing on a locked phone. None repeats what the
+  // profile said.
+  'notice.profile.opening': 'This is a message about your {productName} account.',
+
+  // Not part of an email: the line the commands print to the operator above
+  // the member's email address, when they were given the profile's address
+  // and print the account's address to send to (the security review of
+  // task 2.7).
+  'notice.profile.operator.doNotPaste':
+    "Do not paste this output anywhere; it holds a member's email address.",
+
+  // The rules of the terms' section "Profiles", one for each reason a
+  // profile may be removed, in the terms' order and worded as the terms
+  // word them (packages/i18n/test holds the two together). A court's or an
+  // authority's order has its own sentences below.
+  'notice.profile.rule.aboutSomeoneElse':
+    'write only about yourself, under a name you are known by',
+  'notice.profile.rule.presentsAsSomeoneElse': 'do not pretend to be someone else',
+  'notice.profile.rule.falseOrMisleading':
+    'do not write anything you know to be false or misleading, including about where you worked or when you left',
+  'notice.profile.rule.accusesOrInsults': 'do not accuse or insult a person or an organisation',
+  'notice.profile.rule.contactDetailsLinkOrAnotherPerson':
+    'do not add a phone number, an email or postal address, a link, or anything about another person',
+  'notice.profile.rule.formerEmployerAgreement':
+    'do not write anything an agreement with a former employer asks you to keep private',
+  'notice.profile.rule.abusiveThreateningOrUnlawful':
+    'do not write anything abusive, threatening or unlawful',
+  'notice.profile.rule.prohibitedContent':
+    "do not write anything that belongs to someone else or infringes their rights, is obscene, harms a child, promotes hatred or violence against any group, threatens India's unity, security or public order, or contains harmful code",
+
+  // Hidden at once while a report is looked into. Nothing is decided yet,
+  // so neither email says the profile broke a rule. The first names the
+  // rule the report is about; the second names none, for a report that
+  // has not been read closely yet or whose subject should not be repeated.
+  'notice.profile.hidden.subject': 'We have hidden your profile for now',
+  'notice.profile.hidden.rule':
+    'We have hidden your profile from the other members while we look into a report that it may break this rule of our terms for profiles: "{rule}". We have not decided anything yet, and nothing has been deleted.',
+  'notice.profile.hidden.order':
+    'We have hidden your profile from the other members because a court or an authority has asked us to. Nothing has been deleted.',
+  'notice.profile.hidden.underReview':
+    'We have hidden your profile from the other members while we look into a report about it. We have not decided anything yet, and nothing has been deleted.',
+  'notice.profile.hidden.next':
+    'You can still see your profile on the Your profile page, and change or delete it. A new profile you make meanwhile is hidden too. We will write to you again once we have decided. If you want to tell us anything about it, reply to this email.',
+
+  // Shown again, as it was.
+  'notice.profile.shown.subject': 'Your profile is shown again',
+  'notice.profile.shown.what':
+    'We have finished looking into the report about your profile, and it is shown to the other members again, as it was.',
+
+  // Removed for breaking a rule of the terms, or on an order.
+  'notice.profile.removed.subject': 'We have removed your profile',
+  'notice.profile.removed.rule':
+    'We have removed your profile because it broke this rule of our terms for profiles: "{rule}".',
+  'notice.profile.removed.order':
+    'We have removed your profile because a court or an authority ordered us to.',
+  'notice.profile.removed.kept':
+    'Your account stays, and you can make a new profile that keeps to the terms. We keep a copy of the removed profile for {removedProfileDays} days, which only we can read, and then delete it, unless a court or an authority lawfully asks us to keep it longer.',
+  // Disagreeing with a decision is a complaint, which the terms say how to make.
+  'notice.profile.removed.disagree':
+    'If you think we are wrong, reply to this email and say why. We treat it as a complaint about our decision, as our terms say, and look at it again.',
+
+  // Deleted because the member asked: no copy is kept.
+  'notice.profile.deleted.subject': 'Your profile is deleted',
+  'notice.profile.deleted.what':
+    'As you asked, we have deleted your profile and your agreement to show it. We kept no copy. Your account stays, and you can make a new profile later.',
+  'notice.profile.deleted.backups':
+    'Our backup copies keep it for about a week longer, and then it is gone from them too.',
 } as const;
 
 /** One entry of the notices' catalogue. */

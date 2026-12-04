@@ -18,7 +18,7 @@ import {
   wordsOf,
 } from '../test-support/layout';
 import { testPlatform } from '../test-support/renderApp';
-import { signInScreenCases } from '../test-support/screenCases';
+import { profileScreenCases, signInScreenCases } from '../test-support/screenCases';
 import { announcements } from '../test-support/spies';
 import { isWordingOrOneOf } from '../test-support/wording';
 
@@ -37,11 +37,13 @@ function useLargestFontScale() {
     .mockImplementation((dimension) => ({ ...realGet(dimension), fontScale: largestFontScale }));
 }
 
-const cases = signInScreenCases.map((screenCase) => [screenCase.name, screenCase] as const);
+// The profile screens (add-member-profiles, task 3.2) are held to the same.
+const everyCase = [...signInScreenCases, ...profileScreenCases];
+const cases = everyCase.map((screenCase) => [screenCase.name, screenCase] as const);
 
 describe(`every sign-in screen on ${testPlatform}`, () => {
   it('is covered: each screen of the app appears in the list at least once', () => {
-    expect([...new Set(signInScreenCases.map(({ testID }) => testID))].sort()).toEqual([
+    expect([...new Set(everyCase.map(({ testID }) => testID))].sort()).toEqual([
       'account-deleted-screen',
       'account-screen',
       'code-screen',
@@ -51,6 +53,11 @@ describe(`every sign-in screen on ${testPlatform}`, () => {
       'invitation-checking-screen',
       'invitation-not-valid-screen',
       'invitation-screen',
+      'member-profile-not-available-screen',
+      'member-profile-screen',
+      'members-screen',
+      'profile-loading-screen',
+      'profile-screen',
       'sign-in-screen',
       'sign-up-screen',
       'sign-up-unavailable-screen',

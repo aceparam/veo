@@ -34,6 +34,8 @@ import { runCommand } from './support/operator.ts';
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** A profile id of the right form that names no profile. */
+const UNKNOWN_PROFILE_ID = '00000000-0000-4000-8000-000000000000';
 const { db } = fileTestDatabase();
 
 beforeAll(() => migrateTestSchema());
@@ -921,6 +923,7 @@ describe('the closed-account record', () => {
         const response = await call(testApp, name, {
           client: who,
           ...(name in bodies ? { body: bodies[name] } : {}),
+          ...(name === 'member' ? { params: { profileId: UNKNOWN_PROFILE_ID } } : {}),
         });
         answers.push(`${name}: ${await response.text()} ${JSON.stringify([...response.headers])}`);
       }

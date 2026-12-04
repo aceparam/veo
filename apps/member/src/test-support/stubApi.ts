@@ -1,4 +1,4 @@
-import type { AccountResponse, ConfigResponse, Documents } from '@app/contract';
+import type { AccountResponse, ConfigResponse, Documents, Profile } from '@app/contract';
 
 /** One request the app made, as the stub saw it. */
 export interface ReceivedRequest {
@@ -29,6 +29,28 @@ export const supportedConfig: ConfigResponse = {
   featureFlags: {},
   documents: currentDocuments,
 };
+
+/** The same configuration with profiles switched on. */
+export const profilesOnConfig: ConfigResponse = {
+  ...supportedConfig,
+  featureFlags: { profiles: true },
+};
+
+/** Other members' profiles, as the stub can be given them. Every name is made up. */
+export const otherProfiles: readonly Profile[] = [
+  { id: 'p-1', displayName: 'Bina Shah', formerEmployer: 'Example Bank', yearLeft: 2019 },
+  { id: 'p-2', displayName: 'Chetan Iyer', role: 'Branch manager' },
+  {
+    id: 'p-3',
+    displayName: 'Deepa Nair',
+    formerEmployer: 'Example Steel',
+    role: 'Engineer',
+    yearLeft: 2021,
+  },
+];
+
+/** The id the stub gives the member's own profile. */
+export const ownProfileId = 'p-own';
 
 /** The account the stub answers with. Not a real person: the address is under example.com. */
 export const memberAccount: AccountResponse = {
@@ -102,6 +124,29 @@ export interface StubApiOptions {
    * token, which `renderApp` puts in the device's protected storage.
    */
   readonly signedIn?: boolean;
+  /** Whether profiles are on: the configuration says so, and the profile routes answer. */
+  readonly profilesOn?: boolean;
+  /** The member's own profile when the app opens. None by default. */
+  readonly ownProfile?: Profile | null;
+  /** Other members' profiles, in the list's order. None by default. */
+  readonly others?: readonly Profile[];
+}
+
+/** What a list entry holds of a profile: no role. */
+function listEntry({ id, displayName, formerEmployer, yearLeft }: Profile) {
+  return {
+    id,
+    displayName,
+    ...(formerEmployer === undefined ? {} : { formerEmployer }),
+    ...(yearLeft === undefined ? {} : { yearLeft }),
+  };
+}
+
+/** The route a request is for, with a profile id put back as the contract writes it. */
+function routeName(method: string, pathname: string): string {
+  return /^\/v1\/members\/[^/]+$/.test(pathname)
+    ? `${method} /v1/members/{profileId}`
+    : `${method} ${pathname}`;
 }
 
 /**
@@ -116,9 +161,34 @@ export interface StubApiOptions {
  * it. A test changes any of this with `on`, or everything at once with the
  * `respondWith...` and `failWith...` methods.
  */
-export function stubApi({ signedIn = true }: StubApiOptions = {}) {
+export function stubApi({
+  signedIn = true,
+  profilesOn = false,
+  ownProfile = null,
+  others = [],
+}: StubApiOptions = {}) {
   const requests: ReceivedRequest[] = [];
-  let config: unknown = supportedConfig;
+  let config: unknown = profilesOn ? profilesOnConfig : supportedConfig;
+  let own: Profile | null = ownProfile;
+  let agreedAt: string | null = ownProfile ? '2026-12-02T10:00:00.000Z' : null;
+  const notAvailable = () => errorResponse(404, 'not_available');
+  const profilesAreOn = () =>
+    (config as { featureFlags?: Record<string, boolean> }).featureFlags?.profiles === true;
+  const account = (): AccountResponse =>
+    agreedAt === null
+      ? memberAccount
+      : {
+          ...memberAccount,
+          agreements: {
+            ...memberAccount.agreements,
+            profileShownToMembers: {
+              terms: currentDocuments.terms.version,
+              privacyNotice: currentDocuments.privacyNotice.version,
+              acceptedAt: agreedAt,
+            },
+          },
+        };
+  const shown = () => [...others, ...(own ? [own] : [])];
   let sessionIsLive = signedIn;
   let issued = 1;
   const tokenNumber = (count: number) => `stub-session-token-${count}`;
@@ -154,7 +224,7 @@ export function stubApi({ signedIn = true }: StubApiOptions = {}) {
       return jsonResponse(200, {});
     },
     'GET /v1/account': (request) =>
-      carriesSession(request) ? jsonResponse(200, memberAccount) : signInRequired(),
+      carriesSession(request) ? jsonResponse(200, account()) : signInRequired(),
     'POST /v1/account/deletion-codes': (request) =>
       carriesSession(request) ? jsonResponse(202, {}) : signInRequired(),
     'DELETE /v1/account': (request) => {
@@ -162,6 +232,46 @@ export function stubApi({ signedIn = true }: StubApiOptions = {}) {
       if (codeOf(request.body) !== correctCode) return errorResponse(400, 'code_not_accepted');
       sessionIsLive = false;
       return jsonResponse(200, {});
+    },
+    // Profiles, as the contract describes them: the own profile can be read
+    // and deleted whether or not profiles are on.
+    'GET /v1/profile': (request) =>
+      carriesSession(request) ? jsonResponse(200, { profile: own }) : signInRequired(),
+    'PUT /v1/profile': (request) => {
+      if (!carriesSession(request)) return signInRequired();
+      if (!profilesAreOn()) return notAvailable();
+      const body = (request.body ?? {}) as Partial<Record<string, unknown>>;
+      if (agreedAt === null && body.agreement === undefined) {
+        return errorResponse(400, 'invalid_request', {
+          fields: [{ field: 'agreement', message: 'Agree first.' }],
+        });
+      }
+      const next: Record<string, unknown> = { id: ownProfileId, ...own };
+      for (const field of ['displayName', 'formerEmployer', 'role', 'yearLeft']) {
+        if (body[field] === null) delete next[field];
+        else if (body[field] !== undefined) next[field] = body[field];
+      }
+      own = next as unknown as Profile;
+      if (body.agreement !== undefined) agreedAt = '2026-12-02T10:00:00.000Z';
+      return jsonResponse(200, own);
+    },
+    'DELETE /v1/profile': (request) => {
+      if (!carriesSession(request)) return signInRequired();
+      own = null;
+      agreedAt = null;
+      return jsonResponse(200, {});
+    },
+    'GET /v1/members': (request) => {
+      if (!carriesSession(request)) return signInRequired();
+      if (!profilesAreOn()) return notAvailable();
+      return jsonResponse(200, { members: shown().map(listEntry) });
+    },
+    'GET /v1/members/{profileId}': (request) => {
+      if (!carriesSession(request)) return signInRequired();
+      if (!profilesAreOn()) return notAvailable();
+      const id = decodeURIComponent(new URL(request.url).pathname.split('/').at(-1) ?? '');
+      const found = shown().find((profile) => profile.id === id);
+      return found ? jsonResponse(200, found) : errorResponse(404, 'not_found');
     },
   };
 
@@ -172,7 +282,7 @@ export function stubApi({ signedIn = true }: StubApiOptions = {}) {
   const fetchStub = jest.fn((url: string, init?: RequestInit) => {
     const method = init?.method;
     const request: ReceivedRequest = {
-      route: `${method ?? 'GET'} ${new URL(url).pathname}`,
+      route: routeName(method ?? 'GET', new URL(url).pathname),
       url,
       method,
       headers: (init?.headers ?? {}) as Record<string, string>,
@@ -207,6 +317,18 @@ export function stubApi({ signedIn = true }: StubApiOptions = {}) {
     /** Ends the session on the server, as an expiry, a suspension or signing out elsewhere would. */
     endSession() {
       sessionIsLive = false;
+    },
+    /** The member's own profile as the stub holds it now. */
+    get ownProfile() {
+      return own;
+    },
+    /** Switches profiles off on the server, as a deploy would, without the app knowing. */
+    switchProfilesOff() {
+      config = supportedConfig;
+    },
+    /** Removes another member's profile, as deleting, hiding or removing it would. */
+    removeProfile(id: string) {
+      others = others.filter((profile) => profile.id !== id);
     },
 
     /** Answers one route differently from now on. See `answers`. */

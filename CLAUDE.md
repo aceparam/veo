@@ -23,7 +23,16 @@ approves them; a deployment shows them marked as drafts until then. The
 pages, the links to them, the invitation safeguard and the command that
 emails every member are built. The deployed API takes the document versions
 from the catalogue in the same build as the pages, so the founder types
-none, and the build stops if a page's version differs from the API's. There are no other member features. Nothing is deployed except
+none, and the build stops if a page's version differs from the API's. A fifth,
+`add-member-profiles`, is being applied under the founder's instruction of
+2026-12-02 to go ahead without asking where possible: profiles (a name and,
+optionally, former employer, role and year left), the members list,
+reporting, hiding and removal are built and tested, and switched off by
+`PROFILES_ON` in `packages/i18n/src/documents/versions.ts`. The build and the
+API refuse to switch them on until terms and a privacy notice that describe
+profiles are published and in force; those versions wait as a pending text
+in `packages/i18n/src/documents/pending/` that nothing served reads. There are
+no other member features. Nothing is deployed except
 a non-indexable preview of the public site on GitHub Pages: no server, no
 database and no domain exist yet, and neither the deploy workflow nor the
 monitoring workflow has ever run.
@@ -46,7 +55,9 @@ decisions and, under `## Review`, what was left open.
 - Personal data is stored: email address, the agreements given at sign-up,
   sessions, account events, a closed-account record kept 180 days after
   deletion, day-long counters that limit abuse, and which notices were
-  emailed to each member (kept with the account). The specs
+  emailed to each member (kept with the account). Built but switched off:
+  profiles, the agreement to show one, a hold while a profile is hidden,
+  and the copy of a profile the operator removes, kept 180 days. The specs
   (`member-sign-in`, `member-account`) say what each is for and when it is
   removed; a change that stores anything new says the same in its spec,
   adds it to the inventory in `packages/i18n/src/facts`, changes the
@@ -173,6 +184,11 @@ Before any app-store release, as well as the device checks above:
 - A way for store reviewers to sign in to an invite-only app.
 - Android's backup excluding the stored session.
 - The document links checked on a device.
+- Report and block in the app for what members write, as the stores require.
+
+Owed before profiles grow past about 100 members: paging and compression of
+the members list, and a check for names that imitate another's (confusable
+characters).
 
 ## How work happens: OpenSpec
 
@@ -291,7 +307,7 @@ Run and check:
 | `pnpm --filter @app/member test:one-origin` | The sign-up, sign-in and delete-account journey in a browser against the production arrangement, over HTTPS on one origin, at phone size. Same needs as `test:arrangement`, and ports 80 and 443 free. CI also runs it in WebKit at iPhone size. |
 | `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
 | `openspec validate --all --strict` | Validates the specs and changes. |
-| `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `data:purge` and `members:notify` (one email to every member, for each case the documents promise one) are run the same way; while any document is a draft, `invite:create` asks the operator to confirm the invitation is for the founder; `apps/api/README.md` describes each. |
+| `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `data:purge`, `members:count`, `members:notify` (one email to every member, for each case the documents promise one) and the profile commands (`profile:hide`, `profile:show`, `profile:remove`, `profile:delete`, `profiles:clear-agreements`) are run the same way; while any document is a draft, `invite:create` asks the operator to confirm the invitation is for the founder; `apps/api/README.md` describes each. |
 
 To work on one workspace, filter: `pnpm --filter @app/api test`,
 `pnpm --filter @app/site dev`. After changing the contract, run

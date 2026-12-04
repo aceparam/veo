@@ -2,6 +2,7 @@ import type { ConfigResponse } from '@app/contract';
 import { apiPaths, configResponseSchema } from '@app/contract';
 import { describe, expect, it } from 'vitest';
 
+import type { TestAppOptions } from './support/app.ts';
 import {
   createTestApp,
   identifiedAs,
@@ -10,7 +11,7 @@ import {
   webClient,
 } from './support/app.ts';
 
-async function getConfig(headers: Record<string, string>, options = {}) {
+async function getConfig(headers: Record<string, string>, options: TestAppOptions = {}) {
   const response = await createTestApp(options).app.request(apiPaths.config, { headers });
   return { response, json: (await response.json()) as unknown };
 }
@@ -22,7 +23,8 @@ describe('GET /v1/config', () => {
     expect(response.headers.get('content-type')).toContain('application/json');
     expect(json).toEqual({
       minimumVersions: { android: '1.4.0', ios: '1.2.0' },
-      featureFlags: { newHome: true, groupChat: false },
+      // `profiles` is the switch in the code, off (add-member-profiles).
+      featureFlags: { newHome: true, groupChat: false, profiles: false },
       documents: {
         terms: { version: '2026-12-01', url: 'https://site.example.test/terms' },
         privacyNotice: { version: '2026-12-02', url: 'https://site.example.test/privacy' },
@@ -46,7 +48,7 @@ describe('GET /v1/config', () => {
     expect(response.status).toBe(200);
     expect(json).toEqual({
       minimumVersions: { android: '1.4.0', ios: '1.2.0' },
-      featureFlags: { newHome: true, groupChat: false },
+      featureFlags: { newHome: true, groupChat: false, profiles: false },
     });
     expect(json).not.toHaveProperty('documents');
   });
@@ -71,14 +73,26 @@ describe('GET /v1/config', () => {
     });
     expect(json).toEqual({
       minimumVersions: { android: '3.0.0', ios: '2.5.1' },
-      featureFlags: { onlyThis: true },
+      featureFlags: { onlyThis: true, profiles: false },
       documents: TEST_DOCUMENTS,
     });
   });
 
-  it('returns an empty set when no flags are configured', async () => {
+  it('returns only the profiles switch when no flags are configured', async () => {
     const { json } = await getConfig(webClient, { configuration: { featureFlags: {} } });
-    expect(configResponseSchema.parse(json).featureFlags).toEqual({});
+    expect(configResponseSchema.parse(json).featureFlags).toEqual({ profiles: false });
+  });
+
+  it('reports the profiles switch as it is in the code, whatever flags are configured', async () => {
+    const on = await getConfig(webClient, {
+      profilesOn: true,
+      configuration: { featureFlags: { profiles: false } },
+    });
+    expect(configResponseSchema.parse(on.json).featureFlags).toEqual({ profiles: true });
+    const off = await getConfig(webClient, {
+      configuration: { featureFlags: { profiles: true } },
+    });
+    expect(configResponseSchema.parse(off.json).featureFlags).toEqual({ profiles: false });
   });
 
   it.each([

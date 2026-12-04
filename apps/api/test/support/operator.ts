@@ -1,7 +1,13 @@
-import type { NoticeSettings } from '../../src/modules/operator/index.ts';
+import type { NoticeSettings, ProfileEmailWording } from '../../src/modules/operator/index.ts';
 import { runOperatorCommand } from '../../src/modules/operator/index.ts';
 import type { TestApp } from './app.ts';
-import { MEMBER_ORIGIN } from './app.ts';
+import { MEMBER_ORIGIN, TEST_CONTACT } from './app.ts';
+
+/** What the profile commands' emails are worded with in the tests. */
+export const TEST_EMAIL_WORDING: ProfileEmailWording = {
+  productName: 'Pilot Name',
+  contact: TEST_CONTACT,
+};
 
 /** Where the test service says the member web app is served. */
 export const TEST_MEMBER_APP_URL = `${MEMBER_ORIGIN}/app`;
@@ -10,6 +16,7 @@ export interface CommandOptions {
   readonly interactive?: boolean;
   readonly invitationsForTheFounderOnly?: boolean;
   readonly notices?: NoticeSettings;
+  readonly emailWording?: ProfileEmailWording | null;
 }
 
 export interface CommandResult {
@@ -57,6 +64,7 @@ export async function runCommand(
     interactive: options.interactive ?? false,
     invitationsForTheFounderOnly: options.invitationsForTheFounderOnly ?? false,
     notices: options.notices ?? null,
+    emailWording: options.emailWording === undefined ? TEST_EMAIL_WORDING : options.emailWording,
     print: (line) => printed.push(line),
     complain: (line) => complaints.push(line),
   });

@@ -41,12 +41,14 @@ import {
   emailCompanyNameOf,
   imageBuildArguments,
   memberBuildVariables,
+  LOCAL_PROFILES_SWITCH,
   readSettings,
   SETTING_NAMES,
   SettingsError,
   wordingBuildVariables,
 } from '../deploy/tools/settings.mjs';
 import { documentsEn } from '../packages/i18n/src/documents/en.ts';
+import { documentHistory } from '../packages/i18n/src/documents/versions.ts';
 import {
   documentPageMeta,
   documentVersionVariables,
@@ -84,6 +86,63 @@ const problemsOf = (environment) => {
   }
   return assert.fail('The settings were accepted, and should not have been.');
 };
+
+describe('profiles (add-member-profiles, decision 6)', () => {
+  const now = new Date('2027-02-01T12:00:00Z');
+  const refusedWith = (environment, profiles) => {
+    try {
+      readSettings(environment, profiles);
+    } catch (error) {
+      assert.ok(error instanceof SettingsError, String(error));
+      return error.message;
+    }
+    return assert.fail('The settings were accepted, and should not have been.');
+  };
+
+  it("refuse the local tests' switch, whatever its value, without repeating it", () => {
+    for (const given of ['yes', 'no', '']) {
+      const message = refusedWith(
+        { ...valid, [LOCAL_PROFILES_SWITCH]: given },
+        { on: false, history: documentHistory, now },
+      );
+      assert.match(message, /PROFILES_ON_FOR_LOCAL_TESTS is given: .* Leave it out/);
+    }
+  });
+
+  it('refuse profiles switched on in the code while the documents in force do not allow it, and say why', () => {
+    // The documents in force in this checkout are drafts that do not describe profiles.
+    const message = refusedWith(valid, { on: true, history: documentHistory, now });
+    assert.match(
+      message,
+      /profiles are switched on \(PROFILES_ON in [^)]*\), and terms \S+ is a draft/,
+    );
+    assert.match(message, /privacyNotice \S+ does not describe profiles/);
+  });
+
+  it('accept profiles switched on once the documents in force are published, in effect and describe them', () => {
+    const published = (version) => ({
+      version,
+      effectiveDate: '2027-01-15',
+      fingerprint: 'f'.repeat(64),
+      kind: 'change',
+      whatChanged: 'site.terms.changeLog.first',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+      adds: ['profiles'],
+    });
+    const history = {
+      ...documentHistory,
+      terms: [...documentHistory.terms, published('2027-01-01')],
+      privacyNotice: [...documentHistory.privacyNotice, published('2027-01-02')],
+    };
+    assert.doesNotThrow(() => readSettings(valid, { on: true, history, now }));
+    // Not before the day they take effect.
+    const early = refusedWith(valid, { on: true, history, now: new Date('2027-01-10T00:00:00Z') });
+    assert.match(early, /takes effect on 2027-01-15, after 2027-01-10/);
+    // And off, the switch asks nothing of the documents.
+    assert.doesNotThrow(() => readSettings(valid, { on: false, history: documentHistory, now }));
+  });
+});
 
 describe('the deployment settings', () => {
   it('derive every address from the one domain', () => {

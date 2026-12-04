@@ -39,20 +39,33 @@ step.
 Each call returns `Promise<ApiResult<...>>` with the type shown. The input and
 answer types come from `@app/contract`.
 
-| Call                                    | Route                                 | Session    | Answer            | Failure codes to handle                                                             |
-| --------------------------------------- | ------------------------------------- | ---------- | ----------------- | ----------------------------------------------------------------------------------- |
-| `getConfig()`                           | `GET /v1/config`                      | no         | `ConfigResponse`  | none of its own                                                                     |
-| `getHealth()`                           | `GET /v1/health`                      | no         | `HealthResponse`  | none of its own                                                                     |
-| `checkInvitation({ invitationCode })`   | `POST /v1/invitations/check`          | no         | `EmptyResponse`   | `invitation_not_valid`, `too_many_requests`, `invalid_request`                      |
-| `requestSignInCode({ email, signUp? })` | `POST /v1/sign-in/codes`              | no         | `EmptyResponse`   | `too_many_requests`, `invalid_request`                                              |
-| `verifySignInCode({ email, code })`     | `POST /v1/sign-in/sessions`           | starts one | `SessionResponse` | `code_not_accepted`, `invitation_not_valid`, `too_many_requests`, `invalid_request` |
-| `signOut()`                             | `DELETE /v1/sign-in/sessions/current` | needed     | `EmptyResponse`   | `sign_in_required`                                                                  |
-| `getAccount()`                          | `GET /v1/account`                     | needed     | `AccountResponse` | `sign_in_required`                                                                  |
-| `requestAccountDeletionCode()`          | `POST /v1/account/deletion-codes`     | needed     | `EmptyResponse`   | `sign_in_required`, `too_many_requests`                                             |
-| `deleteAccount({ code })`               | `DELETE /v1/account`                  | needed     | `EmptyResponse`   | `sign_in_required`, `code_not_accepted`, `invalid_request`                          |
+| Call                                    | Route                                 | Session    | Answer               | Failure codes to handle                                                             |
+| --------------------------------------- | ------------------------------------- | ---------- | -------------------- | ----------------------------------------------------------------------------------- |
+| `getConfig()`                           | `GET /v1/config`                      | no         | `ConfigResponse`     | none of its own                                                                     |
+| `getHealth()`                           | `GET /v1/health`                      | no         | `HealthResponse`     | none of its own                                                                     |
+| `checkInvitation({ invitationCode })`   | `POST /v1/invitations/check`          | no         | `EmptyResponse`      | `invitation_not_valid`, `too_many_requests`, `invalid_request`                      |
+| `requestSignInCode({ email, signUp? })` | `POST /v1/sign-in/codes`              | no         | `EmptyResponse`      | `too_many_requests`, `invalid_request`                                              |
+| `verifySignInCode({ email, code })`     | `POST /v1/sign-in/sessions`           | starts one | `SessionResponse`    | `code_not_accepted`, `invitation_not_valid`, `too_many_requests`, `invalid_request` |
+| `signOut()`                             | `DELETE /v1/sign-in/sessions/current` | needed     | `EmptyResponse`      | `sign_in_required`                                                                  |
+| `getAccount()`                          | `GET /v1/account`                     | needed     | `AccountResponse`    | `sign_in_required`                                                                  |
+| `requestAccountDeletionCode()`          | `POST /v1/account/deletion-codes`     | needed     | `EmptyResponse`      | `sign_in_required`, `too_many_requests`                                             |
+| `deleteAccount({ code })`               | `DELETE /v1/account`                  | needed     | `EmptyResponse`      | `sign_in_required`, `code_not_accepted`, `invalid_request`                          |
+| `getProfile()`                          | `GET /v1/profile`                     | needed     | `OwnProfileResponse` | `sign_in_required`, `too_many_requests`                                             |
+| `saveProfile(input)`                    | `PUT /v1/profile`                     | needed     | `Profile`            | `sign_in_required`, `invalid_request`, `not_available`, `too_many_requests`         |
+| `deleteProfile()`                       | `DELETE /v1/profile`                  | needed     | `EmptyResponse`      | `sign_in_required`                                                                  |
+| `getMembers()`                          | `GET /v1/members`                     | needed     | `MembersResponse`    | `sign_in_required`, `not_available`, `too_many_requests`                            |
+| `getMember(profileId)`                  | `GET /v1/members/{profileId}`         | needed     | `Profile`            | `sign_in_required`, `not_found`, `not_available`, `too_many_requests`               |
 
 Every call can also fail with `update_required`, `client_identification_required`,
 `internal_error` and the three client failure codes.
+
+`getMember` puts the id into the path encoded, `.` included, so an id can
+never lead the request to another path. An id that is empty, `.` or `..`
+names another path however it is encoded, so the client refuses it before
+sending anything, by throwing: check it with `isPathParameterValue` from
+`@app/contract` first and treat it as not found, as the profile screen
+does. `not_available` from a profile call
+means profiles are switched off: drop the profile controls and go home.
 
 `requestSignInCode` succeeds whether or not a code is sent: the API gives the
 same answer for every address. Show the code screen either way.

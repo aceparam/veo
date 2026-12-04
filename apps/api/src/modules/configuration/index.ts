@@ -1,6 +1,7 @@
 import type { Documents, FeatureFlags, MinimumVersions } from '@app/contract';
 import {
   documentVersionSchema,
+  FEATURE_PROFILES,
   emailAddressSchema,
   featureFlagsSchema,
   versionSchema,
@@ -79,6 +80,16 @@ export interface Configuration {
    * when none is configured: sign-up is then unavailable.
    */
   readonly documents: Documents | null;
+  /**
+   * True only when `PROFILES_ON_FOR_LOCAL_TESTS` is `yes`: profiles are on
+   * for this run although `PROFILES_ON` in the code is off, and whatever the
+   * documents say. It exists for the member app's integration test, which
+   * starts the real API on this machine. It is refused with any sender but
+   * the development one, which is itself refused unless the service listens
+   * on this machine alone, so no deployment can be started with it: the
+   * container image listens on every address and sends real email.
+   */
+  readonly profilesOnForLocalTests: boolean;
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -211,6 +222,13 @@ const environmentSchema = z.object({
         json = undefined;
       }
       const flags = featureFlagsSchema.safeParse(json);
+      if (flags.success && Object.hasOwn(flags.data, FEATURE_PROFILES)) {
+        context.addIssue({
+          code: 'custom',
+          message: `must be a JSON object of flag names that does not name "${FEATURE_PROFILES}": that switch is PROFILES_ON in the code, which the service reports itself`,
+        });
+        return z.NEVER;
+      }
       if (flags.success) return flags.data;
       context.addIssue({
         code: 'custom',
@@ -270,6 +288,10 @@ const environmentSchema = z.object({
   DOCUMENT_PRIVACY_NOTICE_VERSION: documentVersion().optional(),
   DOCUMENT_PRIVACY_NOTICE_URL: documentAddress().optional(),
   DOCUMENT_AGE_DECLARATION_VERSION: documentVersion().optional(),
+  // Test-only: see `Configuration.profilesOnForLocalTests`.
+  PROFILES_ON_FOR_LOCAL_TESTS: z
+    .enum(['yes', 'no'], { error: 'must be "yes" or "no", and is for tests on this machine only' })
+    .optional(),
   // Not settings of this service: Node and the database driver read these
   // two themselves. They are looked at so that a real sender can refuse them.
   NODE_TLS_REJECT_UNAUTHORIZED: z.string().optional(),
@@ -356,6 +378,16 @@ function problemsBetween(values: z.infer<typeof environmentSchema>): Configurati
         problem: `is required when ${when}: without it every caller would share one limit`,
       });
     }
+  }
+
+  // Profiles switched on for a test, past the code's switch and the
+  // documents: only with the sender that sends nothing, which the rules above
+  // already allow only while the service listens on this machine alone.
+  if (values.PROFILES_ON_FOR_LOCAL_TESTS === 'yes' && (realSender || reachable)) {
+    problems.push({
+      variable: 'PROFILES_ON_FOR_LOCAL_TESTS',
+      problem: `must not be "yes" when ${realSender ? WITH_A_REAL_SENDER : NOT_ON_A_REACHABLE_ADDRESS}: it switches profiles on whatever the documents in force say, for tests on this machine only`,
+    });
   }
 
   if (values.EMAIL_SENDER === 'resend') {
@@ -516,6 +548,7 @@ export function loadConfiguration(environment: Environment): Configuration {
     contact: { email: values.CONTACT_EMAIL, replyDays: values.CONTACT_REPLY_DAYS },
     productName: values.PRODUCT_NAME ?? null,
     documents: documentsOf(values),
+    profilesOnForLocalTests: values.PROFILES_ON_FOR_LOCAL_TESTS === 'yes',
   };
 }
 

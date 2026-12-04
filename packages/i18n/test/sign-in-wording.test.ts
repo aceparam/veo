@@ -174,7 +174,20 @@ describe('wording for sign-in, the account and the emails', () => {
       'member.updateRequired.action.android',
       'member.updateRequired.action.ios',
     ];
-    const added = keys.filter((key) => key.startsWith('member.') && !before.includes(key));
+    // Added later, with profiles (add-member-profiles): its screens and the
+    // links to them, held by the member app's own tests.
+    const profiles = (key: string) =>
+      /^member\.(profile|members|memberProfile)\./.test(key) ||
+      [
+        'member.home.profile',
+        'member.home.members',
+        'member.account.profile',
+        'member.account.agreements.profileShownToMembers',
+        'member.account.agreements.profileWhen',
+      ].includes(key);
+    const added = keys.filter(
+      (key) => key.startsWith('member.') && !before.includes(key) && !profiles(key),
+    );
     expect(added.sort()).toEqual([...screenKeys].sort());
   });
 

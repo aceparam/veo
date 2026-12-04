@@ -65,6 +65,17 @@ test.describe('the member web export', () => {
     expect(searched).toContain('site.terms.promises.plain');
   });
 
+  test('does not carry the polyfill of Intl.Segmenter, which only the Android and iOS builds load', () => {
+    // Browsers have Intl.Segmenter; Hermes does not (task 1.3 of
+    // add-member-profiles). `src/forms/countGraphemes.ts` loads the polyfill
+    // and `countGraphemes.web.ts`, which the web export takes, does not. The
+    // polyfill carries the list of locales it supports, which nothing else
+    // in the app does.
+    for (const signature of ['"ady-JO"', 'intl-segmenter']) {
+      expect(containing(signature), signature).toEqual([]);
+    }
+  });
+
   test('does not carry the facts the notice is written from, either', () => {
     // The names of the notice's facts and of its inventory are identifiers
     // of `@app/i18n/facts`, which no screen uses.

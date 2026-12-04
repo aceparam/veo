@@ -1,8 +1,16 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
-import type { StubApi } from './api';
-import { answers, correctCode, invitationCode, memberAccount, stubApi } from './api';
+import type { StubApi, StubApiOptions } from './api';
+import {
+  answers,
+  correctCode,
+  invitationCode,
+  memberAccount,
+  otherProfiles,
+  ownProfileId,
+  stubApi,
+} from './api';
 import { responsibleName, t } from './wording';
 
 /**
@@ -16,6 +24,8 @@ export interface ScreenState {
   readonly testId: string;
   /** Whether the person has a session when the page opens. */
   readonly signedIn: boolean;
+  /** What else the stand-in for the API starts with: profiles on, profiles held. */
+  readonly stub?: Omit<StubApiOptions, 'signedIn'>;
   /** Changes what the API answers, before the page opens. */
   readonly arrange?: (api: StubApi) => void;
   /** The address the page is opened at. */
@@ -425,11 +435,262 @@ export const signInScreenStates: readonly ScreenState[] = [
   },
 ];
 
+// ── Profiles (add-member-profiles) ─────────────────────────────────────────
+
+/** The own profile some states start with. Made up. */
+export const ownProfile = { id: ownProfileId, displayName: 'Asha Rao', role: 'Engineer' };
+const profilesOn = { profilesOn: true, others: otherProfiles } as const;
+
+export const profileField = (
+  page: Page,
+  key: 'displayName' | 'formerEmployer' | 'role' | 'yearLeft',
+) => field(page, t(`member.profile.${key}.label`));
+export const agreementBox = (page: Page): Locator =>
+  page.getByRole('checkbox', { name: t('member.profile.agreement.label'), exact: true });
+
+const profileText = (
+  extra: {
+    nameError?: string;
+    agreement?: boolean;
+    agreementError?: string;
+    notice?: string;
+    stored?: boolean;
+    confirming?: boolean;
+  } = {},
+) => [
+  t('member.profile.title'),
+  t('member.profile.whoSees'),
+  t('member.profile.onlyName'),
+  t('member.profile.notChecked'),
+  t('member.profile.displayName.label'),
+  t('member.profile.displayName.advice'),
+  ...(extra.nameError ? [extra.nameError] : []),
+  t('member.profile.formerEmployer.label'),
+  t('member.profile.optional'),
+  t('member.profile.role.label'),
+  t('member.profile.optional'),
+  t('member.profile.yearLeft.label'),
+  t('member.profile.yearLeft.advice'),
+  ...(extra.agreement
+    ? [
+        t('member.profile.agreement.removedKept', { days: 180 }),
+        t('member.profile.agreement.rulesLink'),
+        t('member.profile.agreement.noticeLink'),
+        t('member.profile.agreement.label'),
+        ...(extra.agreementError ? [extra.agreementError] : []),
+      ]
+    : []),
+  ...(extra.notice ? [extra.notice] : []),
+  t('member.profile.save'),
+  ...(extra.stored && !extra.confirming ? [t('member.profile.delete')] : []),
+  ...(extra.confirming
+    ? [
+        t('member.profile.deleteConfirm.title'),
+        t('member.profile.deleteConfirm.body'),
+        t('member.profile.deleteConfirm.yes'),
+        t('member.profile.deleteConfirm.no'),
+      ]
+    : []),
+  t('member.profile.members'),
+  t('member.profile.home'),
+];
+
+/** What the list shows of `otherProfiles`, entry by entry. */
+const membersText = [
+  t('member.members.title'),
+  t('member.members.notChecked'),
+  t('member.members.count.many', { count: 3 }),
+  t('member.members.yourProfile'),
+  t('member.members.home'),
+  'Bina Shah',
+  'Example Bank',
+  t('member.members.entry.yearLeft', { year: 2019 }),
+  t('member.members.entry.notChecked'),
+  'Chetan Iyer',
+  t('member.members.entry.notChecked'),
+  'Deepa Nair',
+  'Example Steel',
+  t('member.members.entry.yearLeft', { year: 2021 }),
+  t('member.members.entry.notChecked'),
+];
+
+/** The screens added with profiles, while profiles are on. */
+export const profileScreens: readonly ScreenState[] = [
+  {
+    name: 'home, with profiles on',
+    testId: 'home-screen',
+    signedIn: true,
+    stub: profilesOn,
+    path: '/',
+    text: [
+      t('member.home.title'),
+      t('member.home.signedInAs', { email }),
+      t('member.home.body'),
+      t('member.home.profile'),
+      t('member.home.members'),
+      t('member.home.account'),
+    ],
+    announcement: t('member.home.title'),
+  },
+  {
+    name: 'account, with the agreement to show a profile',
+    testId: 'account-screen',
+    signedIn: true,
+    stub: { ...profilesOn, ownProfile },
+    path: '/account',
+    text: [
+      t('member.account.title'),
+      t('member.account.email'),
+      email,
+      t('member.account.joined', { date: joined }),
+      t('member.account.agreements.title'),
+      t('member.account.agreements.age18OrOver'),
+      t('member.account.agreements.when', { date: joined, version: '2026-11-age' }),
+      t('member.account.agreements.emailUse'),
+      t('member.account.agreements.when', { date: joined, version: '2026-11-privacy' }),
+      t('member.account.agreements.terms'),
+      t('member.account.agreements.when', { date: joined, version: '2026-11-terms' }),
+      t('member.account.agreements.profileShownToMembers'),
+      t('member.account.agreements.profileWhen', {
+        date: 'December 2, 2026',
+        terms: '2026-11-terms',
+        privacyNotice: '2026-11-privacy',
+      }),
+      ...documentLinksText,
+      t('member.account.contact', { contactAddress: 'help@example.com' }),
+      t('member.account.profile'),
+      t('member.account.home'),
+      t('member.account.signOut'),
+      t('member.account.delete'),
+    ],
+    announcement: t('member.account.title'),
+  },
+  {
+    name: 'your profile, the first time',
+    testId: 'profile-screen',
+    signedIn: true,
+    stub: profilesOn,
+    path: '/profile',
+    text: profileText({ agreement: true }),
+    announcement: t('member.profile.title'),
+  },
+  {
+    name: 'your profile, saved with nothing filled in',
+    testId: 'profile-screen',
+    signedIn: true,
+    stub: profilesOn,
+    path: '/profile',
+    steps: async (page) => {
+      await expect(page.getByTestId('profile-screen')).toBeVisible();
+      await press(page, button(page, t('member.profile.save')));
+    },
+    text: profileText({
+      nameError: t('member.profile.error.nameMissing'),
+      agreement: true,
+      agreementError: t('member.profile.agreement.missing'),
+    }),
+    announcement: `${t('member.profile.error.nameMissing')} ${t('member.profile.agreement.missing')}`,
+  },
+  {
+    name: 'your profile, saved',
+    testId: 'profile-screen',
+    signedIn: true,
+    stub: { ...profilesOn, ownProfile },
+    path: '/profile',
+    steps: async (page) => {
+      await expect(profileField(page, 'displayName')).toHaveValue(ownProfile.displayName);
+      await press(page, button(page, t('member.profile.save')));
+    },
+    text: profileText({ notice: t('member.profile.saved'), stored: true }),
+    announcement: t('member.profile.saved'),
+  },
+  {
+    name: 'your profile, asking before deleting',
+    testId: 'profile-screen',
+    signedIn: true,
+    stub: { ...profilesOn, ownProfile },
+    path: '/profile',
+    steps: async (page) => {
+      await press(page, button(page, t('member.profile.delete')));
+    },
+    text: profileText({ stored: true, confirming: true }),
+    announcement: `${t('member.profile.deleteConfirm.title')} ${t('member.profile.deleteConfirm.body')}`,
+  },
+  {
+    name: 'members',
+    testId: 'members-screen',
+    signedIn: true,
+    stub: profilesOn,
+    path: '/members',
+    text: membersText,
+    announcement: t('member.members.title'),
+  },
+  {
+    name: 'members, none yet',
+    testId: 'members-screen',
+    signedIn: true,
+    stub: { profilesOn: true },
+    path: '/members',
+    text: [
+      t('member.members.title'),
+      t('member.members.notChecked'),
+      t('member.members.empty'),
+      t('member.members.yourProfile'),
+      t('member.members.home'),
+    ],
+    announcement: t('member.members.title'),
+  },
+  {
+    name: 'one profile',
+    testId: 'member-profile-screen',
+    signedIn: true,
+    stub: profilesOn,
+    path: '/members',
+    steps: async (page) => {
+      await press(page, page.getByRole('link', { name: /^Deepa Nair/ }));
+    },
+    text: [
+      'Deepa Nair',
+      t('member.memberProfile.notChecked'),
+      t('member.memberProfile.formerEmployer'),
+      'Example Steel',
+      t('member.memberProfile.role'),
+      'Engineer',
+      t('member.memberProfile.yearLeft'),
+      '2021',
+      t('member.memberProfile.reportAdvice'),
+      t('member.memberProfile.report'),
+      t('member.memberProfile.reportAddress', { contactAddress: 'help@example.com' }),
+      t('member.memberProfile.list'),
+    ],
+    announcement: 'Deepa Nair',
+  },
+  {
+    name: 'one profile, not available',
+    testId: 'member-profile-not-available-screen',
+    signedIn: true,
+    stub: profilesOn,
+    path: '/members',
+    steps: async (page, api) => {
+      await expect(page.getByTestId('members-count')).toBeVisible();
+      api.removeProfile('p-1');
+      await press(page, page.getByRole('link', { name: /^Bina Shah/ }));
+    },
+    text: [
+      t('member.memberProfile.notAvailable.title'),
+      t('member.memberProfile.notAvailable.body'),
+      t('member.memberProfile.list'),
+    ],
+    announcement: t('member.memberProfile.notAvailable.title'),
+  },
+];
+
 /** Every state of every screen of the web app. */
 export const screens: readonly ScreenState[] = [
   ...shellScreens,
   ...signInScreens,
   ...signInScreenStates,
+  ...profileScreens,
 ];
 
 /** Waits until the screen is fully shown: its frame and every piece of its text. */
@@ -446,7 +707,7 @@ export async function expectScreenShown(page: Page, screen: ScreenState) {
  * address, takes the steps, and waits for the screen to be fully shown.
  */
 export async function openScreen(page: Page, screen: ScreenState): Promise<StubApi> {
-  const api = await stubApi(page, { signedIn: screen.signedIn });
+  const api = await stubApi(page, { ...screen.stub, signedIn: screen.signedIn });
   screen.arrange?.(api);
   await page.goto(screen.path);
   await screen.steps?.(page, api);

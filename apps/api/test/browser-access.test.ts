@@ -123,6 +123,7 @@ describe('a configured origin', () => {
       'delete',
       'get',
       'post',
+      'put',
     ]);
   });
 

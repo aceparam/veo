@@ -18,6 +18,7 @@ export const errorCodes = [
   'too_many_requests',
   'code_not_accepted',
   'invitation_not_valid',
+  'not_available',
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 export const errorCodeSchema = z.enum(errorCodes);
@@ -34,6 +35,8 @@ export const errorStatus = {
   too_many_requests: 429,
   code_not_accepted: 400,
   invitation_not_valid: 400,
+  // A feature that is switched off: the route exists, and is not offered now.
+  not_available: 404,
 } as const satisfies Record<ErrorCode, number>;
 
 export function isErrorCode(value: unknown): value is ErrorCode {

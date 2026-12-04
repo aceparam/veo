@@ -259,26 +259,39 @@ describe('a route that needs a session', () => {
     (name) => routes[name].session === 'required',
   );
 
-  it('is each of sign-out, the account, the deletion code and deleting the account', () => {
+  it('is each of sign-out, the account, the deletion code, deleting the account and the five profile routes', () => {
     expect(memberRoutes.sort()).toEqual([
       'account',
       'deleteAccount',
+      'deleteProfile',
+      'member',
+      'members',
+      'profile',
       'requestAccountDeletionCode',
+      'saveProfile',
       'signOut',
     ]);
   });
 
-  it.each(memberRoutes)('%s answers 401 sign_in_required without one', async (name) => {
-    const testApp = createTestApp();
-    for (const client of [browser, androidApp]) {
-      const response = await call(testApp, name, {
-        client,
-        ...('request' in routes[name] ? { body: { code: '123456' } } : {}),
-      });
-      expect(response.headers.get('Cache-Control')).toBe('no-store');
-      expect(await refusal(response)).toEqual(SIGN_IN_REQUIRED);
-    }
-  });
+  it.each(memberRoutes)(
+    '%s answers 401 sign_in_required without one, whether profiles are on or off',
+    async (name) => {
+      for (const profilesOn of [false, true]) {
+        const testApp = createTestApp({ profilesOn });
+        for (const client of [browser, androidApp]) {
+          const response = await call(testApp, name, {
+            client,
+            ...('request' in routes[name] ? { body: { code: '123456' } } : {}),
+            ...(name === 'member'
+              ? { params: { profileId: '00000000-0000-4000-8000-000000000000' } }
+              : {}),
+          });
+          expect(response.headers.get('Cache-Control')).toBe('no-store');
+          expect(await refusal(response)).toEqual(SIGN_IN_REQUIRED);
+        }
+      }
+    },
+  );
 
   it('answers the same 401 for a session that is missing, unknown, malformed, ended, expired or carried the wrong way', async () => {
     const testApp = createTestApp();
@@ -635,12 +648,14 @@ describe('a request that changes something', () => {
     (name) => routes[name].method !== 'GET',
   );
 
-  it('is each of the six routes that are not a GET', () => {
+  it('is each of the eight routes that are not a GET', () => {
     expect(changing.sort()).toEqual([
       'checkInvitation',
       'deleteAccount',
+      'deleteProfile',
       'requestAccountDeletionCode',
       'requestSignInCode',
+      'saveProfile',
       'signOut',
       'verifySignInCode',
     ]);

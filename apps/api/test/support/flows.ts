@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import type { AccountResponse, RouteName } from '@app/contract';
-import { routes } from '@app/contract';
+import { fillPath, routes } from '@app/contract';
 
 import { createInvitations } from '../../src/modules/invitations/index.ts';
 import type { EmailMessage } from '../../src/modules/sign-in/index.ts';
@@ -47,6 +47,8 @@ export interface CallOptions {
    * one test never reach another. `null` leaves it unknown.
    */
   readonly network?: string | null;
+  /** The values of the path's parameters, such as `{ profileId }`. */
+  readonly params?: Readonly<Record<string, string>>;
 }
 
 /** Calls one route of the contract by name. */
@@ -58,7 +60,7 @@ export async function call(
   const route = routes[name];
   const network =
     options.network === undefined ? `test-${randomBytes(6).toString('hex')}` : options.network;
-  return testApp.app.request(route.path, {
+  return testApp.app.request(fillPath(route.path, options.params), {
     method: route.method,
     headers: {
       ...(options.client ?? browser),

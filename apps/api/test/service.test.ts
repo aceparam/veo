@@ -41,7 +41,8 @@ describe('the running service with its database up', () => {
       ok: true,
       data: {
         minimumVersions: { android: '1.4.0', ios: '1.2.0' },
-        featureFlags: { newHome: true, groupChat: false },
+        // The profiles flag is the switch in the code, off (add-member-profiles).
+        featureFlags: { newHome: true, groupChat: false, profiles: false },
       },
     });
   });

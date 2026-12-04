@@ -711,6 +711,18 @@ describe('members:notify', () => {
       expect(await rows()).toEqual([]);
     });
 
+    it('sends a version that asks only members with a profile to agree again in the app', async () => {
+      const testApp = createTestApp();
+      await members(testApp, 1);
+      const sender = createTestEmailSender();
+      const result = await notify(testApp, sender, [...CHANGE, '--confirmed'], undefined, {
+        versions: { ...CONFIGURED, terms: '2026-12-07' },
+      });
+      expect(result.complaints).toEqual([]);
+      expect(result.exitCode).toBe(0);
+      expect(sender.sent).toHaveLength(1);
+    });
+
     it('refuses where the service is configured with no versions', async () => {
       const testApp = createTestApp();
       const result = await notify(testApp, null, [...CHANGE, '--dry-run'], undefined, {
@@ -999,6 +1011,7 @@ describe('the wording of each notice', () => {
       whatHappened: 'a copy of the database was left where others could read it.',
       whatWeAreDoing: 'We have removed it and are finding out who opened it.',
     },
+    { kind: 'rules-reminder', date: '2027-03-01' },
   ];
 
   it('has one for every kind', () => {
@@ -1114,7 +1127,7 @@ describe('the wording of each notice', () => {
   });
 
   it('says what the privacy notice promises after a breach: what happened, what it may mean, what we do, what you can do', () => {
-    const breach = requests.at(-1) as NoticeRequest;
+    const breach = requests.find((request) => request.kind === 'breach') as NoticeRequest;
     const { text } = renderNotice(breach, context);
     for (const heading of [
       'What happened',
@@ -1151,7 +1164,7 @@ describe('the wording of each notice', () => {
   });
 
   it('words the breach notice for a former member: what the closed-account record holds, and no account to delete', () => {
-    const breach = requests.at(-1) as NoticeRequest;
+    const breach = requests.find((request) => request.kind === 'breach') as NoticeRequest;
     const { subject, text } = renderNotice(breach, context, 'formerMember');
     const member = renderNotice(breach, context);
     expect(subject).toBe(member.subject);
@@ -1193,5 +1206,84 @@ describe('the wording of each notice', () => {
       expect(problem).not.toContain(bad);
     }
     expect(noticeTextProblem('Plot 12/3, Example Road, Example City.', 'postalAddress')).toBeNull();
+  });
+});
+
+describe('the reminder of the rules for profiles (add-member-profiles)', () => {
+  const REMINDER = ['--kind', 'rules-reminder', '--date', '2026-12-01'];
+  const withProfiles = (on: boolean): NoticeSettings => ({
+    ...settingsWith(createTestEmailSender()),
+    profilesOn: on,
+  });
+
+  it('says the three things the spec names, and links to both documents', () => {
+    const { subject, text } = renderNotice({ kind: 'rules-reminder', date: '2027-03-01' }, context);
+    expect(subject).toBe('A reminder of the rules for profiles');
+    const paragraphs = text.split('\n\n');
+    expect(paragraphs).toContain(noticesEn['notice.rulesReminder.consequences']);
+    expect(noticesEn['notice.rulesReminder.consequences']).toMatch(/remove it/);
+    expect(noticesEn['notice.rulesReminder.consequences']).toMatch(/suspend the account/);
+    expect(paragraphs).toContain(noticesEn['notice.rulesReminder.offences']);
+    expect(noticesEn['notice.rulesReminder.offences']).toMatch(
+      /offences .* report them to the authorities/,
+    );
+    expect(paragraphs).toContain(
+      `You can read the terms at ${TEST_DOCUMENTS.terms.url} and the privacy notice, which says what we do with a profile, at ${TEST_DOCUMENTS.privacyNotice.url}`,
+    );
+  });
+
+  it('is refused while profiles are off, though its dry run shows it', async () => {
+    const testApp = createTestApp();
+    await members(testApp, 2);
+    const run = (args: readonly string[]) =>
+      runCommand(testApp, ['members:notify', ...args], undefined, { notices: withProfiles(false) });
+    const refused = await run([...REMINDER, '--confirmed']);
+    expect(refused.exitCode).toBe(1);
+    expect(refused.complaints.join('\n')).toMatch(/^Profiles are off .* Nothing was sent\./);
+    const dry = await run([...REMINDER, '--dry-run']);
+    expect(dry.exitCode).toBe(0);
+    expect(dry.printed).toContain('Subject: A reminder of the rules for profiles');
+    expect(dry.printed).toContain(
+      'Profiles are off (PROFILES_ON): a real run of this reminder is refused.',
+    );
+    expect(await db.execute(sql`select * from member_notice`)).toMatchObject({ rows: [] });
+  });
+
+  it('goes to every member, suspended ones included, once per round, while profiles are on', async () => {
+    const testApp = createTestApp();
+    const addresses = await members(testApp, 3, 1);
+    const notices = withProfiles(true);
+    const sender = notices.sender as TestEmailSender;
+    const run = (args: readonly string[]) =>
+      runCommand(testApp, ['members:notify', ...args], undefined, { notices });
+    const sent = await run([...REMINDER, '--confirmed']);
+    expect(sent.exitCode, sent.complaints.join('\n')).toBe(0);
+    expect(sender.sent.map((email) => email.to).sort()).toEqual([...addresses].sort());
+    const again = await run([...REMINDER, '--confirmed']);
+    expect(again.printed).toContain(
+      'Nothing to send: every member this notice is for has been sent it.',
+    );
+    expect(sender.sent).toHaveLength(3);
+    // The record holds the kind and the date, and no address.
+    const recordLine = sent.printed.find((line) => line.includes('member_notice_run')) ?? '';
+    expect(JSON.parse(recordLine)).toMatchObject({ kind: 'rules-reminder', date: '2026-12-01' });
+    for (const address of addresses) expect(sent.printed.join('\n')).not.toContain(address);
+  });
+
+  it('takes a date of today or earlier, and nothing else', async () => {
+    const testApp = createTestApp();
+    const run = (args: readonly string[]) =>
+      runCommand(testApp, ['members:notify', ...args], undefined, { notices: withProfiles(true) });
+    expect((await run(['--kind', 'rules-reminder', '--dry-run'])).complaints.join('')).toMatch(
+      /needs --date/,
+    );
+    expect(
+      (await run(['--kind', 'rules-reminder', '--date', '2099-01-01', '--dry-run'])).complaints,
+    ).toEqual([
+      '--date is the day this round of reminders began, today or earlier. Nothing was sent.',
+    ]);
+    expect((await run([...REMINDER, '--sooner', 'law', '--dry-run'])).complaints.join('')).toMatch(
+      /does not take --sooner/,
+    );
   });
 });

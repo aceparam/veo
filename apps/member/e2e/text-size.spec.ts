@@ -80,7 +80,7 @@ async function openAt(page: Page, screen: ScreenState, rootFontSize: string | nu
       document.addEventListener('DOMContentLoaded', apply);
     }, rootFontSize);
   }
-  const api = await stubApi(page, { signedIn: screen.signedIn });
+  const api = await stubApi(page, { ...screen.stub, signedIn: screen.signedIn });
   screen.arrange?.(api);
   await page.goto(screen.path);
   await screen.steps?.(page, api);

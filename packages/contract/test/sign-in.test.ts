@@ -269,9 +269,32 @@ describe('an account', () => {
   it('holds the email address, the date of joining and the three agreements', () => {
     expect(accountResponseSchema.parse(account)).toEqual(account);
     expect(agreementKinds).toEqual(['age18OrOver', 'emailUse', 'terms']);
+    // The three given at sign-up, and the agreement to show a profile, which
+    // is there only while the member has one (add-member-profiles).
     expect(Object.keys(accountResponseSchema.shape.agreements.shape).sort()).toEqual(
-      [...agreementKinds].sort(),
+      [...agreementKinds, 'profileShownToMembers'].sort(),
     );
+  });
+
+  it('lists the agreement to show a profile while there is one, with both versions and when', () => {
+    const agreed = {
+      ...account,
+      agreements: {
+        ...account.agreements,
+        profileShownToMembers: {
+          terms: '2026-12-01',
+          privacyNotice: '2026-12-02',
+          acceptedAt: '2026-12-02T10:00:00.000Z',
+        },
+      },
+    };
+    expect(accountResponseSchema.parse(agreed)).toEqual(agreed);
+    expect(
+      accountResponseSchema.safeParse({
+        ...account,
+        agreements: { ...account.agreements, profileShownToMembers: { terms: '1' } },
+      }).success,
+    ).toBe(false);
   });
 
   it('is read leniently: what a newer server adds is dropped', () => {
@@ -328,7 +351,11 @@ describe('the documents in the configuration', () => {
 });
 
 describe('the sign-in and account routes', () => {
-  const definitions: Record<string, RouteDefinition> = routes;
+  // The profile routes of add-member-profiles are held in test/profile.test.ts.
+  const profileRoutes = new Set(['profile', 'saveProfile', 'deleteProfile', 'members', 'member']);
+  const definitions: Record<string, RouteDefinition> = Object.fromEntries(
+    Object.entries(routes).filter(([name]) => !profileRoutes.has(name)),
+  );
 
   it('are the seven the design names, each at its method and path', () => {
     expect(

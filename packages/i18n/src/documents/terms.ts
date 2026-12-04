@@ -1,9 +1,12 @@
-import type { DocumentMessageKey } from './catalogues.ts';
 import type { FactId } from '../facts/deployment-facts.ts';
+import type { NoticeAddition } from '../facts/types.ts';
+import type { DocumentMessageKey } from './catalogues.ts';
 import { readDocumentDetails } from './details.ts';
 import type { Block, RenderedDocument, RenderedSection, RenderOptions } from './rendering.ts';
 import { Rendering, sourcesFor } from './rendering.ts';
 import type { StatedNumberName } from './stated-numbers.ts';
+import type { DocumentHistory } from './versions.ts';
+import { currentVersion, documentHistory, versionCovers } from './versions.ts';
 
 /**
  * The terms: which sections they have, in which order, and what each is
@@ -14,11 +17,12 @@ import type { StatedNumberName } from './stated-numbers.ts';
  * lists, in its order. The terms ask for no consent to any use of personal
  * data: only `yourData` speaks of it, and it points to the privacy notice.
  */
-export const termsSectionIds = [
+const allSectionIds = [
   'whoWeAre',
   'whatThisIs',
   'whoCanJoin',
   'yourAccount',
+  'profiles',
   'whatYouMustNotDo',
   'suspending',
   'leaving',
@@ -30,7 +34,34 @@ export const termsSectionIds = [
   'yourData',
   'law',
 ] as const;
-export type TermsSectionId = (typeof termsSectionIds)[number];
+export type TermsSectionId = (typeof allSectionIds)[number];
+
+/**
+ * The sections a later version adds, by what it adds: none is in the terms
+ * until a version says it adds that (decision 7 of `add-member-profiles`).
+ */
+const laterSections: Readonly<Partial<Record<TermsSectionId, NoticeAddition>>> = {
+  profiles: 'profiles',
+};
+
+/** Whether the current version of the terms in a history describes profiles. */
+function termsCoverProfiles(history: DocumentHistory): boolean {
+  return versionCovers('terms', 'profiles', currentVersion('terms', history).version, history);
+}
+
+/** The sections of the current version of the terms in a history, in the order they are read. */
+export function termsSectionIdsAt(history: DocumentHistory = documentHistory): TermsSectionId[] {
+  return allSectionIds.filter((id) => {
+    const addition = laterSections[id];
+    return (
+      addition === undefined ||
+      versionCovers('terms', addition, currentVersion('terms', history).version, history)
+    );
+  });
+}
+
+/** The sections of the terms in force, in the order they are read. */
+export const termsSectionIds: readonly TermsSectionId[] = termsSectionIdsAt();
 
 /** Every deployment fact the terms' text depends on: how soon we reply, and nothing else. */
 export const termsFactIds = ['contact.replyTime'] as const satisfies readonly FactId[];
@@ -45,6 +76,20 @@ export const termsStatedNumbers = [
 ] as const satisfies readonly StatedNumberName[];
 
 /**
+ * The numbers the current version of the terms in a history states: those
+ * above, and from the version that adds profiles the hours within which a
+ * complaint about a profile is acknowledged and the days within which it is
+ * decided. The fingerprint covers these.
+ */
+export function termsStatedNumbersAt(
+  history: DocumentHistory = documentHistory,
+): readonly StatedNumberName[] {
+  return termsCoverProfiles(history)
+    ? [...termsStatedNumbers, 'grievanceAcknowledgeHours', 'grievanceDecisionDays']
+    : termsStatedNumbers;
+}
+
+/**
  * The terms, for a page to lay out. `settings` are the settings of the
  * build, as for `renderPrivacyNotice`.
  */
@@ -57,15 +102,22 @@ export function buildTerms(
   options: RenderOptions,
   details: ReturnType<typeof readDocumentDetails>,
 ): RenderedDocument<TermsSectionId> {
+  const sources = sourcesFor(options);
   const r = new Rendering(
     'terms',
-    { facts: termsFactIds, statedNumbers: termsStatedNumbers },
-    sourcesFor(options),
+    { facts: termsFactIds, statedNumbers: termsStatedNumbersAt(sources.history) },
+    sources,
     details,
     options.locale,
   );
   const say = (key: DocumentMessageKey, params?: Parameters<Rendering['say']>[1]) =>
     r.say(key, params);
+  // An entry that only a later version has, written with that version
+  // (`pending/` until it is published): not a key the compiler knows.
+  // `Rendering.say` refuses it while the catalogue does not have it.
+  const later = (key: string, params?: Parameters<Rendering['say']>[1]) =>
+    r.say(key as DocumentMessageKey, params);
+  const profiles = termsCoverProfiles(sources.history);
   const { responsibleName, responsibleCity, contactAddress } = details;
   const accountPage = say('member.account.title');
   const minimumAge = r.stated('minimumAge');
@@ -77,7 +129,7 @@ export function buildTerms(
     id,
     // The terms are one part: nothing in them is a summary or a list of detail.
     part: 'main',
-    heading: say(`site.terms.${id}.heading`),
+    heading: later(`site.terms.${id}.heading`),
     blocks,
   });
 
@@ -101,6 +153,41 @@ export function buildTerms(
     ]),
     section('whoCanJoin', [r.paragraph(say('site.terms.whoCanJoin.who', { minimumAge }))]),
     section('yourAccount', [r.paragraph(say('site.terms.yourAccount.one'))]),
+    // From the version that adds profiles (decision 12 of add-member-profiles).
+    ...(profiles
+      ? [
+          section('profiles', [
+            r.paragraph(later('site.terms.profiles.what'), later('site.terms.profiles.agreeing')),
+            r.paragraph(later('site.terms.profiles.lead')),
+            {
+              kind: 'list',
+              items: [
+                { text: later('site.terms.profiles.notSomeoneElse') },
+                { text: later('site.terms.profiles.notFalse') },
+                { text: later('site.terms.profiles.notAccusing') },
+                { text: later('site.terms.profiles.notContactDetails') },
+                { text: later('site.terms.profiles.notPrivate') },
+                { text: later('site.terms.profiles.notAbusive') },
+                { text: later('site.terms.profiles.notProhibited') },
+              ],
+            },
+            r.paragraph(later('site.terms.profiles.licence'), later('site.terms.profiles.noCopy')),
+            r.paragraph(later('site.terms.profiles.notChecked')),
+            r.paragraph(
+              later('site.terms.profiles.removal'),
+              later('site.terms.profiles.reminder'),
+            ),
+            r.paragraph(
+              later('site.terms.profiles.complaints', {
+                contactAddress,
+                responsibleName,
+                grievanceAcknowledgeHours: r.stated('grievanceAcknowledgeHours'),
+                grievanceDecisionDays: r.stated('grievanceDecisionDays'),
+              }),
+            ),
+          ]),
+        ]
+      : []),
     section('whatYouMustNotDo', [
       r.paragraph(say('site.terms.whatYouMustNotDo.lead')),
       {

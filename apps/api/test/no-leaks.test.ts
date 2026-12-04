@@ -32,6 +32,7 @@ import {
   codeIn,
   SESSION_COOKIE_NAME,
   sessionCookieOf,
+  signUp,
   signUpRequest,
 } from './support/flows.ts';
 import { codesPrinted, runCommand } from './support/operator.ts';
@@ -471,6 +472,220 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     } finally {
       await unreachable.close();
     }
+  });
+});
+
+describe('profile text', () => {
+  // add-member-profiles: "Profile text never reaches a log". Each value is
+  // distinctive, so finding a part of one anywhere is a leak.
+  const NAME = 'Leakmarker Displayname';
+  const ROLE = 'Leakmarker Role';
+  const AGREEMENT = {
+    terms: TEST_DOCUMENTS.terms.version,
+    privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+  };
+
+  it('appears in no log line and no refusal: not when saved, read or listed, not when refused, not when the database refuses it', async () => {
+    const testApp = createTestApp({ profilesOn: true });
+    const record = recorder(testApp);
+    const person = await signUp(testApp);
+    const saved = await record.call('saveProfile', {
+      client: person.client,
+      body: { displayName: NAME, formerEmployer: 'Leakmarker Employer', agreement: AGREEMENT },
+    });
+    expect(saved.status).toBe(200);
+    const { id } = (await saved.json()) as { id: string };
+    await record.call('members', { client: person.client });
+    await record.call('member', { client: person.client, params: { profileId: id } });
+    await record.call('profile', { client: person.client });
+
+    // Refused by the text rules: too long, hidden characters, a reserved name.
+    for (const body of [
+      { role: `${ROLE} ${'x'.repeat(80)}` },
+      { role: `${ROLE}\u202E` },
+      { displayName: `${NAME}\u2066`, role: `${ROLE}\u0000` },
+      { yearLeft: 'Leakmarker' },
+    ]) {
+      const refused = await record.call('saveProfile', { client: person.client, body });
+      expect(refused.status).toBe(400);
+    }
+
+    // Refused by the database, which repeats the row in its own message.
+    await db.execute(
+      sql`alter table profile add constraint forced_refusal check (false) not valid`,
+    );
+    try {
+      const failed = await record.call('saveProfile', {
+        client: person.client,
+        body: { role: ROLE },
+      });
+      expect(failed.status).toBe(500);
+      expect(await failed.json()).toMatchObject({ code: 'internal_error' });
+    } finally {
+      await db.execute(sql`alter table profile drop constraint forced_refusal`);
+    }
+    await testApp.settle();
+
+    const failures = testApp.logEntries().filter((entry) => entry.event === 'unhandled_error');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ reason: '23514' });
+    // The request log names the route as defined, never the profile's id.
+    const routesLogged = testApp.requestLogs().map((entry) => entry.route);
+    expect(routesLogged).toContain('/v1/members/:profileId');
+    for (const line of testApp.logLines) {
+      expect(line).not.toMatch(/leakmarker/i);
+      expect(line).not.toContain(id);
+      expect(line).not.toContain('params');
+    }
+    for (const answer of record.answers.filter((candidate) => candidate.status >= 400)) {
+      expect(answer.text, answer.name).not.toMatch(/leakmarker/i);
+      expect(answer.text, answer.name).not.toContain('profile"');
+    }
+  });
+});
+
+describe('the operator’s profile commands', () => {
+  // Task 2.6 of add-member-profiles: what they print, complain and ask
+  // holds nothing a profile says, and they log nothing. The member's email
+  // address is printed once, as where to send the email, and only when the
+  // command was given the profile's address instead.
+  const NAME = 'Leakmarker Displayname';
+  const AGREEMENT = {
+    terms: TEST_DOCUMENTS.terms.version,
+    privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+  };
+
+  it('print, complain, ask and log no profile text, and no address they were given', async () => {
+    const testApp = createTestApp({ profilesOn: true });
+    const people = [];
+    for (const suffix of ['one', 'two', 'three']) {
+      const person = await signUp(testApp);
+      const saved = await call(testApp, 'saveProfile', {
+        client: person.client,
+        body: {
+          displayName: `${NAME} ${suffix}`,
+          formerEmployer: 'Leakmarker Employer',
+          role: 'Leakmarker Role',
+          agreement: AGREEMENT,
+        },
+      });
+      expect(saved.status).toBe(200);
+      const { id } = (await saved.json()) as { id: string };
+      people.push({ person, id, address: `https://app.example.test/members/${id}` });
+    }
+    const [one, two, three] = people as [
+      (typeof people)[number],
+      (typeof people)[number],
+      (typeof people)[number],
+    ];
+    const logged = testApp.logLines.length;
+    const ok = [
+      await runCommand(
+        testApp,
+        ['profile:hide', '--reason', 'under-review', '--confirmed'],
+        one.person.email,
+      ),
+      await runCommand(testApp, ['profile:show', '--confirmed'], one.address),
+      await runCommand(
+        testApp,
+        ['profile:hide', '--reason', 'false-or-misleading', '--confirmed'],
+        one.address,
+      ),
+      await runCommand(
+        testApp,
+        ['profile:remove', '--reason', 'about-someone-else', '--confirmed'],
+        two.person.email,
+      ),
+      await runCommand(testApp, ['profile:delete', '--confirmed'], three.address),
+      await runCommand(testApp, ['members:count']),
+      await runCommand(testApp, ['data:purge']),
+      await runCommand(testApp, ['profiles:clear-agreements', '--confirmed']),
+    ];
+    const refused = [
+      await runCommand(
+        testApp,
+        ['profile:hide', '--reason', 'under-review', '--confirmed'],
+        one.person.email,
+      ),
+      await runCommand(
+        testApp,
+        ['profile:remove', '--reason', 'Leakmarker', '--confirmed'],
+        one.person.email,
+      ),
+      await runCommand(testApp, ['profile:remove', '--confirmed', one.address], one.address),
+      await runCommand(testApp, ['profile:delete', '--confirmed'], `${NAME} one`),
+      await runCommand(testApp, ['profile:show', '--confirmed'], two.address),
+      await runCommand(testApp, ['profile:show'], one.person.email),
+      await runCommand(testApp, ['profiles:clear-agreements', one.person.email]),
+    ];
+    expect(ok.map((result) => result.exitCode)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(refused.map((result) => result.exitCode)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+    for (const result of [...ok, ...refused]) {
+      const said = [...result.printed, ...result.complaints, ...result.asked].join('\n');
+      expect(said).not.toMatch(/leakmarker/i);
+      for (const { id } of people) expect(said).not.toContain(id);
+      // An address only as where to send the email, given a profile's address.
+      const addresses = said.match(/[^\s:]+@[^\s.]+\.[^\s]+/g) ?? [];
+      for (const address of addresses) {
+        expect([
+          TEST_CONTACT.email,
+          `${TEST_CONTACT.email}.`,
+          one.person.email,
+          three.person.email,
+        ]).toContain(address);
+      }
+    }
+    expect(ok[0]?.printed.join('\n')).not.toContain(one.person.email);
+    expect(ok[3]?.printed.join('\n')).not.toContain(two.person.email);
+    expect(ok[1]?.printed).toContain(`To: ${one.person.email}`);
+    expect(ok[4]?.printed).toContain(`To: ${three.person.email}`);
+    expect(testApp.logLines.length).toBe(logged);
+    // The copy kept of the removed profile is in its table and nowhere else.
+    const copies = await db.execute(sql`select display_name from removed_profile`);
+    expect(copies.rows).toEqual([{ display_name: `${NAME} two` }]);
+  });
+});
+
+describe('a profile made while its member’s profile is held hidden', () => {
+  // The security review of task 2.7: deleting a hidden profile and saving a
+  // new one keeps it hidden. Neither the answers, the logs nor the hold say
+  // anything the profile does, and the answers do not say it is hidden.
+  it('is answered as any save, and nothing it says reaches a log or the hold', async () => {
+    const testApp = createTestApp({ profilesOn: true });
+    const agreement = {
+      terms: TEST_DOCUMENTS.terms.version,
+      privacyNotice: TEST_DOCUMENTS.privacyNotice.version,
+    };
+    const person = await signUp(testApp);
+    const viewer = await signUp(testApp);
+    const body = { displayName: 'Quietmarker Name', role: 'Quietmarker Role', agreement };
+    expect((await call(testApp, 'saveProfile', { client: person.client, body })).status).toBe(200);
+    expect(
+      (
+        await runCommand(
+          testApp,
+          ['profile:hide', '--reason', 'under-review', '--confirmed'],
+          person.email,
+        )
+      ).exitCode,
+    ).toBe(0);
+    const logged = testApp.logLines.length;
+    expect((await call(testApp, 'deleteProfile', { client: person.client })).status).toBe(200);
+    const saved = await call(testApp, 'saveProfile', { client: person.client, body });
+    const answer = await saved.text();
+    expect(saved.status).toBe(200);
+    expect(answer).not.toMatch(/hidden|hold|review/i);
+    const { id } = JSON.parse(answer) as { id: string };
+    const one = await call(testApp, 'member', { client: viewer.client, params: { profileId: id } });
+    expect(one.status).toBe(404);
+    expect(await one.text()).not.toMatch(/quietmarker|hidden|hold/i);
+    const list = await call(testApp, 'members', { client: viewer.client });
+    expect(await list.text()).not.toMatch(/quietmarker/i);
+    const lines = testApp.logLines.slice(logged).join('\n');
+    expect(lines).not.toMatch(/quietmarker/i);
+    expect(lines).not.toContain(person.email);
+    const held = await db.execute(sql`select * from profile_hold`);
+    expect(JSON.stringify(held.rows)).not.toMatch(/quietmarker/i);
   });
 });
 

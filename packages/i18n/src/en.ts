@@ -24,6 +24,10 @@ export const en = {
   'member.home.body': 'We are getting {productName} ready. Please check back soon.',
   'member.home.signedInAs': 'You are signed in as {email}.',
   'member.home.account': 'Your account',
+  // Shown only while profiles are on (add-member-profiles). Plain links: no
+  // prompt to fill a profile in.
+  'member.home.profile': 'Your profile',
+  'member.home.members': 'Members',
 
   // Member app: start-up, while the app reads its configuration.
   'member.loading.label': 'Loading. Please wait.',
@@ -187,12 +191,112 @@ export const en = {
     'You agreed that {productName} may use your email address to create your account, to sign you in and to send you essential messages about your account.',
   'member.account.agreements.terms': 'You accepted the terms.',
   'member.account.agreements.when': 'On {date}. Version {version}.',
+  // The agreement to show a profile, while the member has one.
+  'member.account.agreements.profileShownToMembers':
+    'You agreed that every signed-in member may see your profile.',
+  'member.account.agreements.profileWhen':
+    'On {date}. Terms version {terms}, privacy notice version {privacyNotice}.',
+  'member.account.profile': 'Your profile',
   // How a signed-in person reaches us, and asks for a copy of what we hold.
   'member.account.contact':
     'To get a copy of what we hold about you, or to ask a question, write to us at {contactAddress}.',
   'member.account.signOut': 'Sign out',
   'member.account.delete': 'Delete your account',
   'member.account.home': 'Back to home',
+
+  // Member app: the member's own profile (add-member-profiles). Who sees it
+  // is said before anything is typed; every field but the name is optional
+  // and starts empty; the box starts unticked. Each message about a field
+  // says what to do, and never repeats what was typed.
+  'member.profile.title': 'Your profile',
+  'member.profile.loading': 'Loading your profile.',
+  'member.profile.retry': 'Try again',
+  'member.profile.whoSees':
+    'Every signed-in member of {productName} can see what you save here. Nobody who is not signed in can.',
+  'member.profile.onlyName': 'Only a name is needed. Everything else is optional.',
+  'member.profile.notChecked': 'Nobody checks what you write, and other members are told so.',
+  'member.profile.optional': 'Optional.',
+  'member.profile.displayName.label': 'Name',
+  'member.profile.displayName.advice': 'The name the other members know you by.',
+  'member.profile.formerEmployer.label': 'Former employer',
+  'member.profile.role.label': 'Role',
+  'member.profile.yearLeft.label': 'Year you left',
+  'member.profile.yearLeft.advice': 'Optional. Four digits, such as 2019.',
+  // The agreement a member gives before their first profile is saved. It is
+  // recorded with the versions of the terms and the privacy notice in force,
+  // and covers the rules and the storing (the legal and compliance reviews
+  // of task 4.2 of add-member-profiles). Before the box: the copy kept of a
+  // removed profile, and links to the two documents, which open at their
+  // pages (the sections on profiles are published with them).
+  'member.profile.agreement.removedKept':
+    'If we remove a profile because it breaks the terms, or because a court or an authority orders it, we keep a copy for {days} days that only we can read, and then delete it.',
+  'member.profile.agreement.rulesLink': 'The rules for profiles, in the terms',
+  'member.profile.agreement.noticeLink': 'What we do with your profile, in the privacy notice',
+  'member.profile.agreement.label':
+    'I agree to the rules for profiles in the terms, and that {productName} may store my profile and show it to every signed-in member, as the privacy notice says.',
+  'member.profile.agreement.missing':
+    'Tick this box to let other members see your profile. We cannot save it without your agreement.',
+  // The service asked for the agreement again: a new version of the
+  // documents needs it, or it was given to versions no longer in force.
+  'member.profile.agreement.again':
+    'The terms or the privacy notice have changed. Please read them and tick the box before saving again.',
+  'member.profile.error.nameMissing': 'Enter the name the other members know you by.',
+  'member.profile.error.tooLong': 'Use at most {max} characters.',
+  'member.profile.error.notAllowedCharacter':
+    'Remove the character that is not allowed. Characters that hide text or change its direction cannot be used.',
+  'member.profile.error.tooManyMarks': 'One letter carries too many accents or marks.',
+  'member.profile.error.noLetter': 'The name needs at least one letter or digit.',
+  'member.profile.error.reserved':
+    'Choose another name. This one could be mistaken for {productName} itself.',
+  'member.profile.error.year': 'Enter a year from {earliest} to {latest}, as four digits.',
+  // The service refused a field for a reason the app did not foresee.
+  'member.profile.error.field': 'This was not accepted. Check it and try again.',
+  'member.profile.save': 'Save my profile',
+  'member.profile.saved': 'Saved. Other members now see your profile as it is.',
+  // The service has not said which documents are current, so no agreement can be given.
+  'member.profile.cannotSave': 'We cannot save profiles at the moment. Please try again later.',
+  'member.profile.delete': 'Delete my profile',
+  'member.profile.deleteConfirm.title': 'Delete your profile?',
+  'member.profile.deleteConfirm.body':
+    'Your profile and your agreement to show it are removed straight away, and no other member can see it. Your account stays, and you can create a new profile later.',
+  'member.profile.deleteConfirm.yes': 'Yes, delete my profile',
+  'member.profile.deleteConfirm.no': 'Keep my profile',
+  'member.profile.deleted': 'Deleted. Your profile is gone, and your account stays.',
+  'member.profile.members': 'See the members',
+  'member.profile.home': 'Back to home',
+
+  // Member app: the members list. Every entry says it is not checked.
+  'member.members.title': 'Members',
+  'member.members.loading': 'Loading the members.',
+  'member.members.notChecked': 'Each profile is written by the member and not checked by anyone.',
+  'member.members.count.one': '1 member has a profile.',
+  'member.members.count.many': '{count} members have a profile.',
+  'member.members.empty': 'No member has a profile yet.',
+  'member.members.entry.yearLeft': 'Left in {year}',
+  'member.members.entry.notChecked': 'Written by the member, not checked.',
+  'member.members.retry': 'Try again',
+  'member.members.yourProfile': 'Your profile',
+  'member.members.home': 'Back to home',
+
+  // Member app: one member's profile. "Not available" is one message for a
+  // profile that was deleted, hidden or removed, or an address that is not
+  // one, so it cannot tell which.
+  'member.memberProfile.loading': 'Loading the profile.',
+  'member.memberProfile.notChecked': 'Written by the member. Nobody has checked it.',
+  'member.memberProfile.formerEmployer': 'Former employer',
+  'member.memberProfile.role': 'Role',
+  'member.memberProfile.yearLeft': 'Year left',
+  'member.memberProfile.reportAdvice':
+    'If this profile breaks the terms, for example because it is about someone else, tell us. Your email app opens a message to us holding the address of this profile.',
+  'member.memberProfile.report': 'Report this profile',
+  // For a phone with no email app: the address as text, to copy.
+  'member.memberProfile.reportAddress':
+    'If no email app opens, write to {contactAddress} and include the address of this page.',
+  'member.memberProfile.notAvailable.title': 'This profile is not available',
+  'member.memberProfile.notAvailable.body':
+    'It cannot be shown. The members list shows every profile there is now.',
+  'member.memberProfile.retry': 'Try again',
+  'member.memberProfile.list': 'Back to the members list',
 
   // Member app: deleting the account. The first screen explains before any
   // code is requested; the second asks for the code.

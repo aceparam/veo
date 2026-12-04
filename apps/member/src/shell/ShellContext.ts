@@ -47,6 +47,17 @@ export interface ShellValue {
   readonly sessionEnded: () => void;
   /** Reads the configuration again, after the API said the documents shown at sign-up are out of date. */
   readonly refreshDocuments: () => Promise<void>;
+  /**
+   * The service answered `not_available`: a feature this app thought was on
+   * has been switched off. Its flag is off from now on, so every control of
+   * it disappears, until the configuration is read again at the next start.
+   */
+  readonly featureSwitchedOff: (name: string) => void;
+  /**
+   * Reads the account again, after something on it changed during use, such
+   * as the agreement to show a profile. Nothing changes if it cannot be read.
+   */
+  readonly refreshAccount: () => Promise<void>;
 }
 
 export const ShellContext = createContext<ShellValue | null>(null);

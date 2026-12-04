@@ -6,6 +6,7 @@ import { deleteMemberAccount } from '../account-deletion/index.ts';
 import { recordAccountEvent } from '../account-events/index.ts';
 import type { Member } from '../accounts/index.ts';
 import {
+  clearProfileAgreements,
   CLOSED_ACCOUNT_RETENTION_MS,
   lockMemberByEmail,
   setMemberStatus,
@@ -34,6 +35,8 @@ import { FOUNDER_ONLY_EXPLANATION, FOUNDER_ONLY_OPTION, FOUNDER_WORD } from './d
 import type { Ask } from './input.ts';
 import type { NoticeSettings } from './notify.ts';
 import { NOTIFY_USAGE, notifyMembers, NotifyUsageError } from './notify.ts';
+import type { ProfileCommand, ProfileEmailWording } from './profiles.ts';
+import { PROFILE_USAGE, ProfileUsageError, runProfileCommand } from './profiles.ts';
 
 export type { MembersCount, OverTheLimit } from './count.ts';
 export {
@@ -53,6 +56,15 @@ export {
 export type { Ask, HeldAsk, LineStreams } from './input.ts';
 export type { NoticeSettings } from './notify.ts';
 export { SEND_WORD } from './notify.ts';
+export type { ProfileCommand, ProfileEmailWording } from './profiles.ts';
+export {
+  PROFILE_CONFIRMATION_WORDS,
+  profileCommands,
+  profileEmail,
+  profileTargetOf,
+  removalReasonOptions,
+  UNDER_REVIEW,
+} from './profiles.ts';
 export { createAsk } from './input.ts';
 
 // The operator's commands. They are the only way to create or revoke an
@@ -75,6 +87,11 @@ export const operatorCommands = [
   'data:purge',
   'members:count',
   'members:notify',
+  'profile:hide',
+  'profile:show',
+  'profile:remove',
+  'profile:delete',
+  'profiles:clear-agreements',
 ] as const;
 export type OperatorCommand = (typeof operatorCommands)[number];
 
@@ -97,6 +114,9 @@ export const GATE_ANSWERS = {
   founderOnly: 'founder-only: yes',
   open: 'founder-only: no',
 } as const;
+
+/** The word the operator types to clear every profile agreement. */
+export const CLEAR_WORD = 'CLEAR';
 
 export const USAGE = [
   'Commands:',
@@ -121,14 +141,22 @@ export const USAGE = [
   '                                        limit of eleven accounts, and say whether one more invitation fits.',
   '                                        Numbers only. It changes nothing.',
   NOTIFY_USAGE,
+  PROFILE_USAGE,
+  '  profiles:clear-agreements [--confirmed]',
+  "                                        Delete every member's agreement to show their profile, after a",
+  '                                        database restore, so that no profile is shown until its member',
+  `                                        agrees again. The profiles stay. Asks you to type ${CLEAR_WORD}. Prints the count.`,
   '',
-  'invite:revoke asks for the invitation code or link, and the four account commands ask for',
-  'the email address. Type it when asked, or send it as one line on standard input. Do not put',
-  'it after the command: there it would stay in the shell history.',
+  'invite:revoke asks for the invitation code or link, the four account commands ask for the',
+  "email address, and the four profile commands for it or the profile's address. Type it when",
+  'asked, or send it as one line on standard input. Do not put it after the command: there it',
+  'would stay in the shell history.',
   '',
   'Every command needs DATABASE_URL. invite:create also needs MEMBER_APP_URL and reads the three',
   'DOCUMENT_*_VERSION settings. members:notify reads the settings of the service itself, as the',
-  'service does, and sends through its email sender; with --dry-run it needs no secret.',
+  'service does, and sends through its email sender; with --dry-run it needs no secret. The',
+  'profile commands also read CONTACT_EMAIL, CONTACT_REPLY_DAYS and PRODUCT_NAME, which their',
+  'emails are worded with.',
 ].join('\n');
 
 export interface OperatorDependencies {
@@ -160,6 +188,11 @@ export interface OperatorDependencies {
    * and the daily allowance. `null` for every other command.
    */
   readonly notices: NoticeSettings | null;
+  /**
+   * What the profile commands' emails are worded with. `null` or left out
+   * for every other command.
+   */
+  readonly emailWording?: ProfileEmailWording | null;
   /** Writes one line of the command's answer. */
   readonly print: (line: string) => void;
   /** Writes one line saying what was wrong with the command. */
@@ -440,6 +473,7 @@ async function purgeCommand(
   print(`  invitations: ${removed.invitations}`);
   print(`  account events: ${removed.accountEvents}`);
   print(`  closed-account records: ${removed.closedAccounts}`);
+  print(`  copies of removed profiles: ${removed.removedProfiles}`);
 }
 
 async function countCommand(
@@ -448,6 +482,44 @@ async function countCommand(
 ): Promise<void> {
   if (rest.length > 0) throw new UsageError('members:count takes nothing after its name.');
   for (const line of membersCountLines(await countMembersAndInvitations(db, clock))) print(line);
+}
+
+/**
+ * `profiles:clear-agreements`: the step of the restore procedure that
+ * deletes every profile agreement before the service reopens (the privacy
+ * review of task 4.2 of add-member-profiles), so that a profile a member
+ * deleted or changed after the backup was made is shown to nobody until its
+ * member checks it and agrees again. It prints one line, the count, which
+ * the server's wrapper writes to the system journal. Nothing about anyone.
+ */
+async function clearAgreementsCommand(
+  rest: readonly string[],
+  { db, ask, interactive, print }: OperatorDependencies,
+): Promise<void> {
+  const confirmed = rest.length === 1 && rest[0] === '--confirmed';
+  if (rest.length > 0 && !confirmed) {
+    throw new UsageError(
+      'profiles:clear-agreements takes nothing after its name but --confirmed. Nothing was changed.',
+    );
+  }
+  if (!confirmed) {
+    if (!interactive) {
+      throw new UsageError(
+        'Nothing was changed. Nobody is at a terminal to be asked: run it again with --confirmed once you are sure.',
+      );
+    }
+    const answer = await ask(
+      `Every member's agreement to show their profile will be deleted, and no profile shown until its member agrees again. Type ${CLEAR_WORD} in capital letters to go on, or anything else to stop: `,
+    );
+    if (answer?.trim() !== CLEAR_WORD) throw new UsageError('Stopped. Nothing was changed.');
+  }
+  const cleared = await db.transaction((tx) => clearProfileAgreements(tx));
+  print(`Profile agreements cleared: ${String(cleared)}.`);
+}
+
+function profileCommand(command: ProfileCommand) {
+  return (rest: readonly string[], dependencies: OperatorDependencies) =>
+    runProfileCommand(command, rest, dependencies);
 }
 
 const run: Record<
@@ -463,6 +535,11 @@ const run: Record<
   'data:purge': purgeCommand,
   'members:count': countCommand,
   'members:notify': notifyMembers,
+  'profile:hide': profileCommand('profile:hide'),
+  'profile:show': profileCommand('profile:show'),
+  'profile:remove': profileCommand('profile:remove'),
+  'profile:delete': profileCommand('profile:delete'),
+  'profiles:clear-agreements': clearAgreementsCommand,
 };
 
 /**
@@ -486,7 +563,13 @@ export async function runOperatorCommand(
   try {
     return (await run[name](rest, dependencies)) ?? 0;
   } catch (error) {
-    if (!(error instanceof UsageError) && !(error instanceof NotifyUsageError)) throw error;
+    if (
+      !(error instanceof UsageError) &&
+      !(error instanceof NotifyUsageError) &&
+      !(error instanceof ProfileUsageError)
+    ) {
+      throw error;
+    }
     dependencies.complain(error.message);
     return 1;
   }

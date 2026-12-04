@@ -8,6 +8,7 @@ import {
   INVITATION_RETENTION_DAYS,
   LIMIT_COUNT_RETENTION_HOURS,
   PENDING_CODE_RETENTION_HOURS,
+  REMOVED_PROFILE_RETENTION_DAYS,
   SESSION_IDLE_DAYS,
   SESSION_MAX_DAYS,
 } from '../src/index.ts';
@@ -41,11 +42,15 @@ describe('the periods the service keeps things for', () => {
     expect(LIMIT_COUNT_RETENTION_HOURS).toBe(24);
   });
 
+  it('keeps a profile the operator removed for 180 days', () => {
+    expect(REMOVED_PROFILE_RETENTION_DAYS).toBe(180);
+  });
+
   it('gives every period as a whole number, named for its unit', () => {
     const periods = Object.entries(contract).filter(([name]) =>
       /_(MINUTES|HOURS|DAYS)$/.test(name),
     );
-    // The eight above, and the three that live beside their schemas.
+    // The nine above, and the three that live beside their schemas.
     expect(periods.map(([name]) => name).sort()).toEqual([
       'ACCOUNT_EVENT_RETENTION_DAYS',
       'CLOSED_ACCOUNT_RETENTION_DAYS',
@@ -55,6 +60,7 @@ describe('the periods the service keeps things for', () => {
       'INVITATION_RETENTION_DAYS',
       'LIMIT_COUNT_RETENTION_HOURS',
       'PENDING_CODE_RETENTION_HOURS',
+      'REMOVED_PROFILE_RETENTION_DAYS',
       'SESSION_IDLE_DAYS',
       'SESSION_MAX_DAYS',
       'SIGN_IN_CODE_LIFETIME_MINUTES',

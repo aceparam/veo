@@ -79,11 +79,13 @@ describe('the clock', () => {
 });
 
 describe('the limit sizes', () => {
-  it('are five codes per address, twenty requests per network origin and five wrong attempts per code', async () => {
+  it('are five codes per address, twenty requests per network origin and five wrong attempts per code, and 20 profile saves and 300 profile reads per member', async () => {
     expect(defaultLimitSizes).toEqual({
       codesPerAddress: 5,
       requestsPerNetworkOrigin: 20,
       wrongAttemptsPerCode: 5,
+      profileSavesPerMember: 20,
+      profileReadsPerMember: 300,
     });
     expect((await probe(withProbe())).limits).toEqual(defaultLimitSizes);
   });

@@ -34,14 +34,16 @@ export {
   summaryGroups,
 } from './inventory.ts';
 export type { ContractPeriodName, PeriodRef } from './periods.ts';
-export { contractPeriods, resolvePeriod, settingPeriod } from './periods.ts';
+export { contractPeriods, laterContractPeriods, resolvePeriod, settingPeriod } from './periods.ts';
 export type {
+  Audience,
   ChangeName,
   Company,
   CountryCode,
   Fact,
   FactSource,
   IsoDate,
+  NoticeAddition,
   NotStated,
   OpenEnded,
   Period,
@@ -51,4 +53,4 @@ export type {
   ToConfirm,
   UseOfData,
 } from './types.ts';
-export { changeNames, countryCodes, periodUnits } from './types.ts';
+export { audiences, changeNames, countryCodes, noticeAdditions, periodUnits } from './types.ts';

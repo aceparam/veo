@@ -8,6 +8,10 @@ import AccountRoute from '../app/account';
 import DeleteAccountRoute from '../app/delete-account';
 import IndexRoute from '../app/index';
 import InvitationRoute from '../app/invitation';
+import MemberRoute from '../app/members/[id]';
+import MembersLayout from '../app/members/_layout';
+import MembersRoute from '../app/members/index';
+import ProfileRoute from '../app/profile';
 import { AppShell } from '../shell/AppShell';
 import type { AppEnvironment } from '../shell/environment';
 import { secureItems, SESSION_TOKEN_KEY } from './secureStore';
@@ -80,6 +84,10 @@ export function renderApp(api: StubApi, options: RenderAppOptions = {}) {
       invitation: InvitationRoute,
       account: AccountRoute,
       'delete-account': DeleteAccountRoute,
+      profile: ProfileRoute,
+      'members/_layout': MembersLayout,
+      'members/index': MembersRoute,
+      'members/[id]': MemberRoute,
     },
     { initialUrl: options.path ?? '/' },
   );

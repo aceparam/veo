@@ -6,7 +6,7 @@ import { errorResponseSchema, errorStatus } from './errors.ts';
 import { CLIENT_PLATFORM_HEADER, CLIENT_VERSION_HEADER, REQUEST_ID_HEADER } from './headers.ts';
 import { opaqueIdSchema } from './identifiers.ts';
 import type { RouteDefinition } from './routes.ts';
-import { API_PREFIX, routeErrorCodes, routes } from './routes.ts';
+import { API_PREFIX, pathParameterNames, routeErrorCodes, routes } from './routes.ts';
 import { versionSchema } from './version.ts';
 
 export type JsonValue =
@@ -55,20 +55,35 @@ function errorResponses(route: RouteDefinition): JsonObject {
   return responses;
 }
 
+/** The parameters of a route's path, in the order the path holds them. */
+function pathParameters(route: RouteDefinition): JsonObject[] {
+  return pathParameterNames(route.path).map((name) => {
+    const parameter = route.params?.[name];
+    if (!parameter)
+      throw new Error(`${route.path} holds {${name}}, which params does not describe.`);
+    return {
+      name,
+      in: 'path',
+      required: true,
+      description: parameter.description,
+      schema: describe(parameter.schema),
+    };
+  });
+}
+
 function operation(name: string, route: RouteDefinition): JsonObject {
   const identified = route.clientIdentification === 'required';
+  const parameters = [
+    ...pathParameters(route),
+    ...(identified
+      ? [reference('parameters', 'ClientPlatform'), reference('parameters', 'ClientVersion')]
+      : []),
+  ];
   return {
     operationId: name,
     summary: route.summary,
     ...(route.session === 'required' ? { description: SESSION_REQUIRED } : {}),
-    ...(identified
-      ? {
-          parameters: [
-            reference('parameters', 'ClientPlatform'),
-            reference('parameters', 'ClientVersion'),
-          ],
-        }
-      : {}),
+    ...(parameters.length > 0 ? { parameters } : {}),
     ...(route.request
       ? { requestBody: { required: true, content: jsonBody(route.request.name) } }
       : {}),

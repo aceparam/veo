@@ -129,6 +129,7 @@ describe('error codes', () => {
         'too_many_requests',
         'code_not_accepted',
         'invitation_not_valid',
+        'not_available',
       ].sort(),
     );
   });
@@ -145,6 +146,7 @@ describe('error codes', () => {
       too_many_requests: 429,
       code_not_accepted: 400,
       invitation_not_valid: 400,
+      not_available: 404,
     });
   });
 

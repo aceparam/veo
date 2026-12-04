@@ -1,5 +1,6 @@
 import type { CompanyId } from './deployment-facts.ts';
 import type { PeriodRef } from './periods.ts';
+import type { Audience, NoticeAddition } from './types.ts';
 
 /**
  * The inventory: every kind of record that holds something about a person,
@@ -42,6 +43,8 @@ export const purposes = [
   'keepServerSafe',
   'hostsOwnOperation',
   'answerYou',
+  /** So that other members can recognise you: a profile. From the notice that adds `profiles`. */
+  'recogniseEachOther',
 ] as const;
 export type Purpose = (typeof purposes)[number];
 
@@ -165,6 +168,20 @@ export interface InventoryItem {
    */
   readonly companies: readonly CompanyId[];
   readonly whenAccountDeleted: DeletionOutcome;
+  /**
+   * The addition of a later notice version that this item first appears
+   * in. Left out for an item every version describes. Such an item is not
+   * rendered, and the notice says nothing of it, until a version adds it.
+   */
+  readonly fromNotice?: NoticeAddition;
+  /** Who besides the person responsible and the person it is about can see it. Nobody when left out. */
+  readonly shownTo?: readonly Audience[];
+  /**
+   * What the item holds only from a later notice version, by the addition
+   * that brings it: a new value in a column the item already holds, such as
+   * a new kind of agreement. Not in `holds`, so no column is mapped to it.
+   */
+  readonly laterHolds?: Readonly<Partial<Record<NoticeAddition, readonly [string, ...string[]]>>>;
 }
 
 const contract = (constant: Extract<PeriodRef, { from: 'contract' }>['constant']): PeriodRef => ({
@@ -204,9 +221,16 @@ export const inventory = {
     companies: ['host'],
     whenAccountDeleted: 'removedAtOnce',
   },
-  /** The three agreements given at sign-up (`agreement`). */
+  /**
+   * The three agreements given at sign-up (`agreement`). From the notice
+   * that adds profiles, also the agreement that a profile may be shown to
+   * every signed-in member: a fourth kind in the same table, recorded with
+   * the versions of the terms and the notice shown and the time, and
+   * deleted with the profile.
+   */
   agreements: {
     holds: ['whichAgreement', 'versionShown', 'timeAgreed'],
+    laterHolds: { profiles: ['agreementToShowYourProfile'] },
     about: ['members'],
     purposes: ['showWhatYouAgreedTo'],
     keptWhileAccountExists: true,
@@ -288,6 +312,9 @@ export const inventory = {
    */
   limitCounts: {
     holds: ['keyedHashOfEmailAddressOrNetworkAddress', 'hourTheCountBegan', 'count'],
+    // How often one member saves and reads profiles, counted under a keyed
+    // hash of the account identifier (decision 8 of add-member-profiles).
+    laterHolds: { profiles: ['keyedHashOfAccountIdentifier'] },
     about: ['members', 'peopleJoining', 'anyoneWhoseAddressIsTyped'],
     purposes: ['stopMisuse'],
     keptWhileAccountExists: false,
@@ -331,6 +358,87 @@ export const inventory = {
     group: 'afterDeletion',
     companies: ['host'],
     whenAccountDeleted: 'createdAndKeptForItsPeriod',
+  },
+
+  /**
+   * A member's profile (`profile`): what other signed-in members see, to
+   * recognise them. Created only by the member, with their agreement; kept
+   * while it and the account exist; no earlier values, and no record of
+   * who viewed it. Hidden, not deleted, while the operator looks into a
+   * complaint or the account is suspended.
+   */
+  profile: {
+    holds: [
+      'profileIdentifier',
+      'displayName',
+      'formerEmployer',
+      'role',
+      'yearLeft',
+      'whetherHidden',
+      'timeCreatedAndChanged',
+    ],
+    about: ['members'],
+    purposes: ['recogniseEachOther'],
+    keptWhileAccountExists: true,
+    periods: {},
+    where: 'database',
+    group: 'whileYouHaveAnAccount',
+    companies: ['host'],
+    whenAccountDeleted: 'removedAtOnce',
+    fromNotice: 'profiles',
+    shownTo: ['signedInMembers'],
+  },
+  /**
+   * A profile the operator removed (`removed_profile`), for breaking a rule
+   * of the terms' "Profiles" section or on a court's or an authority's
+   * order, and for nothing else: the four fields, the reason from the fixed
+   * list (one per rule, and the order) and when, not linked to the account,
+   * read by the operator alone, deleted after its period unless a court or
+   * an authority lawfully asks for it to be kept longer. A profile the
+   * member deletes, or asks us to delete, is not kept; a profile hidden
+   * while a report is looked into stays in `profile`.
+   */
+  removedProfile: {
+    holds: [
+      'displayName',
+      'formerEmployer',
+      'role',
+      'yearLeft',
+      'reasonRemoved',
+      'timeRemoved',
+      'dateTheCopyIsDeleted',
+    ],
+    about: ['members'],
+    purposes: ['answerYou', 'ruleThatMayApply'],
+    keptWhileAccountExists: false,
+    periods: { removedDays: contract('REMOVED_PROFILE_RETENTION_DAYS') },
+    where: 'database',
+    group: 'afterDeletion',
+    companies: ['host'],
+    whenAccountDeleted: 'staysUnlinkedForItsPeriod',
+    fromNotice: 'profiles',
+  },
+  /**
+   * A hold on a member's profile (`profile_hold`): set when the operator
+   * hides the profile, with the reason (a rule of the terms, an order, or a
+   * report still being looked into) and when. It is on the account, not the
+   * profile, so that a profile the member makes after deleting the hidden
+   * one is hidden too (the security review of task 2.7 of
+   * add-member-profiles). Deleted when the operator shows, removes or
+   * deletes the profile, and with the account. Read by the operator alone.
+   */
+  profileHold: {
+    holds: ['reasonHidden', 'timeHidden'],
+    about: ['members'],
+    purposes: ['stopMisuse'],
+    // At most: like the profile itself, it usually goes sooner.
+    keptWhileAccountExists: true,
+    periods: {},
+    where: 'database',
+    group: 'whileYouHaveAnAccount',
+    companies: ['host'],
+    whenAccountDeleted: 'removedAtOnce',
+    fromNotice: 'profiles',
   },
 
   // ── Outside the database ─────────────────────────────────────────────────

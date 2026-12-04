@@ -26,13 +26,26 @@ export const member = pgTable(
   ],
 );
 
-export const agreementKinds = ['age_18_or_over', 'email_use', 'terms'] as const;
+/**
+ * The kinds of agreement. The first three are given at sign-up and kept
+ * while the account exists. The fourth, that a profile may be shown to
+ * every signed-in member, is given before a member's first profile is saved
+ * and deleted with the profile (decision 5 of `add-member-profiles`).
+ */
+export const agreementKinds = [
+  'age_18_or_over',
+  'email_use',
+  'terms',
+  'profile_shown_to_members',
+] as const;
 export type StoredAgreementKind = (typeof agreementKinds)[number];
 
 /**
- * One thing a person agreed to when their account was created: which, the
- * version of the wording or document they were shown, and when. Deleted with
- * the member.
+ * One thing a person agreed to: which, the version of the wording or
+ * document they were shown, and when. The sign-up agreements are written
+ * when the account is created; the profile agreement when the first profile
+ * is saved, and its `version` names both documents shown (the terms and the
+ * privacy notice). Deleted with the member.
  */
 export const agreement = pgTable(
   'agreement',
@@ -47,7 +60,10 @@ export const agreement = pgTable(
   },
   (table) => [
     unique('agreement_one_of_each_kind').on(table.memberId, table.kind),
-    check('agreement_kind_known', sql`${table.kind} in ('age_18_or_over', 'email_use', 'terms')`),
+    check(
+      'agreement_kind_known',
+      sql`${table.kind} in ('age_18_or_over', 'email_use', 'terms', 'profile_shown_to_members')`,
+    ),
   ],
 );
 

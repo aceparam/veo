@@ -47,6 +47,7 @@ const NOTHING: PurgeResult = {
   invitations: 0,
   accountEvents: 0,
   closedAccounts: 0,
+  removedProfiles: 0,
 };
 
 const { db } = fileTestDatabase();
@@ -532,7 +533,7 @@ describe('the purge schedule', () => {
     expect(test.schedule.lastSuccessAt()).toEqual(after(5 * SECOND + 5 * MINUTE));
   });
 
-  it('logs a successful run with how much it removed, which is six numbers', async () => {
+  it('logs a successful run with how much it removed, which is seven numbers', async () => {
     const test = scheduleWith(() => Promise.resolve({ ...NOTHING, signInCodes: 3, sessions: 1 }));
     test.schedule.start();
     await test.advance(5 * SECOND);
@@ -548,6 +549,7 @@ describe('the purge schedule', () => {
       invitations: 0,
       accountEvents: 0,
       closedAccounts: 0,
+      removedProfiles: 0,
     });
   });
 

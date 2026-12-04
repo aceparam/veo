@@ -69,8 +69,12 @@ import {
 // privacy notice names for each email sender. Neither file imports anything
 // but types and the numbers the documents state.
 import {
+  dateInIndia,
+  documentHistory,
   documentVersionSettings,
   documentVersionVariables,
+  PROFILES_ON,
+  profilesSwitchProblems,
 } from '../../packages/i18n/src/documents/versions.ts';
 import {
   companies,
@@ -180,12 +184,42 @@ const VERSION = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$
 const DOCUMENT_VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
+ * The switch the API's configuration takes to turn profiles on for the
+ * integration test on a developer's machine alone. No deployment may be
+ * given it, whatever its value (add-member-profiles, the review of the
+ * screens).
+ */
+export const LOCAL_PROFILES_SWITCH = 'PROFILES_ON_FOR_LOCAL_TESTS';
+
+/**
  * Reads and checks the settings, from an object of names to values such as
  * `process.env`. A value of nothing but spaces counts as not set.
+ *
+ * `profiles` is for the tests: whether profiles are switched on in the code
+ * (`PROFILES_ON`), the documents' history and today, against which the
+ * switch is checked.
  */
-export function readSettings(environment) {
+export function readSettings(
+  environment,
+  profiles = { on: PROFILES_ON, history: documentHistory, now: new Date() },
+) {
   const value = (name) => environment[name]?.trim() || undefined;
   const problems = [];
+
+  // Profiles (add-member-profiles, decision 6): the local switch is never
+  // a deployment's, and the switch in the code is refused, as the API's
+  // start refuses it, while the terms or the privacy notice in force is a
+  // draft, has not taken effect or does not describe profiles.
+  if (environment[LOCAL_PROFILES_SWITCH] !== undefined) {
+    problems.push(
+      `${LOCAL_PROFILES_SWITCH} is given: it switches profiles on for tests on a developer's machine only, and a deployment must not have it at all. Leave it out`,
+    );
+  }
+  if (profiles.on) {
+    for (const problem of profilesSwitchProblems(dateInIndia(profiles.now), profiles.history)) {
+      problems.push(`profiles are switched on (PROFILES_ON in ${VERSIONS_FILE}), and ${problem}`);
+    }
+  }
 
   const domain = value('DOMAIN');
   if (domain === undefined) {

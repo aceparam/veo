@@ -2,6 +2,7 @@ import { purgeAccountEvents } from '../account-events/index.ts';
 import { purgeClosedAccounts } from '../accounts/index.ts';
 import type { Executor } from '../database/index.ts';
 import { purgeInvitations } from '../invitations/index.ts';
+import { purgeRemovedProfiles } from '../profiles/index.ts';
 import { LIMIT_RETENTION_MS, LIMIT_WINDOW_MS, purgeRateLimits } from '../rate-limits/index.ts';
 import { purgeSessions } from '../sessions/index.ts';
 import { CODE_LIFETIME_MS, CODE_RETENTION_MS, purgeCodes } from '../sign-in/index.ts';
@@ -15,6 +16,8 @@ export interface PurgeResult {
   readonly invitations: number;
   readonly accountEvents: number;
   readonly closedAccounts: number;
+  /** Copies of profiles the operator removed, whose 180 days are over. */
+  readonly removedProfiles: number;
 }
 
 /**
@@ -37,7 +40,7 @@ export interface PurgeResult {
  * starts it again from one; neither is read after that. `earlyPurgeProblem`
  * holds the numbers to it.
  *
- * The other four kinds of record are kept for days, are still read until
+ * The other five kinds of record are kept for days, are still read until
  * their time is up, and are deleted when it is, as before: six hours late
  * at the most.
  */
@@ -84,7 +87,8 @@ if (problem !== null) throw new Error(problem);
  * - sessions that ended or expired 30 days ago or earlier;
  * - invitations used or expired 30 days ago or earlier;
  * - account events from 90 days ago or earlier;
- * - closed-account records whose 180 days are over.
+ * - closed-account records whose 180 days are over;
+ * - copies of profiles the operator removed whose 180 days are over.
  *
  * It runs on the schedule in `schedule.ts`, whenever a code is requested,
  * and on demand as the `data:purge` command. Each module deletes its own
@@ -100,5 +104,14 @@ export async function purgeStaleData(db: Executor, now: Date): Promise<PurgeResu
   const invitations = await purgeInvitations(db, now);
   const accountEvents = await purgeAccountEvents(db, now);
   const closedAccounts = await purgeClosedAccounts(db, now);
-  return { signInCodes, rateLimits, sessions, invitations, accountEvents, closedAccounts };
+  const removedProfiles = await purgeRemovedProfiles(db, now);
+  return {
+    signInCodes,
+    rateLimits,
+    sessions,
+    invitations,
+    accountEvents,
+    closedAccounts,
+    removedProfiles,
+  };
 }

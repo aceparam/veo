@@ -76,7 +76,7 @@ beforeAll(async () => {
 
 describe('every table and column of the database', () => {
   it('is mapped to an inventory item, or marked as not personal data with a reason', () => {
-    // The ten tables of the data model and the migration tool's record.
+    // The twelve tables of the data model and the migration tool's record.
     expect([...new Set(columns.map(({ table }) => table))]).toEqual([
       MIGRATIONS_RECORD,
       'account_event',
@@ -86,7 +86,10 @@ describe('every table and column of the database', () => {
       'invitation',
       'member',
       'member_notice',
+      'profile',
+      'profile_hold',
       'rate_limit',
+      'removed_profile',
       'session',
       'sign_in_code',
     ]);
@@ -119,12 +122,12 @@ describe('every table and column of the database', () => {
 
   it('fails the check, by name, as soon as a migration adds a table', async () => {
     const withMore = await inScratchTransaction(async (client) => {
-      await client.query('create table profile (member_id uuid primary key, full_name text)');
+      await client.query('create table contact (member_id uuid primary key, full_name text)');
       return columnsOf(client, testSchemaName());
     });
     expect(storedDataProblems(withMore)).toEqual([
-      'profile.member_id is stored, and is neither mapped to an inventory item nor marked as not personal data (apps/api/test/support/stored-data.ts)',
-      'profile.full_name is stored, and is neither mapped to an inventory item nor marked as not personal data (apps/api/test/support/stored-data.ts)',
+      'contact.member_id is stored, and is neither mapped to an inventory item nor marked as not personal data (apps/api/test/support/stored-data.ts)',
+      'contact.full_name is stored, and is neither mapped to an inventory item nor marked as not personal data (apps/api/test/support/stored-data.ts)',
     ]);
   });
 
@@ -206,6 +209,7 @@ describe('every table and column of the database', () => {
       'invitation.id',
       'account_event.id',
       'former_member_notice.closed_account_id',
+      'removed_profile.id',
       '__drizzle_migrations.id',
       '__drizzle_migrations.hash',
       '__drizzle_migrations.created_at',

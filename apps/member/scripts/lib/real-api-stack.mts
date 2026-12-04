@@ -164,6 +164,12 @@ function apiSettings(): Record<string, string> {
     DOCUMENT_AGE_DECLARATION_VERSION: REAL_DOCUMENTS.ageDeclaration.version,
     TRUSTED_PROXY_HEADER: '',
     FEATURE_FLAGS: '',
+    // Profiles are off in the code until the documents that describe them
+    // are in force (PROFILES_ON). The API switches them on for this run
+    // only because it sends no email and listens on this machine alone: it
+    // refuses this setting with a real sender or a reachable address, which
+    // is how every deployment runs.
+    PROFILES_ON_FOR_LOCAL_TESTS: 'yes',
     // Chromium reaches `localhost` at this address.
     HOST: '127.0.0.1',
     PORT: String(REAL_API_PORT),

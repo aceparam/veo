@@ -5,6 +5,7 @@ import { countMembers } from '../accounts/index.ts';
 import type { Clock } from '../clock/index.ts';
 import type { Db, Executor } from '../database/index.ts';
 import { countUsableInvitations } from '../invitations/index.ts';
+import { countProfiles } from '../profiles/index.ts';
 
 /**
  * `members:count`: before each invitation, the accounts and the invitations
@@ -13,8 +14,9 @@ import { countUsableInvitations } from '../invitations/index.ts';
  * the limit is its decision 1).
  *
  * It prints numbers and nothing else: no address, code, label or
- * identifier. It reads only, in one read-only transaction, so that both
- * numbers are of the same moment. It logs nothing.
+ * identifier. It reads only, in one read-only transaction, so that every
+ * number is of the same moment. It logs nothing. The last line counts the
+ * profiles, and the hidden ones (add-member-profiles, task 2.6).
  *
  * `invite:create` holds itself to the same limit (`withinThePilotLimit`):
  * it refuses, and creates nothing, when the invitations it is asked for
@@ -35,14 +37,18 @@ export interface MembersCount {
   readonly withTheNext: number;
   /** Whether `withTheNext` is within `PILOT_ACCOUNT_LIMIT`. */
   readonly nextFits: boolean;
+  /** How many profiles there are, and how many of them the operator has hidden. */
+  readonly profiles: number;
+  readonly hiddenProfiles: number;
 }
 
 export async function countMembersAndInvitations(db: Db, clock: Clock): Promise<MembersCount> {
   const now = clock();
-  const { members, openInvitations } = await db.transaction(
+  const { members, openInvitations, profiles } = await db.transaction(
     async (tx) => ({
       members: await countMembers(tx),
       openInvitations: await countUsableInvitations(tx, now),
+      profiles: await countProfiles(tx),
     }),
     { accessMode: 'read only', isolationLevel: 'repeatable read' },
   );
@@ -53,10 +59,12 @@ export async function countMembersAndInvitations(db: Db, clock: Clock): Promise<
     openInvitations,
     withTheNext,
     nextFits: withTheNext <= PILOT_ACCOUNT_LIMIT,
+    profiles: profiles.profiles,
+    hiddenProfiles: profiles.hidden,
   };
 }
 
-/** What `members:count` prints: four lines of numbers. */
+/** What `members:count` prints: five lines of numbers. */
 export function membersCountLines(counted: MembersCount): string[] {
   return [
     `Accounts: ${String(counted.accounts)}, of which suspended: ${String(counted.suspended)}. Suspended accounts and the founder’s own count.`,
@@ -65,6 +73,7 @@ export function membersCountLines(counted: MembersCount): string[] {
     counted.nextFits
       ? 'One more invitation fits the limit.'
       : 'One more invitation does NOT fit the limit. Do not create it.',
+    `Profiles: ${String(counted.profiles)}, of which hidden: ${String(counted.hiddenProfiles)}.`,
   ];
 }
 

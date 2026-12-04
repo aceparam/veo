@@ -4,7 +4,16 @@ import { createTranslator } from '@app/i18n';
 import type { Page, Response } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
-import { box, button, enterCode, field, link, press } from '../e2e/support/screens.ts';
+import {
+  agreementBox,
+  box,
+  button,
+  enterCode,
+  field,
+  link,
+  press,
+  profileField,
+} from '../e2e/support/screens.ts';
 
 // The steps a person takes through the member web app against the real API:
 // joining with an invitation, staying signed in, signing out, signing in
@@ -289,6 +298,93 @@ export async function signInAgainStep(page: Page, stack: Stack, address: string,
     // A new session, not the one that was ended.
     expect((await sessionCookie(page, stack))?.value).not.toBe(secret);
     return codeScreenForMember;
+  });
+}
+
+/**
+ * Profiles (add-member-profiles, task 3.7), for an API that has them on:
+ * agreeing and creating a profile, finding it in the list, editing it,
+ * deleting it with its agreement, and creating it again, which asks for the
+ * agreement again. It is left in place, for deleting the account to take
+ * with it. Ends on the home screen.
+ */
+export async function profileStep(page: Page) {
+  await test.step('creates, finds, edits and deletes a profile, then creates it again', async () => {
+    const name = `Integration ${randomUUID().slice(0, 8)}`;
+    const entry = () => page.getByRole('link', { name: new RegExp(`^${name}`) });
+
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+    await press(page, link(page, t('member.home.profile')));
+    await expect(page.getByTestId('profile-screen')).toBeVisible();
+    await expect(agreementBox(page)).not.toBeChecked();
+    await profileField(page, 'displayName').fill(name);
+    await profileField(page, 'role').fill('Engineer');
+
+    // Without agreeing, nothing is saved, and what was typed stays.
+    await press(page, button(page, t('member.profile.save')));
+    await expect(page.getByTestId('profile-agreement-box-error')).toHaveText(
+      t('member.profile.agreement.missing'),
+    );
+    await expect(profileField(page, 'displayName')).toHaveValue(name);
+    await press(page, agreementBox(page));
+    await press(page, button(page, t('member.profile.save')));
+    await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.saved'));
+
+    // In the list, and whole on its own page.
+    await press(page, link(page, t('member.profile.members')));
+    await expect(entry()).toBeVisible();
+    await press(page, entry());
+    const profile = page.getByTestId('member-profile-screen');
+    await expect(profile.getByRole('heading', { name })).toBeVisible();
+    await expect(profile.getByText('Engineer', { exact: true })).toBeVisible();
+    await expect(link(page, t('member.memberProfile.report'))).toHaveAttribute(
+      'href',
+      /^mailto:[^?]+\?body=[^&]+$/,
+    );
+
+    // Edited: the list and the profile show the new role on the next load.
+    await page.goBack();
+    await press(page, link(page, t('member.members.yourProfile')));
+    await expect(profileField(page, 'role')).toHaveValue('Engineer');
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await profileField(page, 'role').fill('Branch manager');
+    await press(page, button(page, t('member.profile.save')));
+    await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.saved'));
+    await press(page, link(page, t('member.profile.members')));
+    await press(page, entry());
+    await expect(profile.getByText('Branch manager', { exact: true })).toBeVisible();
+
+    // The account lists the agreement.
+    await press(page, link(page, t('member.memberProfile.list')));
+    await press(page, link(page, t('member.members.home')));
+    await press(page, link(page, t('member.home.account')));
+    await expect(page.getByTestId('agreement-profileShownToMembers')).toBeVisible();
+
+    // Deleted, with its agreement: gone from the list, and the account stays.
+    await press(page, link(page, t('member.account.profile')));
+    await press(page, button(page, t('member.profile.delete')));
+    await press(page, button(page, t('member.profile.deleteConfirm.yes')));
+    await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.deleted'));
+    await expect(profileField(page, 'displayName')).toHaveValue('');
+    await expect(agreementBox(page)).not.toBeChecked();
+    await press(page, link(page, t('member.profile.members')));
+    await expect(page.getByTestId('members-screen')).toBeVisible();
+    await expect(page.getByText(t('member.members.loading'))).toHaveCount(0);
+    await expect(entry()).toHaveCount(0);
+    await press(page, link(page, t('member.members.home')));
+    await press(page, link(page, t('member.home.account')));
+    await expect(page.getByTestId('account-screen')).toBeVisible();
+    await expect(page.getByTestId('agreement-profileShownToMembers')).toHaveCount(0);
+
+    // Created again, which needs the agreement again; deleting the account
+    // takes it with it.
+    await press(page, link(page, t('member.account.profile')));
+    await profileField(page, 'displayName').fill(name);
+    await press(page, agreementBox(page));
+    await press(page, button(page, t('member.profile.save')));
+    await expect(page.getByTestId('profile-notice')).toHaveText(t('member.profile.saved'));
+    await press(page, link(page, t('member.profile.home')));
+    await expect(page.getByTestId('home-screen')).toBeVisible();
   });
 }
 

@@ -50,6 +50,7 @@ const NOTHING = {
   invitations: 0,
   accountEvents: 0,
   closedAccounts: 0,
+  removedProfiles: 0,
 };
 
 beforeAll(() => migrateTestSchema());

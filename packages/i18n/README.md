@@ -431,6 +431,7 @@ export const versionsForADeployment = documentVersionVariables();
 | `readDocumentDetails(settings)`, `documentDetailSettings`, `documentDetailPlaceholders`                                                                   | The details of the person responsible, the setting each is read from, and what is shown in place of a missing one.                                                                                                                                                           |
 | `privacyNoticeFactIds`, `termsFactIds`                                                                                                                    | The deployment facts each text depends on: exactly these. Pass them to `factsToConfirm`.                                                                                                                                                                                     |
 | `documentHistory`, `documentVersions()`, `documentVersionVariables()`, `documentPageMeta`, `currentVersion`, `isDraftVersion`, `versionHistoryProblems()` | The versions, held with the text, the settings a deployment's API is given, the meta elements a page names its version in, and what is wrong with the lists of versions.                                                                                                     |
+| `PROFILES_ON`, `versionCovers`, `profilesSwitchProblems`, `profileAgreementNeedsRenewal`, `dateInIndia`, `noticeInventory`                                | The profiles switch, whether a version describes an addition, what stops profiles being switched on, whether a profile agreement must be given again, today's date in India, and the inventory items the current notice describes.                                           |
 | `documentFingerprintInput(document)`, `versionProblem(document, fingerprint)`                                                                             | What a fingerprint is taken of, and whether a fingerprint is the current version's.                                                                                                                                                                                          |
 | `publicationProblems(settings, sources?)`, `longestDaysToReply(workingDays)`                                                                              | What stops a build of the public site that publishes the documents, one sentence each, naming a setting, a fact or a version and never a value (`src/documents/publication.ts`); and the most days a reply within some working days can take, seven for every five.          |
 | `deploymentProblems(settings, sources?)`, `detailProblems(settings, sources?)`, `anyDraftVersion(history?)`                                               | How a deployment's build presents the documents: as drafts with the real details while any version is a draft (held to `detailProblems` only), published once none is (held to `publicationProblems`). The founder's decision of 2026-12-01.                                 |
@@ -462,9 +463,29 @@ this repository. A build without one shows `[full name]`, `[city]`,
 
 The summary of what is kept, the item-by-item list and what becomes of each
 record when an account is deleted are rendered from the inventory. A new
-item, purpose, place, outcome or group there needs its entry under
-`site.privacy.item.*`, `.purpose.*`, `.place.*`, `.outcome.*` or `.group.*`,
-or the package does not compile.
+place, outcome or group there needs its entry under `.place.*`, `.outcome.*`
+or `.group.*`, or the package does not compile. A new item or purpose needs
+its entries under `site.privacy.item.*` and `.purpose.*` in the version
+that describes it: the renderer refuses to render a version that is
+missing one, and `test/documents.test.ts` holds every item and purpose the
+notice in force describes to having them. (They are not checked by the
+compiler, because an item a later version adds has no entry until that
+version is written; see below.)
+
+**Something stored before the notice describes it** (decision 7 of
+`add-member-profiles`). An inventory item may name, as `fromNotice`, an
+addition of `noticeAdditions` in `@app/i18n/facts` (today `profiles`), and
+an item may list in `laterHolds` what it holds only from such an addition
+(a new kind of agreement in a column it already holds). A period of the
+contract may be named in `laterContractPeriods`. None of these is in any
+version of the notice, its fingerprint or its word count until a version
+entry in `versions.ts` says it `adds` that addition; every later version
+covers it too. `noticeInventory()` and `noticeContractPeriods()` are what
+the current version describes. So code that stores something new can be
+merged while the notice in force stays exactly as it is, and the version
+that describes it is written later. An item may also say who besides the
+person responsible and the person it is about can see it (`shownTo`):
+today only the profile, shown to signed-in members.
 
 ### How a draft shows what is not confirmed
 
@@ -522,12 +543,21 @@ two-word product name. `documentLimits` are the limits:
 | -------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `noticeMainWords`    | 1,500 | The main part of the notice.                                                                                                                                |
 | `noticeSummaryWords` | 160   | "In short". **Planned: 130.** Its eight decided lines come to 154.                                                                                          |
-| `noticeWords`        | 3,700 | The whole notice: the size it was measured at, rounded up to the next hundred.                                                                              |
+| `noticeWords`        | 3,700 | The whole notice: the size it was measured at, rounded up to the next hundred. **4,175 from the version that adds profiles** (see below).                   |
 | `termsWords`         | 1,000 | The terms. **Planned: 900.** The wording the reviews decided comes to 961.                                                                                  |
 | `sentenceWords`      | 60    | The longest sentence of either. **Aimed at: 35.** Nine sentences of the notice are longer; the longest is a list written as one line. The terms keep to 35. |
 
 The two planned numbers that are not met are listed as to do in
 `test/documents.test.ts`: none of the decided wording was cut to meet them.
+
+Three limits rise with the versions that describe profiles, rather than
+cutting the wording the reviews of `add-member-profiles` gave (decided
+under the founder's standing instruction on 2026-12-02): the main part of
+the notice to 1,700, the whole notice to 4,175 and the terms to 1,325. They
+rise when that text is published, not before: the test also holds the
+notice to within a hundred words of its cap, which the notice in force
+(3,673 words) is not of 4,175. Until then they are `limits` of the pending
+text.
 
 ### Versions
 
@@ -539,6 +569,17 @@ not. To change a text: change it; add an entry at the end of the document's
 list with a new version and `fingerprint: ''`; run the tests, which then
 give the fingerprint to store. A version whose label begins with `draft` is
 a draft, and all three are drafts until the founder approves the text.
+
+**`PROFILES_ON`**, beside the versions, is whether profiles are on (decision
+6 of `add-member-profiles`), `false` until a reviewed commit switches it.
+`profilesSwitchProblems(today)` says what stops it, one sentence each: the
+terms or the privacy notice in force is a draft, has not taken effect on
+`today` (a date in India, `dateInIndia(now)`), or does not describe profiles
+(`versionCovers(document, 'profiles')`). The API refuses to start with it on
+while there is any, and `test/profiles-addition.test.ts` fails, so CI does.
+A version's `freshAgreementNeeded` may be `'profiles'`: members with a
+profile agree again in the app before their next save
+(`profileAgreementNeedsRenewal`), and `members:notify` still emails everyone.
 
 When a text is approved, the order matters, because the label is part of
 what is fingerprinted: give the entry its dated label; store the
@@ -556,6 +597,80 @@ version that applies until then: a page shows the new text and says when it
 takes effect, which version applies until then to people who joined before
 it was published, and that people who join from that day agree to the new
 one, which is what the service already serves them.
+
+### Text written before it is published
+
+A version is published by being the last entry of its list, so a draft
+that must not reach a deployment yet cannot be written into `src/en.ts` and
+`versions.ts`: every deployment would show it, and its API would record it
+with every new member's agreement. The versions that describe profiles are
+such drafts, because profiles stay off until they are approved and in
+force. They are written in **`src/documents/pending/profiles.ts`**, which
+nothing served imports (`test/pending-profiles.test.ts` searches the
+repository and fails on any import outside this package's tests); the
+package's entry points do not export it either. It holds:
+
+| Export                                             | What it is                                                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `documentEntries`                                  | Entries of `src/documents/en.ts` the new versions reword, under the key they replace, and the entries they add.                     |
+| `versions`                                         | The entries `privacyNotice` `draft-8` and `terms` `draft-4` will have at the end of their lists, with fingerprints.                 |
+| `noticeEntries`                                    | Entries of `src/notices/en.ts` that change with them: both breach emails' lists of what is held, and the restore email's last line. |
+| `screenEntries`                                    | Entries of `src/en.ts` that change with them: the delete screen says the profile goes too.                                          |
+| `limits`                                           | The limits the published documents are held to where they differ from `documentLimits`: main part 1,700, notice 4,175, terms 1,325. |
+| `pendingHistory`, `pendingSources`                 | The history with the two versions appended, and the sources the documents are rendered from once published.                         |
+| `renderPendingPrivacyNotice`, `renderPendingTerms` | The two documents as they will read once published, for the tests and for reviewers.                                                |
+
+The renderers already know the sections and sentences a later version adds:
+a section listed in their `laterSections` (the notice's "Your profile", the
+terms' "Profiles"), an item's `shownTo` sentence, and the hours within which
+a complaint about a profile is acknowledged and the days within which it is
+decided (`statedNumbers.grievanceAcknowledgeHours` and
+`grievanceDecisionDays`, stated only by terms that describe profiles). Each appears only in a version
+that covers its addition, so the documents in force render, fingerprint and
+count exactly as before. `privacyNoticeSectionIdsAt(history)`,
+`termsSectionIdsAt(history)` and `termsStatedNumbersAt(history)` give the
+sections and numbers of the current version of a history.
+
+`test/pending-profiles.test.ts` holds the pending text to the rules the
+published text is held to: no digit, no product name, none of the claims,
+"In short" within its words, every sentence within its limit, personal data
+only in the terms' "Your data", the profile item shown to signed-in members
+and the removed copy to nobody, the stored fingerprints, and the documents
+in force unchanged. It writes out the limits the pending text is still
+over; the list must be empty before it is published. The limits were raised
+a second time (whole notice 4,175, terms 1,325) after the fixes of the
+review of task 4.2, rather than cutting reviewed wording; the notice's
+leaves room for quoting the profile box (step 5).
+
+**Publishing it is one commit**, made when the founder approves the text:
+
+1. Move each entry of `documentEntries` into `src/documents/en.ts`,
+   replacing the entry of the same key where there is one, each with the
+   comment above it.
+2. Append `versions.terms` and `versions.privacyNotice` to the lists in
+   `src/documents/versions.ts`, as the approval names them (a dated label
+   changes the fingerprint: store the new one the test gives).
+3. Set `documentLimits` to `limits` (`noticeMainWords`, `noticeWords`,
+   `termsWords`), with the floors and expectations of
+   `test/documents.test.ts` (its limits, the long sentences and the
+   section lists now include profiles).
+4. Move `noticeEntries` into `src/notices/en.ts` and `screenEntries` into
+   `src/en.ts`.
+5. Quote the box a member ticks to show a profile,
+   `member.profile.agreement.label`, in the notice's "What you agree to"
+   (a shared entry of the notice, like `member.signUp.emailUse.label`), and
+   pin its words in `test/agreed-wording.test.ts` at the notice's version.
+   Its words, as decided in the review of task 4.2: "I agree to the rules
+   for profiles in the terms, and that {productName} may store my profile
+   and show it to every signed-in member, as the privacy notice says." The
+   fingerprint then changes, and the notice grows by those words: store the
+   fingerprint the test gives, and count the words against the limits.
+6. Move the tests of `test/pending-profiles.test.ts` that still apply into
+   `test/documents.test.ts` and `test/profiles-addition.test.ts` (the notice
+   in force is then draft-8), and delete the pending file and its test.
+7. Run `pnpm --filter @app/i18n test`: apart from step 5, the fingerprints
+   of the moved text are the stored ones, since the label, the entries and
+   the rendering are the same.
 
 ### What the member app does not carry
 
@@ -707,6 +822,7 @@ no company here.
 | `test/document-versions.test.ts`        | The versions and their fingerprints: a changed word, period or fact asks for a new version; the product's name does not. A version that changes something takes effect 14 days or more after it is published.                                                                                                   |
 | `test/publication.test.ts`              | What a build that publishes the documents refuses: each detail that no setting gave, by its setting; each fact to confirm; a draft version; a reply time longer than the full answer to a complaint. No value is ever repeated. How a deployment's build presents drafts, and that one draft makes both drafts. |
 | `test/document-claims.test.ts`          | Neither document makes one of the claims in `src/documents/claims.ts`.                                                                                                                                                                                                                                          |
+| `test/pending-profiles.test.ts`         | The pending versions that describe profiles: read by nothing served, held to the documents' rules, fingerprinted, and the limits they are still over; the documents in force unchanged.                                                                                                                         |
 | `scripts/notice-facts.test.mjs`         | The log period is the journal's own limit; the reply time is the deployment's setting; a source that names a file names one that exists; a "to confirm" names a task that exists.                                                                                                                               |
 | `apps/api/test/stored-data.test.ts`     | Every column of the database is in the inventory or is recorded as not personal data.                                                                                                                                                                                                                           |
 | `apps/api/test/email-companies.test.ts` | Every email sender but the development one has a company.                                                                                                                                                                                                                                                       |

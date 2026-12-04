@@ -568,6 +568,33 @@ describe('the API image', () => {
 
     const purged = dockerRun(...database, ...operator('data:purge'));
     assert.equal(purged.status, 0, purged.output);
+
+    // The profile commands need the database and the wording of their email
+    // (add-member-profiles, task 2.6), and no secret.
+    const worded = only({
+      DATABASE_URL: databaseUrl,
+      CONTACT_EMAIL: 'help@example.com',
+      CONTACT_REPLY_DAYS: '2',
+      PRODUCT_NAME: 'Pilot Name',
+    });
+    for (const [command, ...options] of [
+      ['profile:hide', '--reason', 'under-review'],
+      ['profile:show'],
+      ['profile:remove', '--reason', 'about-someone-else'],
+      ['profile:delete'],
+    ]) {
+      const { status, output } = dockerRunWithInput(
+        'nobody@example.com',
+        ...worded,
+        ...operator(command, ...options, '--confirmed'),
+      );
+      assert.equal(status, 1, `${command}: ${output}`);
+      assert.match(output, /No profile was found for that address/, command);
+      assert.doesNotMatch(output, /nobody@example\.com/, command);
+    }
+    const cleared = dockerRun(...database, ...operator('profiles:clear-agreements', '--confirmed'));
+    assert.equal(cleared.status, 0, cleared.output);
+    assert.match(cleared.output, /^Profile agreements cleared: \d+\.$/m);
   });
 
   it('starts with the real sender on every address of its container, answers the health routes, and stops within a second of SIGTERM when idle', async () => {
@@ -954,6 +981,63 @@ describe('the web image', () => {
         (address) => get(`https://${MEMBER}${address}`).text,
       );
       assert.equal(new Set(pages).size, 4);
+    });
+
+    it("answers every profile's address with the export's one profile page, which holds no profile, and the members list with its page (decision 11)", () => {
+      // The pages as the export wrote them.
+      const profilePage = { text: docker('exec', web, 'cat', '/srv/member/members/[id].html') };
+      const list = { text: docker('exec', web, 'cat', '/srv/member/members/index.html') };
+      assert.notEqual(profilePage.text, list.text);
+      for (const address of [
+        '/members/4f1c2b9e-0000-4000-8000-00000000000a',
+        '/members/00000000-0000-4000-8000-000000000000',
+        '/members/not-an-id',
+      ]) {
+        const answer = get(`https://${MEMBER}${address}`);
+        assert.equal(answer.status, 200, address);
+        assert.equal(answer.text.trim(), profilePage.text, address);
+        assert.equal(answer.header('content-type'), 'text/html; charset=utf-8', address);
+        assert.equal(answer.header('cache-control'), 'no-cache', address);
+        memberAppHeaders(answer, address);
+      }
+      for (const address of ['/members', '/members/']) {
+        const answer = get(`https://${MEMBER}${address}`);
+        assert.equal(answer.status, 200, address);
+        assert.equal(answer.text.trim(), list.text, address);
+        assert.equal(answer.header('cache-control'), 'no-cache', address);
+      }
+      // Nothing more deeply nested, and nothing with a dot, is a profile.
+      for (const address of ['/members/a/b', '/members/x.json']) {
+        assert.equal(get(`https://${MEMBER}${address}`).status, 404, address);
+      }
+      // No page carries a preview's tags: a shared link shows only the name.
+      assert.doesNotMatch(profilePage.text, /og:|twitter:|<meta name="description"/);
+    });
+
+    it('answers an encoded slash or a dot-segment after /members/ with no profile page and no file outside the export (the security review of task 2.7)', () => {
+      const page = (file) => docker('exec', web, 'cat', `/srv/member/${file}`).trim();
+      const profilePage = page('members/[id].html');
+      // The pages such an address may meet, all of the export: Caddy decodes
+      // the path and resolves its dots within the export, so `%2e%2e` is the
+      // front door's page and the others are not found.
+      const allowed = new Map([
+        [page('index.html'), 200],
+        [page('+not-found.html'), 404],
+      ]);
+      const passwd = docker('exec', web, 'cat', '/etc/passwd').split('\n')[0];
+      for (const address of [
+        '/members/a%2Fb',
+        '/members/%2e%2e',
+        '/members/..%2f..%2fetc%2fpasswd',
+      ]) {
+        // As sent: curl would otherwise resolve the dots itself.
+        const answer = get(`https://${MEMBER}${address}`, '--path-as-is');
+        const text = answer.text.trim();
+        assert.notEqual(text, profilePage, address);
+        assert.equal(answer.status, allowed.get(text), `${address}: ${String(answer.status)}`);
+        assert.ok(!answer.text.includes(passwd), address);
+        assert.doesNotMatch(answer.text, /root:[^:]*:0:0:/, address);
+      }
     });
 
     it('answers an address that is no screen with its own not-found page and status 404', () => {

@@ -1,3 +1,4 @@
+import type { NoticeAddition } from '../facts/types.ts';
 import type { DocumentMessageKey } from './catalogues.ts';
 import { statedNumbers } from './stated-numbers.ts';
 
@@ -101,8 +102,19 @@ export interface DocumentVersion {
   readonly whatChanged: DocumentMessageKey | null;
   /** Whether the words a person agrees to at sign-up changed. */
   readonly agreedWordingChanged: boolean;
-  /** Whether members had to agree again in the app before the change reached them. */
-  readonly freshAgreementNeeded: boolean;
+  /**
+   * Whether members had to agree again in the app before the change reached
+   * them: `true` for everyone; `'profiles'` for the members who have a
+   * profile, who agree again to the profile agreement before their next
+   * save (decision 5 of `add-member-profiles`).
+   */
+  readonly freshAgreementNeeded: boolean | 'profiles';
+  /**
+   * What this version adds that no earlier version described (see
+   * `noticeAdditions` in `@app/i18n/facts`). It and every later version
+   * cover it. Left out when it adds nothing of that kind.
+   */
+  readonly adds?: readonly NoticeAddition[];
 }
 
 /** Every version of each, oldest first. The last one is the current one. */
@@ -238,6 +250,16 @@ export const documentHistory = {
   ],
 } as const satisfies DocumentHistory;
 
+/**
+ * Whether profiles are on (decision 6 of `add-member-profiles`). It is
+ * switched by a reviewed commit, and only once the terms and the privacy
+ * notice in force describe profiles, are not drafts and have taken effect:
+ * the API refuses to start otherwise (`profilesSwitchProblems`), and so does
+ * the test that holds this file. Switching off is a commit setting it back
+ * and a deploy.
+ */
+export const PROFILES_ON: boolean = false;
+
 /** Whether a version is a draft: its label begins with `draft`. */
 export function isDraftVersion(version: string): boolean {
   return version.startsWith('draft');
@@ -253,6 +275,80 @@ export function anyDraftVersion(history: DocumentHistory = documentHistory): boo
   return versionedDocuments.some((document) =>
     isDraftVersion(currentVersion(document, history).version),
   );
+}
+
+/**
+ * Whether a version of a document covers an addition: whether it, or a
+ * version before it, says it adds it. The version is the current one when
+ * none is named; a label that is not in the list covers nothing.
+ */
+export function versionCovers(
+  document: VersionedDocument,
+  addition: NoticeAddition,
+  version: string = currentVersion(document).version,
+  history: DocumentHistory = documentHistory,
+): boolean {
+  const versions: readonly DocumentVersion[] = history[document];
+  const until = versions.findIndex((entry) => entry.version === version);
+  if (until === -1) return false;
+  return versions.slice(0, until + 1).some((entry) => entry.adds?.includes(addition) === true);
+}
+
+/**
+ * What stops profiles being switched on, one sentence each and empty when
+ * nothing does: the terms or the privacy notice in force is a draft, has
+ * not taken effect on `today` (a date in India), or does not describe
+ * profiles. "In force" is the current version of each, which is what a
+ * deployment serves (`documentVersionVariables`).
+ */
+export function profilesSwitchProblems(
+  today: DocumentDate,
+  history: DocumentHistory = documentHistory,
+): string[] {
+  const problems: string[] = [];
+  for (const document of documentIds) {
+    const current = currentVersion(document, history);
+    const name = `${document} ${current.version}`;
+    if (isDraftVersion(current.version) || current.effectiveDate === null) {
+      problems.push(`${name} is a draft: approve and publish a version that describes profiles`);
+    } else if (current.effectiveDate > today) {
+      problems.push(`${name} takes effect on ${current.effectiveDate}, after ${today}`);
+    }
+    if (!versionCovers(document, 'profiles', current.version, history)) {
+      problems.push(`${name} does not describe profiles: no version adds them`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Whether a member's profile agreement, given at these versions of the
+ * terms and the privacy notice, must be given again before their next save:
+ * a version after the one agreed to, up to the current one, asks for fresh
+ * agreement from everyone or from members with a profile. A version that is
+ * no longer in the list, such as a draft removed on approval, asks for it
+ * too.
+ */
+export function profileAgreementNeedsRenewal(
+  agreedTo: Readonly<Record<DocumentId, string>>,
+  history: DocumentHistory = documentHistory,
+): boolean {
+  return documentIds.some((document) => {
+    const versions: readonly DocumentVersion[] = history[document];
+    const at = versions.findIndex((entry) => entry.version === agreedTo[document]);
+    if (at === -1) return true;
+    return versions
+      .slice(at + 1)
+      .some(
+        (entry) => entry.freshAgreementNeeded === true || entry.freshAgreementNeeded === 'profiles',
+      );
+  });
+}
+
+/** The date in India at a moment, as `2026-12-05`: the day a document's effective date is compared with. */
+export function dateInIndia(now: Date): DocumentDate {
+  const INDIA_UTC_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+  return new Date(now.getTime() + INDIA_UTC_OFFSET_MS).toISOString().slice(0, 10) as DocumentDate;
 }
 
 /** The current version of one of the three: the last of its list. */
@@ -406,6 +502,17 @@ export function versionHistoryProblems(
       }
       if ((index === 0) !== (entry.kind === 'first')) {
         problems.push(`${name}: the first version of the list, and only that one, is the first`);
+      }
+      if (entry.adds !== undefined && document === 'ageDeclaration') {
+        problems.push(`${name}: the age declaration describes nothing that a version adds`);
+      }
+      if (
+        entry.freshAgreementNeeded === 'profiles' &&
+        !versionCovers(document, 'profiles', entry.version, history)
+      ) {
+        problems.push(
+          `${name}: it asks for fresh agreement to profiles, which it does not describe`,
+        );
       }
       if (document === 'ageDeclaration' ? entry.whatChanged !== null : entry.whatChanged === null) {
         problems.push(

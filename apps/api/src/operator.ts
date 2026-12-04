@@ -10,6 +10,10 @@
 // signing key, not the sending credential. An email address or an invitation
 // code comes from standard input.
 //
+// The profile commands also read CONTACT_EMAIL, CONTACT_REPLY_DAYS and
+// PRODUCT_NAME, which the email they print is worded with, and nothing
+// secret besides the database address.
+//
 // `members:notify` is the exception: it sends email, so a run that sends
 // reads the service's whole configuration, validated exactly as the service
 // validates it, and sends through the service's own sender. With --dry-run
@@ -24,12 +28,17 @@ import {
 } from './modules/configuration/index.ts';
 import { createDatabase } from './modules/database/index.ts';
 import { DEFAULT_EMAIL_DAILY_ALLOWANCE } from './modules/member-notices/index.ts';
-import type { NoticeSettings, OperatorCommand } from './modules/operator/index.ts';
+import type {
+  NoticeSettings,
+  OperatorCommand,
+  ProfileEmailWording,
+} from './modules/operator/index.ts';
 import {
   createAsk,
   invitationsForTheFounderOnly,
   isOperatorCommand,
   needsMemberAppUrl,
+  profileCommands,
   runOperatorCommand,
   unknownCommandComplaint,
 } from './modules/operator/index.ts';
@@ -40,6 +49,7 @@ interface Settings {
   readonly memberAppUrl: string | null;
   readonly documentVersions: Parameters<typeof invitationsForTheFounderOnly>[0];
   readonly notices: NoticeSettings | null;
+  readonly emailWording: ProfileEmailWording | null;
 }
 
 function noticeSettingsFor(args: readonly string[]): Settings {
@@ -50,6 +60,7 @@ function noticeSettingsFor(args: readonly string[]): Settings {
       databaseUrl: wording.databaseUrl,
       memberAppUrl: null,
       documentVersions: null,
+      emailWording: null,
       notices: {
         context: {
           productName: wording.productName,
@@ -75,6 +86,7 @@ function noticeSettingsFor(args: readonly string[]): Settings {
     databaseUrl: configuration.databaseUrl,
     memberAppUrl: null,
     documentVersions: null,
+    emailWording: null,
     notices: {
       context: {
         productName: configuration.productName,
@@ -102,12 +114,24 @@ function noticeSettingsFor(args: readonly string[]): Settings {
 function readSettings(command: OperatorCommand, args: readonly string[]): Settings | null {
   try {
     if (command === 'members:notify') return noticeSettingsFor(args);
+    if ((profileCommands as readonly string[]).includes(command)) {
+      // Only what the email is worded with, besides the database: no secret.
+      const wording = loadNoticeWordingSettings(process.env);
+      return {
+        databaseUrl: wording.databaseUrl,
+        memberAppUrl: null,
+        documentVersions: null,
+        notices: null,
+        emailWording: { productName: wording.productName, contact: wording.contact },
+      };
+    }
     return {
       ...loadOperatorSettings(process.env, {
         memberAppUrl: needsMemberAppUrl(command),
         documentVersions: command === 'invite:create',
       }),
       notices: null,
+      emailWording: null,
     };
   } catch (error) {
     if (!(error instanceof ConfigurationError)) throw error;
@@ -157,6 +181,7 @@ async function main(): Promise<void> {
       // versions. Only invite:create reads it.
       invitationsForTheFounderOnly: invitationsForTheFounderOnly(settings.documentVersions),
       notices: settings.notices,
+      emailWording: settings.emailWording,
       print: (line) => console.log(line),
       complain: (line) => console.error(line),
     });

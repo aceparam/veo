@@ -195,6 +195,10 @@ export interface TestAppOptions {
    * routes, and are given what the API was built with.
    */
   readonly extraRoutes?: (app: App, dependencies: AppDependencies) => void;
+  /** Switches profiles on or off. Default: as the code is, `PROFILES_ON`, which is off. */
+  readonly profilesOn?: boolean;
+  /** Replaces the versions of the documents the profile agreement is checked against. */
+  readonly documentHistory?: AppDependencies['documentHistory'];
 }
 
 export function createTestApp(options: TestAppOptions = {}): TestApp {
@@ -236,6 +240,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     ...(options.emailSendTimeoutMs === undefined
       ? {}
       : { emailSendTimeoutMs: options.emailSendTimeoutMs }),
+    ...(options.profilesOn === undefined ? {} : { profilesOn: options.profilesOn }),
+    ...(options.documentHistory === undefined ? {} : { documentHistory: options.documentHistory }),
   };
 
   const app = createApp(dependencies);

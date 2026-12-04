@@ -80,6 +80,7 @@ describe('members:count', () => {
       `Open invitations: 0. These were created in the last ${String(INVITATION_LIFETIME_DAYS)} days and are not used, revoked or expired.`,
       'Accounts, plus open invitations, plus the one about to be created: 1. The limit is 11: ten members besides the founder, and the founder’s own account.',
       'One more invitation fits the limit.',
+      'Profiles: 0, of which hidden: 0.',
     ]);
   });
 
@@ -106,6 +107,7 @@ describe('members:count', () => {
       'Open invitations: 3. These were created in the last 14 days and are not used, revoked or expired.',
       'Accounts, plus open invitations, plus the one about to be created: 9. The limit is 11: ten members besides the founder, and the founder’s own account.',
       'One more invitation fits the limit.',
+      'Profiles: 0, of which hidden: 0.',
     ]);
   });
 
@@ -118,6 +120,7 @@ describe('members:count', () => {
     expect(fits.printed.slice(2)).toEqual([
       'Accounts, plus open invitations, plus the one about to be created: 11. The limit is 11: ten members besides the founder, and the founder’s own account.',
       'One more invitation fits the limit.',
+      'Profiles: 0, of which hidden: 0.',
     ]);
 
     await invitations(testApp, 1);
@@ -127,6 +130,7 @@ describe('members:count', () => {
     expect(full.printed.slice(2)).toEqual([
       'Accounts, plus open invitations, plus the one about to be created: 12. The limit is 11: ten members besides the founder, and the founder’s own account.',
       'One more invitation does NOT fit the limit. Do not create it.',
+      'Profiles: 0, of which hidden: 0.',
     ]);
   });
 
