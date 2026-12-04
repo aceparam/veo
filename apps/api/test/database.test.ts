@@ -39,6 +39,7 @@ const DATA_MODEL_TABLES = [
   'member',
   'member_notice',
   'profile',
+  'profile_hold',
   'rate_limit',
   'removed_profile',
   'session',
