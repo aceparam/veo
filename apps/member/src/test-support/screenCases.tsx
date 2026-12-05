@@ -26,6 +26,7 @@ import {
   otherProfiles,
   ownProfileId,
   stubApi,
+  wrongCode,
 } from './stubApi';
 import { user } from './user';
 
@@ -114,7 +115,7 @@ export const signInScreenCases: readonly ScreenCase[] = [
     testID: 'code-screen',
     open: async () => {
       await openCodeScreen(signedOut(), email);
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(button(t('member.code.submit')));
       await screen.findByTestId('code-field-error');
     },
@@ -224,7 +225,7 @@ export const signInScreenCases: readonly ScreenCase[] = [
     testID: 'delete-account-code-screen',
     open: async () => {
       await openDeletionCode();
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(button(t('member.deleteAccount.code.submit')));
       await screen.findByTestId('code-field-error');
     },

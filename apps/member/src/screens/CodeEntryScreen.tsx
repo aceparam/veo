@@ -1,9 +1,5 @@
 import type { ApiError } from '@app/api-client';
-import {
-  SIGN_IN_CODE_LENGTH,
-  SIGN_IN_CODE_LIFETIME_MINUTES,
-  signInCodeSchema,
-} from '@app/contract';
+import { SIGN_IN_CODE_LENGTH, SIGN_IN_CODE_LIFETIME_MINUTES } from '@app/contract';
 import type { ComponentRef } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -36,7 +32,7 @@ export interface CodeEntryScreenProps {
   /** The other way out of the screen, such as using a different address. */
   readonly secondary: { readonly label: string; readonly onPress: () => void };
   /**
-   * Sends the six digits to the API. Resolves to `null` when the code was
+   * Sends the eight digits to the API. Resolves to `null` when the code was
    * accepted, or when the caller has dealt with the answer itself, and to the
    * failure otherwise.
    */
@@ -46,19 +42,30 @@ export interface CodeEntryScreenProps {
   readonly testID: string;
 }
 
-/** The digits in whatever was typed or pasted, so "123 456" and "123-456" both work. */
+/** The digits in whatever was typed or pasted, so "1234 5678" and "1234-5678" both work. */
 function digitsOf(text: string): string {
   return text.replace(/\D/g, '').slice(0, SIGN_IN_CODE_LENGTH);
 }
 
 /**
- * Where a person types the six-digit code from an email, to sign in, to
+ * Whether what was typed is a whole code: exactly `SIGN_IN_CODE_LENGTH`
+ * digits. Not the wire schema, which also takes the six-digit codes of a
+ * version gone back to, and spaces and hyphens: codes sent now have eight.
+ */
+function isWholeCode(text: string): boolean {
+  return text.length === SIGN_IN_CODE_LENGTH && /^[0-9]+$/.test(text);
+}
+
+/**
+ * Where a person types the eight-digit code from an email, to sign in, to
  * finish creating an account, or to confirm deleting one.
  *
  * - The field asks for the number keypad, accepts a pasted code, and lets the
  *   device offer the code from the message it arrived in.
  * - The API refuses every code that does not work with the same answer, so
  *   the screen has one message for it, which does not say why.
+ * - When the API makes the person wait, after wrong codes or a reached
+ *   limit, the screen says when to try again and keeps what was typed.
  * - The screen keeps its own time. When the code's ten minutes have passed it
  *   says the code has expired, without asking the API.
  * - Another code can always be asked for.
@@ -104,7 +111,7 @@ export function CodeEntryScreen({
 
   const submit = () =>
     run(async () => {
-      if (!signInCodeSchema.safeParse(code).success) {
+      if (!isWholeCode(code)) {
         say(t('member.code.invalid'));
         return;
       }

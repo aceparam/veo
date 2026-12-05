@@ -164,10 +164,10 @@ export const en = {
   // that an email was sent.
   'member.code.title': 'Enter your code',
   'member.code.body':
-    'Check your email. If {email} can sign in to {productName}, we have sent it a six-digit code.',
+    'Check your email. If {email} can sign in to {productName}, we have sent it an eight-digit code.',
   'member.code.validity': 'The code works for {minutes} minutes.',
-  'member.code.label': 'Six-digit code',
-  'member.code.invalid': 'Enter the six digits from the email.',
+  'member.code.label': 'Eight-digit code',
+  'member.code.invalid': 'Enter the eight digits from the email.',
   'member.code.submit': 'Continue',
   // One message for a code that is wrong, expired, used or replaced.
   'member.code.notAccepted':
@@ -325,7 +325,7 @@ export const en = {
   'member.deleteAccount.cancel': 'Keep my account',
   'member.deleteAccount.code.title': 'Confirm deleting your account',
   'member.deleteAccount.code.body':
-    'We have sent a six-digit code to {email}. Enter it here to delete your account.',
+    'We have sent an eight-digit code to {email}. Enter it here to delete your account.',
   'member.deleteAccount.code.sentAgain':
     'A new code is on its way. Any earlier code no longer works.',
   'member.deleteAccount.code.submit': 'Delete my account',

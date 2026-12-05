@@ -17,7 +17,7 @@
 
 ## 3. Member app
 
-- [ ] 3.1 Web: the code entry and delete-account screens take and validate exactly eight digits (not the wire schema), with the wording from `packages/i18n`; a wait on either screen, including the deletion confirmation, is shown with when to try again and the typed code kept; verify by component tests and browser tests at desktop and phone size, including accessibility and large text
+- [x] 3.1 Web: the code entry and delete-account screens take and validate exactly eight digits (not the wire schema), with the wording from `packages/i18n`; a wait on either screen, including the deletion confirmation, is shown with when to try again and the typed code kept; verify by component tests and browser tests at desktop and phone size, including accessibility and large text — verified: member component tests 1104 passed (eight digits, six refused by the screen, a wait on code entry and on the deletion confirmation keeps the code); `test:e2e` 784 passed, 68 skipped, with both wait states added to the screen sweep (accessibility, keyboard, 200 percent text, desktop and phone); WebKit at iPhone size runs only in CI
 - [ ] 3.2 The demo shows and accepts an eight-digit code; verify by `test:demo` and the demo wording test
 - [ ] 3.3 Web: the integration test and the one-origin journey with eight-digit codes; verify the integration test here and the one-origin journey in CI
 - [ ] 3.4 Mobile: the screens compile in the Android debug build in CI; record that no device has run them

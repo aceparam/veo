@@ -9,7 +9,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
-import { stubApi } from './support/api';
+import { answers, correctCode, stubApi, wrongCode } from './support/api';
 import { askForCode, button, field, press } from './support/screens';
 import { t } from './support/wording';
 
@@ -25,16 +25,18 @@ const phones = [
 const codeField = (page: Page) => field(page, t('member.code.label'));
 
 async function openCodeScreen(page: Page) {
-  await stubApi(page, { signedIn: false });
+  const api = await stubApi(page, { signedIn: false });
   await page.goto('/');
   await askForCode(page);
+  return api;
 }
 
 async function openDeletionCodeScreen(page: Page) {
-  await stubApi(page);
+  const api = await stubApi(page);
   await page.goto('/delete-account');
   await press(page, button(page, t('member.deleteAccount.sendCode')));
   await expect(page.getByTestId('delete-account-code-screen')).toBeVisible();
+  return api;
 }
 
 test.describe('the code field on web', () => {
@@ -67,14 +69,14 @@ test.describe('the code field on web', () => {
   }) => {
     await openCodeScreen(page);
 
-    await codeField(page).fill('012345');
-    await expect(codeField(page)).toHaveValue('012345');
+    await codeField(page).fill('01234567');
+    await expect(codeField(page)).toHaveValue('01234567');
 
     // Pasted text arrives in the field all at once, space and all.
     await codeField(page).fill('');
     await codeField(page).focus();
-    await page.keyboard.insertText('987 654');
-    await expect(codeField(page)).toHaveValue('987654');
+    await page.keyboard.insertText('9876 5432');
+    await expect(codeField(page)).toHaveValue('98765432');
   });
 
   for (const phone of phones) {
@@ -108,8 +110,8 @@ test.describe('the code field on web', () => {
           });
 
           // And typing, then pressing the button, works with the keyboard still open.
-          await codeField(page).pressSequentially('654321');
-          await expect(codeField(page)).toHaveValue('654321');
+          await codeField(page).pressSequentially(wrongCode);
+          await expect(codeField(page)).toHaveValue(wrongCode);
           await press(page, main);
           await expect(page.getByTestId('code-field-error')).toHaveText(
             t('member.code.notAccepted'),
@@ -141,4 +143,40 @@ test.describe('the code field on web', () => {
     expect(api.requestsTo('POST /v1/sign-in/sessions')).toHaveLength(0);
     await expect(codeField(page)).toHaveValue('1234');
   });
+
+  test('refuses six digits without asking the API: codes sent now have eight', async ({ page }) => {
+    const api = await openCodeScreen(page);
+
+    await codeField(page).fill('123456');
+    await press(page, button(page, t('member.code.submit')));
+
+    await expect(page.getByTestId('code-field-error')).toHaveText(t('member.code.invalid'));
+    expect(api.requestsTo('POST /v1/sign-in/sessions')).toHaveLength(0);
+    await expect(codeField(page)).toHaveValue('123456');
+  });
+
+  for (const [name, open, route, submitLabel] of [
+    ['signing in', openCodeScreen, 'POST /v1/sign-in/sessions', t('member.code.submit')],
+    [
+      'deleting the account',
+      openDeletionCodeScreen,
+      'DELETE /v1/account',
+      t('member.deleteAccount.code.submit'),
+    ],
+  ] as const) {
+    test(`says when to try again after wrong codes, and keeps the code, when ${name}`, async ({
+      page,
+    }) => {
+      const api = await open(page);
+      api.on(route, answers.error(429, 'too_many_requests', { retryAfterSeconds: 240 }));
+
+      await codeField(page).fill(correctCode);
+      await press(page, button(page, submitLabel));
+
+      await expect(page.getByTestId('code-field-error')).toHaveText(
+        t('member.error.tooManyRequests.many', { minutes: 4 }),
+      );
+      await expect(codeField(page)).toHaveValue(correctCode);
+    });
+  }
 });

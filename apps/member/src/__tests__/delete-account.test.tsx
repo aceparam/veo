@@ -11,7 +11,7 @@ import { everythingSaidIn } from '../test-support/layout';
 import { renderApp, testPlatform } from '../test-support/renderApp';
 import { announcements } from '../test-support/spies';
 import type { StubApi } from '../test-support/stubApi';
-import { answers, correctCode, memberAccount, stubApi } from '../test-support/stubApi';
+import { answers, correctCode, memberAccount, stubApi, wrongCode } from '../test-support/stubApi';
 import { user } from '../test-support/user';
 
 const { t } = createTranslator('en');
@@ -232,7 +232,7 @@ describe(`deleting the account on ${testPlatform}`, () => {
       const api = stubApi();
       await openDeletionCodeScreen(api);
 
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(deleteButton());
 
       const message = t('member.code.notAccepted');
@@ -240,7 +240,7 @@ describe(`deleting the account on ${testPlatform}`, () => {
       expect(announcements().at(-1)).toBe(message);
       expect(screen.getByTestId('delete-account-code-screen')).toBeOnTheScreen();
       expect(screen.queryByTestId('account-deleted-screen')).not.toBeOnTheScreen();
-      expect(codeField()).toHaveDisplayValue('654321');
+      expect(codeField()).toHaveDisplayValue(wrongCode);
       // Nothing was deleted: the person is still signed in.
       expect(api.sessionIsLive).toBe(true);
 
@@ -250,7 +250,7 @@ describe(`deleting the account on ${testPlatform}`, () => {
 
       expect(await screen.findByTestId('account-deleted-screen')).toBeOnTheScreen();
       expect(api.requestsTo(DELETE).map(({ body }) => body)).toEqual([
-        { code: '654321' },
+        { code: wrongCode },
         { code: correctCode },
       ]);
     });
@@ -258,7 +258,7 @@ describe(`deleting the account on ${testPlatform}`, () => {
     it('is still signed in, on the account screen, after a wrong code and a change of mind', async () => {
       const api = stubApi();
       const app = await openDeletionCodeScreen(api);
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(deleteButton());
       await screen.findByTestId('code-field-error');
 
@@ -269,7 +269,7 @@ describe(`deleting the account on ${testPlatform}`, () => {
       expect(screen.getByTestId('account-email')).toHaveTextContent(email);
     });
 
-    it('asks for six digits before asking the API anything', async () => {
+    it('asks for eight digits before asking the API anything', async () => {
       const api = stubApi();
       await openDeletionCodeScreen(api);
 
@@ -317,6 +317,12 @@ describe(`deleting the account on ${testPlatform}`, () => {
         'the service fails',
         (api) => api.on(DELETE, answers.error(500, 'internal_error')),
         t('member.error.unexpected'),
+      ],
+      [
+        'the person must wait after wrong codes',
+        (api) =>
+          api.on(DELETE, answers.error(429, 'too_many_requests', { retryAfterSeconds: 120 })),
+        'You have tried too many times. Please wait 2 minutes and try again.',
       ],
     ])('says so when %s, deletes nothing, and keeps the code', async (_name, arrange, message) => {
       const api = stubApi();

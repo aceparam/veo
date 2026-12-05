@@ -13,6 +13,7 @@ import {
   invitationCode,
   memberAccount,
   stubApi,
+  wrongCode,
 } from './support/api';
 import { watchForProblems } from './support/problems';
 import { box, button, completeSignUp, enterCode, field, link, press } from './support/screens';
@@ -267,7 +268,7 @@ test.describe('deleting the account', () => {
     expect(api.requestsTo('POST /v1/account/deletion-codes')).toHaveLength(1);
 
     // A wrong code deletes nothing.
-    await enterCode(page, '654321', t('member.deleteAccount.code.submit'));
+    await enterCode(page, wrongCode, t('member.deleteAccount.code.submit'));
     await expect(page.getByTestId('code-field-error')).toHaveText(t('member.code.notAccepted'));
     await expectAccessibleScreen(page, 'delete-account-code-screen');
     expect(api.sessionIsLive).toBe(true);

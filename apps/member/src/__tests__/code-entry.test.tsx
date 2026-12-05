@@ -18,7 +18,7 @@ import {
 import { testPlatform } from '../test-support/renderApp';
 import { announcements } from '../test-support/spies';
 import type { StubApi } from '../test-support/stubApi';
-import { answers, correctCode, memberAccount, stubApi } from '../test-support/stubApi';
+import { answers, correctCode, memberAccount, stubApi, wrongCode } from '../test-support/stubApi';
 import { user } from '../test-support/user';
 
 const { t } = createTranslator('en');
@@ -33,14 +33,14 @@ const signedOutApi = () => stubApi({ signedIn: false });
 const passTime = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
 
 describe(`the code entry screen on ${testPlatform}`, () => {
-  it('says where to look, how long the code works, and asks for six digits under a visible label', async () => {
+  it('says where to look, how long the code works, and asks for eight digits under a visible label', async () => {
     await openCodeScreen(signedOutApi(), email);
 
     expect(screen.getByRole('header', { name: 'Enter your code' })).toBeOnTheScreen();
     expect(screen.getByText(t('member.code.body', { email }))).toBeOnTheScreen();
     expect(SIGN_IN_CODE_LIFETIME_MINUTES).toBe(10);
     expect(screen.getByText('The code works for 10 minutes.')).toBeOnTheScreen();
-    expect(screen.getByText('Six-digit code')).toBeOnTheScreen();
+    expect(screen.getByText('Eight-digit code')).toBeOnTheScreen();
     expect(codeField()).toHaveDisplayValue('');
     // Help for a person whose email has not arrived, and a new code always on offer.
     expect(screen.getByText(t('member.code.noEmail'))).toBeOnTheScreen();
@@ -59,20 +59,20 @@ describe(`the code entry screen on ${testPlatform}`, () => {
   });
 
   describe('typing and pasting', () => {
-    it('takes the six digits as they are typed', async () => {
+    it('takes the eight digits as they are typed', async () => {
       await openCodeScreen(signedOutApi(), email);
 
-      await user().type(codeField(), '123456');
+      await user().type(codeField(), '12345678');
 
-      expect(codeField()).toHaveDisplayValue('123456');
+      expect(codeField()).toHaveDisplayValue('12345678');
     });
 
     it.each([
-      ['123456', '123456'],
-      ['123 456', '123456'],
-      ['123-456', '123456'],
-      [' 123456\n', '123456'],
-      ['Your code is 123456', '123456'],
+      ['12345678', '12345678'],
+      ['1234 5678', '12345678'],
+      ['1234-5678', '12345678'],
+      [' 12345678\n', '12345678'],
+      ['Your code is 12345678', '12345678'],
     ])('accepts a pasted code: %p', async (pasted, expected) => {
       await openCodeScreen(signedOutApi(), email);
 
@@ -84,16 +84,16 @@ describe(`the code entry screen on ${testPlatform}`, () => {
     it('does not cut a pasted code short: the field has no length limit of its own', async () => {
       await openCodeScreen(signedOutApi(), email);
 
-      // A limit of six characters would turn "123 456" into "123 45".
+      // A limit of eight characters would turn "1234 5678" into "1234 567".
       expect(codeField().props.maxLength).toBeUndefined();
     });
 
-    it('keeps only digits, and no more than six', async () => {
+    it('keeps only digits, and no more than eight', async () => {
       await openCodeScreen(signedOutApi(), email);
 
-      await user().type(codeField(), '12a3 45678');
+      await user().type(codeField(), '12a3 4567890');
 
-      expect(codeField()).toHaveDisplayValue('123456');
+      expect(codeField()).toHaveDisplayValue('12345678');
     });
   });
 
@@ -143,14 +143,14 @@ describe(`the code entry screen on ${testPlatform}`, () => {
       const api = signedOutApi();
       await openCodeScreen(api, email);
 
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(continueButton());
 
       const message = 'That code did not work. Check it and try again, or ask for a new code.';
       expect(await screen.findByTestId('code-field-error')).toHaveTextContent(message);
       expect(announcements().at(-1)).toBe(message);
       expect(codeField().props.accessibilityHint).toBe(message);
-      expect(codeField()).toHaveDisplayValue('654321');
+      expect(codeField()).toHaveDisplayValue(wrongCode);
       expect(screen.getByTestId('code-screen')).toBeOnTheScreen();
       // A new code is offered.
       expect(sendAgainButton()).toBeEnabled();
@@ -159,7 +159,7 @@ describe(`the code entry screen on ${testPlatform}`, () => {
     it('never says why: the message is the same whatever was wrong with the code', async () => {
       const api = signedOutApi();
       await openCodeScreen(api, email);
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(continueButton());
 
       const shown = await screen.findByTestId('code-field-error');
@@ -171,7 +171,7 @@ describe(`the code entry screen on ${testPlatform}`, () => {
     it('lets the person correct the code and try again', async () => {
       const api = signedOutApi();
       await openCodeScreen(api, email);
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(continueButton());
       await screen.findByTestId('code-field-error');
 
@@ -186,7 +186,7 @@ describe(`the code entry screen on ${testPlatform}`, () => {
     it('keeps the address when the person goes back to use a different one', async () => {
       const api = signedOutApi();
       await openCodeScreen(api, email);
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(continueButton());
       await screen.findByTestId('code-field-error');
 
@@ -197,21 +197,26 @@ describe(`the code entry screen on ${testPlatform}`, () => {
     });
   });
 
-  describe('with fewer than six digits', () => {
-    it.each(['', '12345'])('says what to enter and asks the API nothing: %p', async (typed) => {
-      const api = signedOutApi();
-      await openCodeScreen(api, email);
+  describe('with fewer than eight digits', () => {
+    // Six digits too: the API still takes a six-digit code from a version
+    // gone back to, but every code sent now has eight.
+    it.each(['', '1234567', '123456'])(
+      'says what to enter and asks the API nothing: %p',
+      async (typed) => {
+        const api = signedOutApi();
+        await openCodeScreen(api, email);
 
-      if (typed !== '') await user().type(codeField(), typed);
-      await user().press(continueButton());
+        if (typed !== '') await user().type(codeField(), typed);
+        await user().press(continueButton());
 
-      expect(screen.getByTestId('code-field-error')).toHaveTextContent(
-        'Enter the six digits from the email.',
-      );
-      expect(announcements().at(-1)).toBe(t('member.code.invalid'));
-      expect(api.requestsTo(SESSIONS)).toHaveLength(0);
-      expect(codeField()).toHaveDisplayValue(typed);
-    });
+        expect(screen.getByTestId('code-field-error')).toHaveTextContent(
+          'Enter the eight digits from the email.',
+        );
+        expect(announcements().at(-1)).toBe(t('member.code.invalid'));
+        expect(api.requestsTo(SESSIONS)).toHaveLength(0);
+        expect(codeField()).toHaveDisplayValue(typed);
+      },
+    );
   });
 
   describe('when ten minutes have passed', () => {
