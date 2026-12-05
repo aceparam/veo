@@ -31,7 +31,7 @@ sent to their email.
 **How success is measured:**
 
 - Tests show the guess budget against one address falls from 600 a day to
-  at most about 30, with 100 times as many possible codes.
+  about 40, with 100 times as many possible codes.
 - A test shows that the verification route's response times do not
   separate an address with a waiting code from one without.
 
@@ -42,7 +42,7 @@ sent to their email.
   wording say eight. For compatibility, the API still accepts a six-digit
   shape (`/v1` changes additively only) but never issues one, so a six-digit
   code is always refused. `GET /v1/config` gains the code length, additively.
-- **Growing waits.** After three wrong codes for one address within 24 hours,
+- **Growing waits.** After three wrong codes for one address within 11 hours,
   each further attempt for that address must wait: 1 minute, then twice as
   long after each further wrong code, at most an hour. A correct code clears
   the count.
@@ -58,6 +58,11 @@ sent to their email.
   normal answer, so how long an answer takes does not depend on what the
   answer means.
 - **Wording.** The app and the emails say "eight-digit code".
+- **An operator command** clears an address's waits for a member who asks
+  for help.
+- **Privacy notice.** Its description of limit records is reworded to say
+  what a count of wrong codes holds, as a new draft version (`draft-8`); the
+  pending profile text follows (`draft-9`).
 
 ## Capabilities
 
@@ -72,7 +77,7 @@ sent to their email.
   - "The same answer whether or not an address can sign in": response times
     included.
   - "Verifying a code": waits after repeated wrong codes.
-  - "What the limits store": the count of wrong codes.
+  - "What the limits store": the count of wrong codes and what it holds.
 
 ## Impact
 
@@ -84,9 +89,9 @@ sent to their email.
   form of an email address and a count of wrong codes, deleted within 24
   hours, like the existing limit counts. The privacy notice already says the
   service keeps a keyed form of each address entered, for at most 24 hours,
-  to limit requests. A test checks that the notice in force needs no new
-  version: same fingerprint and word count. The new table is mapped in
-  `apps/api/test/support/stored-data.ts`.
+  to limit requests, but its list of what such a record holds becomes
+  incomplete, so the notice gets a new draft version (decision 4). The new
+  table is mapped in `apps/api/test/support/stored-data.ts`.
 - **API:**
   - The six-digit code shape stays accepted, though such codes are always
     refused.
@@ -106,4 +111,4 @@ sent to their email.
     limiting the public site's origin to reading.
   - Limits keyed on network address for carriers that put many people
     behind one address.
-  - Any change to the documents.
+  - Any change to the documents beyond the description of limit records.

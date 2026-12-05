@@ -8,7 +8,9 @@ and receive an eight-digit code by email, valid for 10 minutes. There SHALL be
 no passwords. Every code the service issues, to sign in, to sign up or to
 confirm deleting an account, SHALL have eight digits. The API SHALL go on
 accepting a six-digit code in the shape of a request, for clients built
-before this change, and SHALL refuse every such code as not accepted.
+before this change; since no six-digit code is issued after it, such a code
+is refused as not accepted once the codes issued before it have expired.
+Spaces and hyphens inside a code SHALL be ignored.
 Personal data: the email address is collected to send sign-in codes and
 essential notices about the account, and is kept for the life of the
 account.
@@ -18,8 +20,12 @@ account.
 - **THEN** an eight-digit code is sent to that address and the app asks for the code
 
 #### Scenario: A six-digit code
-- **WHEN** a client sends a code of six digits
+- **WHEN** a client sends a code of six digits more than ten minutes after this change is deployed
 - **THEN** the request has a valid shape and the code is refused as not accepted, as any wrong code is
+
+#### Scenario: A code typed with a space
+- **WHEN** a person types or pastes the code with a space or hyphen in the middle
+- **THEN** it is treated as the same eight digits
 
 #### Scenario: Address typed in a different case
 - **WHEN** a member enters their address with different capitalisation or surrounding spaces
@@ -67,12 +73,14 @@ then stop working. A code SHALL stop working after five wrong attempts, even
 when attempts arrive at the same moment, and when a newer code is requested.
 A code that is wrong, expired, used, superseded or exhausted SHALL be refused
 with one answer, `code_not_accepted`, that does not say which. After three
-wrong codes for one address within 24 hours, the API SHALL refuse each
+wrong codes for one address within a count of 11 hours, the API SHALL refuse each
 further attempt for that address with `too_many_requests` and the time to
 wait until a wait has passed: one minute after the third wrong code, twice
 the previous wait after each further one, and never more than an hour. An
 attempt refused this way SHALL be neither compared nor counted. A correct
-code SHALL clear the count. Codes to sign in or sign up and codes to confirm
+code that passes every check SHALL clear the count; a code that matched but
+was refused, for example for a suspended account, SHALL count as wrong and
+SHALL NOT clear it. Codes to sign in or sign up and codes to confirm
 deleting an account SHALL be counted separately, and the count SHALL be kept
 in the same way whether or not the address has an account or a code waiting.
 
@@ -89,7 +97,7 @@ in the same way whether or not the address has an account or a code waiting.
 - **THEN** the code no longer works even if the right one is entered next
 
 #### Scenario: Waiting after repeated wrong codes
-- **WHEN** a third wrong code has been entered for an address within 24 hours
+- **WHEN** a third wrong code has been entered for an address within 11 hours
 - **THEN** the next attempt within a minute is refused with the time to wait, the app says when the person can try again, and the code is not compared
 
 #### Scenario: The wait grows
@@ -107,6 +115,14 @@ in the same way whether or not the address has an account or a code waiting.
 #### Scenario: Waits for signing in do not block deletion
 - **WHEN** an address is waiting after wrong sign-in codes
 - **THEN** a signed-in member with that address can still confirm deleting their account with a deletion code
+
+#### Scenario: Waiting while deleting an account
+- **WHEN** three wrong deletion codes have been entered and the member enters another within a minute
+- **THEN** the app says when they can try again, and the account is not deleted
+
+#### Scenario: The operator clears a wait
+- **WHEN** a member who is made to wait asks the operator for help
+- **THEN** the operator can clear that address's waits and counts with a command, and the member can try a code at once
 
 #### Scenario: Code past its time
 - **WHEN** ten minutes have passed on the code entry screen
@@ -130,4 +146,4 @@ the hosting and email services record is governed by the deployment.
 
 #### Scenario: The count of wrong codes
 - **WHEN** wrong codes have been entered for an address
-- **THEN** what is stored is a keyed one-way form of the address, the count and when the count began, and it is deleted within 24 hours of when the count began
+- **THEN** what is stored is a keyed one-way form of the address under a key that changes every day, the count, when the count began and when the next try is allowed, and it is deleted within 24 hours of when the count began
