@@ -217,6 +217,9 @@ report() {
   echo "requests refused as too many (429): $(printf '%s\n' "$log" | grep -F '"event":"request"' | grep -c -E '"status":429[,}]' || true)"
   echo "requests with no usable caller address: $(printf '%s\n' "$log" | grep -c -F '"event":"caller_address_unusable"' || true)"
   echo "purges that failed: $(printf '%s\n' "$log" | grep -c -F '"event":"purge_failed"' || true)"
+  # Answers about sign-in codes whose work took longer than the floor
+  # (SIGN_IN_ANSWER_FLOOR_MS). Near zero once the floor suits this server.
+  echo "sign-in answers later than the floor: $(printf '%s\n' "$log" | grep -c -F '"event":"sign_in_answer_late"' || true)"
   # A count and nothing else, over a week: the runbook's weekly look reads it.
   echo "times the API stopped on a fault it did not expect, last 7 days: $(log_of api 168 | grep -c -E '"event":"(uncaught_exception|unhandled_rejection)"' || true)"
 

@@ -2535,6 +2535,8 @@ describe("the operator's tools", () => {
           'Without a journal the count of 429 answers starts at the last deploy, and is not checked.',
         );
       }
+      // A number: how many sign-in answers came later than the floor.
+      assert.match(report, /^sign-in answers later than the floor: \d+$/m);
       assert.match(report, /"reason":"email_refused"/);
       assert.match(report, /"event":"caller_address_unusable"/);
       // The count the weekly look reads: a number, over seven days.
