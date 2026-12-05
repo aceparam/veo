@@ -45,6 +45,15 @@ function main() {
     return 2;
   }
   const directory = path.resolve(output);
+  // The clickable demo is built only by apps/member/scripts/build-demo.mjs.
+  // Its settings would make this export the demo, so they are refused here.
+  for (const setting of ['MEMBER_DEMO', 'MEMBER_DEMO_SITE_BASE_PATH']) {
+    if (process.env[setting] !== undefined) {
+      throw new ExportError(
+        `${setting} is set. It builds the demo for the Pages preview, never the deployed app. Unset it and run this again.`,
+      );
+    }
+  }
   const settings = readSettings(process.env);
 
   // The bundler keeps what it has compiled, and what it keeps does not know

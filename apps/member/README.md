@@ -739,7 +739,11 @@ How it is kept out of everything else:
   is in `@app/i18n/demo`, which the app does not import. `e2e/bundle.spec.ts`
   fails if the normal export holds a sentence of the demo's wording, its API
   address, its invitations or its storage key. The container image's export
-  is built from the same routes as the normal one.
+  is built from the same routes as the normal one. Of `demo/`, only
+  `settings.ts` enters the image build (`.dockerignore`), because
+  `app.config.ts` reads it; the demo's screens and stand-in API do not, and
+  `deploy/tools/export-member.mjs` refuses to run with `MEMBER_DEMO` or
+  `MEMBER_DEMO_SITE_BASE_PATH` set.
 
 `pnpm --filter @app/member test:demo` builds the demo for the prefix in
 `SITE_BASE_PATH` (`/preview` when unset, as the site's `build:preview`),
@@ -755,6 +759,15 @@ request the page makes is recorded, and any that is not for the demo's own
 files fails the test. `demo/__tests__/demo.test.ts` checks the stand-in's
 answers one at a time. The workflow runs the same before it publishes, and
 copies `build/demo-pages` into the preview as `demo/`.
+
+A `security-engineer` review on 2026-12-05 of the demo and the two workflow
+changes found one blocker, fixed: `demo/settings.ts` was outside the image
+build, so the web image would not have built. Accepted as they are: anyone
+may frame the demo (a policy in the page cannot forbid it, and the demo holds
+nothing to steal); `'self'` is the whole Pages origin of the repository's
+owner; and the typed address stays in the tab's session storage, which other
+Pages sites of the same owner could read in the same tab, so the start page's
+example is a made-up address.
 
 ## Adding a screen
 
