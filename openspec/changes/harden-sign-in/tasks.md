@@ -25,7 +25,7 @@
 ## 4. Operations
 
 - [x] 4.1 Runbook: answers of about 500 ms on the three routes are normal; what the late-answer line means and that raising the floor is a reviewed change to its default and a deploy; what a member who is made to wait is told, and `waits:clear-all`; repeated wait lines mean an address is being targeted; a rollback brings back six-digit codes and both images move together; `apps/api/README.md` describes the waits and the floor — done, with `waits:clear-all` in place of `account:clear-waits`, and the floor not a server setting: raising it is a change to the default in code, reviewed and deployed
-- [ ] 4.2 Update `CLAUDE.md`: the item "Sign-in hardened (longer codes, growing delays, the timing fix)" marked as built, the timing fix proven only once the late-answer count on the real server is near zero, and the human specialist's review still owed
+- [x] 4.2 Update `CLAUDE.md`: the item "Sign-in hardened (longer codes, growing delays, the timing fix)" marked as built, the timing fix proven only once the late-answer count on the real server is near zero, and the human specialist's review still owed
 
 ## Workflow follow-up
 
