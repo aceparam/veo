@@ -1,9 +1,14 @@
-# Publishes a preview of the public site (apps/site) to GitHub Pages.
+# Publishes a preview of the public site (apps/site) to GitHub Pages, with a
+# clickable demo of the member app's sign-in at <prefix>/demo/.
 #
 # This is a preview for looking at the site, not its production hosting. The
 # site is built as plain files, served under the path prefix GitHub Pages
 # gives the repository, and marked as a preview so that no page in it is
 # indexable by search engines.
+#
+# The demo (apps/member/demo) is the member app's own screens with every call
+# answered inside the page: no server, no email, nothing kept once the tab is
+# closed. Its pages allow no connection at all and are not indexable either.
 #
 # One-time setup, which only a repository administrator can do: in the
 # repository's Settings, under Pages, set "Source" to "GitHub Actions".
@@ -20,7 +25,11 @@ on:
       - main
     paths:
       - 'apps/site/**'
+      - 'apps/member/**'
       - 'packages/i18n/**'
+      - 'packages/contract/**'
+      - 'packages/api-client/**'
+      - 'deploy/tools/content-security-policy.mjs'
       - 'pnpm-lock.yaml'
       - '.github/workflows/pages.yml'
       - '.github/actions/setup/**'
@@ -42,7 +51,7 @@ jobs:
   build:
     name: Build and test the preview
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
       pages: read
@@ -69,6 +78,19 @@ jobs:
         run: pnpm --filter @app/site test:preview
         env:
           SITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+
+      # Builds the member app's demo for the same prefix, then taps through
+      # its whole journey in a browser at phone size, checking that no
+      # request leaves the page but for the demo's own files.
+      - name: Build the member app demo and test it
+        run: pnpm --filter @app/member test:demo
+        env:
+          SITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+
+      - name: Put the demo into the preview, at demo/
+        run: |
+          test ! -e apps/site/out/demo
+          cp -R apps/member/build/demo-pages apps/site/out/demo
 
       - name: Hand the built site to the deployment
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

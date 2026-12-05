@@ -181,6 +181,12 @@ jobs:
       - name: Run the integration test
         run: pnpm --filter @app/member test:integration
 
+      # The clickable demo the Pages preview publishes at <prefix>/demo/
+      # (pages.yml), tapped through at phone size, so that a change which
+      # breaks it fails here and not on main.
+      - name: Test the demo for the Pages preview
+        run: pnpm --filter @app/member test:demo
+
       - name: Keep the browser test report (accessibility results)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

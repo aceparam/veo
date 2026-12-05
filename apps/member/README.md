@@ -162,7 +162,8 @@ src/__tests__/    Component tests (Jest).
 src/test-support/ What the component tests share: the stubbed API, the device storage double, the list of every screen.
 e2e/              Browser tests of the web build (Playwright), with the API answered by the tests.
 integration/      Browser test of the web build against the real API (Playwright).
-scripts/          The export, API and server used by the integration test and the weight measurement.
+scripts/          The export, API and server used by the integration test and the weight measurement; the demo's build and server.
+demo/             The clickable demo for the Pages preview: its routes, its stand-in for the API, its band and its tests. See below.
 ```
 
 ## Configuration
@@ -294,6 +295,8 @@ Run from the repository root, after `pnpm install` and after creating `.env`.
 | `pnpm --filter @app/member test:integration`         | Builds the web export, then runs it in a browser against the real API and Postgres.                                     |
 | `pnpm --filter @app/member test:one-origin`          | Runs the same journey in a browser through the production arrangement: both container images, on one origin over HTTPS. |
 | `pnpm --filter @app/member measure:web`              | Measures the web export against the web performance budget. Reports; never fails on size.                               |
+| `pnpm --filter @app/member build:demo`               | Builds the clickable demo for the Pages preview into `build/demo-pages`. See "The demo on the Pages preview".           |
+| `pnpm --filter @app/member test:demo`                | Builds the demo, then taps through it in a browser at phone and desktop size.                                           |
 | `pnpm --filter @app/member typecheck`                | Type-checks the app and its tests.                                                                                      |
 | `pnpm exec eslint apps/member --max-warnings 0`      | Lints the app.                                                                                                          |
 | `pnpm exec prettier --check apps/member`             | Checks formatting.                                                                                                      |
@@ -309,6 +312,7 @@ What a command needs beyond `pnpm install` and the two `.env` files:
 | `test:e2e --project webkit-iphone`    | Playwright's WebKit and `PLAYWRIGHT_WEBKIT=1`. A machine with only Chromium cannot run it; CI has a job for it.                                                                              |
 | `test:integration`                    | Playwright's Chromium, the Postgres test database of `apps/api/README.md`, `pnpm` on the `PATH`, and ports 3002, 8092, 8093 and 8094 free.                                                   |
 | `test:one-origin`                     | A container daemon and the two container images, root or `sudo`, `psql`, `openssl` and `script`, Playwright's Chromium, and ports 80, 443 and 5010 free. `deploy/README.md` has the details. |
+| `test:demo`                           | Playwright's Chromium and port 8095 free (`MEMBER_DEMO_PORT` changes it).                                                                                                                    |
 | `measure:web`                         | Playwright's Chromium, or the browser `CHROME_PATH` names. The same test database, and ports 3002 and 8092 free.                                                                             |
 | `test`, `typecheck`, eslint, prettier | Nothing more.                                                                                                                                                                                |
 
@@ -671,6 +675,87 @@ pages and the errors the web server makes up itself (`deploy/Caddyfile`,
 such web server stands in front, as on a developer's machine, only the tag
 in the page is there.
 
+## The demo on the Pages preview
+
+The founder asked to tap through the sign-in experience on a phone before
+anything is deployed. The Pages preview of the public site
+(`.github/workflows/pages.yml`) therefore also publishes a clickable demo of
+this app at `<prefix>/demo/`: on GitHub Pages,
+`https://<owner>.github.io/<repository>/demo/`. It is the app's own screens,
+with every call answered inside the page. No server, no database and no
+email are involved.
+
+| Address                 | What it is                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<prefix>/demo/`        | A plain start page, with no script: what the demo is, "Start the demo" (an invitation link), an invitation that is not valid, the sign-in screen, and the way back to the site. |
+| `<prefix>/demo/app/...` | The app, at its usual addresses under that prefix: `invitation#demo-invitation`, `account`, `delete-account` and the rest.                                                      |
+
+What it does:
+
+- **Every screen has a band above it**: "Demo — nothing is saved, no email
+  is sent". Where the real service emails a code, the band says it instead,
+  "Demo code: 123456", and screen readers are told. For a sign-in from an
+  address that has no account, the band says that no code would arrive, as
+  none would.
+- **The stand-in for the API** (`demo/fakeApi.ts`) behaves as the contract
+  says the API does, as the browser tests' stub does: the invitation works
+  while the demo holds no account; sign-up records the three agreements at
+  the versions it served; 123456 is the one code that works, and every other
+  gets the app's one refusal; sign-out, sign-in again and account deletion
+  work; profiles are off. Requests are checked against the contract's own
+  schemas.
+- **Nothing leaves the page.** The stand-in never calls `fetch`, and refuses
+  any address but the demo's API, which is under `.invalid` and never
+  resolves. Each page also carries a content security policy, made from the
+  export as the deployment's is (`deploy/tools/content-security-policy.mjs`),
+  that allows no connection at all and no script but the demo's own files
+  and Expo's one known inline script. GitHub, as the host, sees each
+  visitor's IP address, as for the rest of the preview.
+- **Nothing outlives the tab.** The account and whether it is signed in are
+  kept in the tab's session storage, so that a reload or a document opened
+  from the app does not lose them; never a code. No cookie, no local
+  storage. A new tab starts afresh.
+- **No page is indexable**: each carries `noindex, nofollow`, and the build
+  stops on a page that does not. A static host cannot send the
+  `X-Robots-Tag` header, and a `robots.txt` only counts at the root of the
+  host, which the repository's Pages site is not.
+- The links to the terms and the privacy notice open the preview's own
+  draft pages. The demo shows the catalogue's codename and the `[full name]`
+  placeholder: its build removes `PRODUCT_NAME` and
+  `RESPONSIBLE_PERSON_NAME` from its environment, so a real name cannot reach
+  it.
+
+How it is kept out of everything else:
+
+- `demo/app` holds the router's routes for the demo: each re-exports the
+  app's own route from `src/app`, around a layout (`demo/app/_layout.tsx`)
+  that adds the band and hands the shell the stand-in's `fetch`. A test
+  fails when a route is added to `src/app` and not to `demo/app`.
+- Only `scripts/build-demo.mjs` sets the build setting `MEMBER_DEMO=1`,
+  which makes `demo/app` the router's root and serves the app under
+  `<prefix>/demo/app` (`app.config.ts`). It builds with a bundler store of
+  its own, so nothing compiled for the demo reaches another export's store.
+- Nothing under `src/` imports anything under `demo/`, and the demo's wording
+  is in `@app/i18n/demo`, which the app does not import. `e2e/bundle.spec.ts`
+  fails if the normal export holds a sentence of the demo's wording, its API
+  address, its invitations or its storage key. The container image's export
+  is built from the same routes as the normal one.
+
+`pnpm --filter @app/member test:demo` builds the demo for the prefix in
+`SITE_BASE_PATH` (`/preview` when unset, as the site's `build:preview`),
+serves `build/demo-pages` the way GitHub Pages does (`scripts/serve-demo.mjs`)
+and runs `demo/e2e/demo.spec.ts` at phone and desktop size: the start page;
+the whole journey from the invitation link through sign-up, a wrong code,
+home, the account, a reload, sign-out, an address with no account, sign-in
+again and deletion, with the automated accessibility check and the width of
+the display on every screen and nothing written to the console as an error;
+an invitation that is not valid; a second tab starting afresh; `noindex` and
+the policy on every page; and that the policy refuses a connection. Every
+request the page makes is recorded, and any that is not for the demo's own
+files fails the test. `demo/__tests__/demo.test.ts` checks the stand-in's
+answers one at a time. The workflow runs the same before it publishes, and
+copies `build/demo-pages` into the preview as `demo/`.
+
 ## Adding a screen
 
 - Wrap it in `Screen` and pass the `announcement` a screen reader should speak
@@ -703,6 +788,8 @@ in the page is there.
   `src/test-support/screenCases.tsx` and to `e2e/support/screens.ts`. The
   tests that must hold for every screen then cover it on Android, iOS and the
   web at both sizes.
+- A new route file under `src/app` needs its re-export under `demo/app` (see
+  "The demo on the Pages preview"); a test says so.
 
 ## Known limits
 
