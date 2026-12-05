@@ -45,7 +45,7 @@
 - [ ] 5.2 Founder: have a qualified lawyer answer the questions in `design.md` and read both new versions before the switch goes on; record only the date and the versions read
 - [ ] 5.3 Founder: approve and publish the new versions, send the change notice, and on or after the day they take effect approve the commit and deploy that switch profiles on; create your own profile first; verify on a phone that another member can see it
 - [ ] 5.4 Person: a manual screen-reader pass of the three web screens with TalkBack on Android and VoiceOver on an iPhone; recorded in `design.md`
-- [ ] 5.5 Founder: at days 14 and 30 after switching on, ask each member the fixed questions in the proposal and record the counts privately; compare with the stop threshold
+- [ ] 5.5 Founder: at days 14 and 30 after switching on, ask each member the fixed questions in the proposal, and three about a former-employment check (have you doubted anything a profile said; would a note on how someone's former employer was checked change whether you contact them; would you send a document from your former employer to get one, knowing the founder would see it) and record the counts privately; compare with the stop threshold
 
 ## Workflow follow-up
 

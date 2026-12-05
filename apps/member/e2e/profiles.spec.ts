@@ -411,9 +411,20 @@ test.describe('the members list', () => {
     // it catches up, so an entry that is drawn may be one nobody can see yet,
     // and one about to go.
     const scroller = page.getByTestId('members-screen').getByTestId('screen-scroll');
-    for (let step = 0; !(await namesAtDisplay(scroller)).includes('Member 200'); step += 1) {
-      expect(step, 'screenfuls scrolled').toBeLessThan(200);
-      await scroller.evaluate((element) => element.scrollBy(0, element.clientHeight * 0.8));
+    // A list still measuring its entries can move by more than was scrolled,
+    // past the 200th; then it scrolls back up, by a smaller step.
+    for (let step = 0; ; step += 1) {
+      await expect.poll(async () => (await namesAtDisplay(scroller)).length).toBeGreaterThan(0);
+      const shown = await namesAtDisplay(scroller);
+      if (shown.includes('Member 200')) break;
+      expect(step, `screenfuls scrolled; last at the display: ${shown.join(', ')}`).toBeLessThan(
+        200,
+      );
+      const passed = shown.every((name) => Number(name?.replace('Member ', '')) > 200);
+      await scroller.evaluate(
+        (element, up) => element.scrollBy(0, element.clientHeight * (up ? -0.4 : 0.8)),
+        passed,
+      );
       await expect.poll(() => lowerEdgeDrawn(scroller)).toBe(true);
     }
     const target = page.getByRole('link', { name: /^Member 200\b/ });

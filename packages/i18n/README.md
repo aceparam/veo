@@ -20,7 +20,10 @@ the terms and the privacy notice from the catalogue and those facts, and
 holds their versions; see [The terms and the privacy
 notice](#the-terms-and-the-privacy-notice). A fourth, `@app/i18n/notices`,
 holds the wording of the emails the API's `members:notify` sends to every
-member; see [The notices to every member](#the-notices-to-every-member).
+member; see [The notices to every member](#the-notices-to-every-member). A
+fifth, `@app/i18n/demo`, holds the wording of the clickable demo of the
+member app that the Pages preview serves (`apps/member/demo`), and only the
+demo imports it, so the member app's normal export carries none of it.
 
 ## The product name
 

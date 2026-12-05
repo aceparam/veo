@@ -95,7 +95,7 @@ export const routeDocumentation = {
   members: {
     summary: 'List the members who have a profile, by display name.',
     success:
-      'Every member with a profile that is shown, the signed-in member included, ordered by display name. At most 500.',
+      "Other members' profiles while they are shown, and the signed-in member's own profile always, hidden or not, ordered by display name. At most 500.",
   },
   member: {
     summary: "Return one member's profile.",

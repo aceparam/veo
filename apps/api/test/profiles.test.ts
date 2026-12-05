@@ -820,6 +820,29 @@ describe('a member always sees their own profile (task 2.8)', () => {
     await expectOnlyOwnSees(testApp, own, viewer);
   });
 
+  it('shows two members with hidden profiles each only their own, and the other’s id answers as an unknown one', async () => {
+    const testApp = createTestApp(ON);
+    const a = await asha(testApp);
+    const bPerson = await signUp(testApp);
+    const bSaved = await createProfile(testApp, bPerson, { displayName: 'Bala', role: 'Fitter' });
+    const b = { person: bPerson, saved: bSaved, listEntry: { id: bSaved.id, displayName: 'Bala' } };
+    // A is held by the operator and hidden; B is hidden without a hold.
+    await db.execute(
+      sql`insert into profile_hold (member_id, reason, created_at) values (${await memberId(a.person)}, 'under_review', now())`,
+    );
+    await db.execute(sql`update profile set hidden_at = now()`);
+    const list = async (person: Person) =>
+      (
+        await json<{ members: MemberListEntry[] }>(
+          await call(testApp, 'members', { client: person.client }),
+        )
+      ).members;
+    expect(await list(a.person)).toEqual([a.listEntry]);
+    expect(await list(b.person)).toEqual([b.listEntry]);
+    await expectOnlyOwnSees(testApp, a, b.person);
+    await expectOnlyOwnSees(testApp, b, a.person);
+  });
+
   it('keeps the member’s own entry in its alphabetical place among the others', async () => {
     const testApp = createTestApp(ON);
     const viewer = await signUp(testApp);

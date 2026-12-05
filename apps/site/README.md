@@ -321,6 +321,11 @@ Things to know:
 - The preview is public: anyone with the address can read it. GitHub, as the
   host, sees each visitor's IP address. The site itself still sets no cookie
   and collects nothing.
+- The workflow also publishes a clickable demo of the member app at
+  `<prefix>/demo/`, built and tested by `pnpm --filter @app/member test:demo`
+  and copied into `out/demo/` after this site's own tests. Nothing in this
+  site links to it or changes for it; see "The demo on the Pages preview" in
+  `apps/member/README.md`.
 
 ## Configuration
 

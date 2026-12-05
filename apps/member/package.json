@@ -12,6 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:e2e": "expo export --platform web && playwright test",
+    "build:demo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-demo.mjs",
+    "test:demo": "pnpm run build:demo && playwright test --config playwright.demo.config.mts",
     "test:integration": "node scripts/export-for-real-api.mts && playwright test --config playwright.integration.config.mts",
     "test:one-origin": "node scripts/one-origin.mts",
     "measure:web": "node scripts/measure-web.mts"

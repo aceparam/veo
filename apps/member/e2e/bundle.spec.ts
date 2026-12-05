@@ -12,8 +12,16 @@ import { gzipSync } from 'node:zlib';
 
 import { routeDocumentation } from '@app/contract/openapi';
 import { en } from '@app/i18n';
+import { demoEn } from '@app/i18n/demo';
 import { documentsEn } from '@app/i18n/documents';
 import { expect, test } from '@playwright/test';
+
+import { DEMO_STORAGE_KEY } from '../demo/fakeApi';
+import {
+  DEMO_API_BASE_URL,
+  DEMO_INVITATION_CODE,
+  DEMO_USED_INVITATION_CODE,
+} from '../demo/settings';
 
 const exportDirectory = path.resolve(__dirname, '../dist');
 
@@ -127,6 +135,33 @@ test.describe('the member web export', () => {
     // of `@app/i18n/facts`, which no screen uses.
     for (const identifier of ['emailCompany.messageRetention', 'whenAccountDeleted']) {
       expect(containing(identifier), identifier).toEqual([]);
+    }
+  });
+
+  test('holds nothing of the clickable demo of the Pages preview', () => {
+    // The demo (`demo/`) is built only by `pnpm build:demo`, which makes
+    // `demo/app` the router's root; nothing under `src/app` reaches it. Its
+    // wording is in `@app/i18n/demo`, which the app does not import. The
+    // container image's export is built from the same routes as this one.
+    // Split at the dash as well, which a bundler may write as an escape.
+    const sentences = Object.entries(demoEn).map(([key, message]) => [
+      key,
+      searchable(message.replaceAll('—', '"')),
+    ]);
+    for (const [key, words = ''] of sentences) {
+      expect(words.length, key).toBeGreaterThanOrEqual(10);
+      expect(containing(words), `${key}: "${words}"`).toEqual([]);
+    }
+    // Nor its fake API, its invitations or what it keeps in the tab.
+    for (const marker of [
+      DEMO_API_BASE_URL,
+      'demo.invalid',
+      DEMO_INVITATION_CODE,
+      DEMO_USED_INVITATION_CODE,
+      DEMO_STORAGE_KEY,
+      'demo/app',
+    ]) {
+      expect(containing(marker), marker).toEqual([]);
     }
   });
 });

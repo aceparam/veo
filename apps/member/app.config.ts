@@ -1,6 +1,13 @@
 import { createTranslator, PRODUCT_NAME_SETTING, RESPONSIBLE_PERSON_NAME_SETTING } from '@app/i18n';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+import {
+  DEMO_BUILD_SETTING,
+  DEMO_SITE_BASE_PATH_SETTING,
+  demoAppPath,
+  siteBasePathProblem,
+} from './demo/settings.ts';
+
 // The display name is the product's name. A build that was given one in the
 // setting PRODUCT_NAME carries that; every other build carries the message
 // catalogue's own entry. Everything else is in app.json.
@@ -26,9 +33,37 @@ const supplied = {
   ...(responsibleName === undefined ? {} : { responsibleName }),
 };
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
-  ...config,
-  name: createTranslator('en', undefined, { productName }).t('product.name'),
-  slug: config.slug ?? 'member',
-  ...(Object.keys(supplied).length === 0 ? {} : { extra: { ...config.extra, ...supplied } }),
-});
+/**
+ * The clickable demo for the Pages preview (`demo/`, and "The demo on the
+ * Pages preview" in README.md). Only `scripts/build-demo.mjs` sets
+ * MEMBER_DEMO=1. It makes `demo/app` the router's root, whose routes are the
+ * app's own around a layout that answers every call in the browser, and
+ * serves the app under `<site>/demo/app`. Without the setting none of this
+ * applies: `demo/` is not reachable from `src/app`, so the app's normal
+ * export and the container image hold nothing of it.
+ */
+function demoBuild(config: ExpoConfig): Partial<ExpoConfig> {
+  if (environment[DEMO_BUILD_SETTING] !== '1') return {};
+  const siteBasePath = environment[DEMO_SITE_BASE_PATH_SETTING] ?? '';
+  const problem = siteBasePathProblem(siteBasePath);
+  if (problem) throw new Error(`${DEMO_SITE_BASE_PATH_SETTING} ${problem}`);
+  return {
+    plugins: (config.plugins ?? []).map((plugin) =>
+      Array.isArray(plugin) && plugin[0] === 'expo-router'
+        ? ['expo-router', { ...(plugin[1] as object), root: 'demo/app' }]
+        : plugin,
+    ),
+    experiments: { ...config.experiments, baseUrl: demoAppPath(siteBasePath) },
+    extra: { ...config.extra, ...supplied, demo: { siteBasePath } },
+  };
+}
+
+export default ({ config }: ConfigContext): ExpoConfig => {
+  const base: ExpoConfig = {
+    ...config,
+    name: createTranslator('en', undefined, { productName }).t('product.name'),
+    slug: config.slug ?? 'member',
+    ...(Object.keys(supplied).length === 0 ? {} : { extra: { ...config.extra, ...supplied } }),
+  };
+  return { ...base, ...demoBuild(base) };
+};

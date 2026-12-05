@@ -9,7 +9,12 @@ const shared = {
   ],
   setupFilesAfterEnv: ['<rootDir>/src/test-support/setup.ts'],
   // Browser tests belong to Playwright.
-  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/e2e/', '<rootDir>/dist/'],
+  testPathIgnorePatterns: [
+    '/node_modules/',
+    '<rootDir>/e2e/',
+    '<rootDir>/demo/e2e/',
+    '<rootDir>/dist/',
+  ],
 };
 
 module.exports = {
