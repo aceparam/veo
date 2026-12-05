@@ -122,7 +122,7 @@ in the same way whether or not the address has an account or a code waiting.
 
 #### Scenario: The operator clears a wait
 - **WHEN** a member who is made to wait asks the operator for help
-- **THEN** the operator can clear that address's waits and counts with a command, and the member can try a code at once
+- **THEN** the operator can clear every wait with a command that takes no address, and the member can try a code at once
 
 #### Scenario: Code past its time
 - **WHEN** ten minutes have passed on the code entry screen

@@ -342,7 +342,7 @@ each kept:
   notice and 1,211 in the terms. Rather than cut reviewed wording, the limits
   rise at publication to 1,700, 4,100 and 1,250 (the 3,900 first planned was
   not enough; raised again below). The grievance decision time stated in the terms is 7 days.
-  Built as privacy notice draft-8 and terms draft-4 in the pending text.
+  Built as privacy notice draft-8 and terms draft-4 in the pending text (the notice renumbered draft-9 on 2026-12-05, when `harden-sign-in` took draft-8 for the notice in force).
 
 Built on 2026-12-02 (screens, developer):
 

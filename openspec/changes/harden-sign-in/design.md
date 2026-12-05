@@ -152,9 +152,11 @@ rate has a chance of about 1 in 6,500.
 **Seeing an attack.** When a wait starts, a log line names the route and
 the group, and nothing about the address.
 
-**Clearing by hand.** The operator command `account:clear-waits` (address
-at a prompt, as the other commands) deletes the address's `code_failure`
-rows and its code counts, for a member who asks for help.
+**Clearing by hand.** The operator command `waits:clear-all` deletes every
+`code_failure` row, after a confirmation, and prints how many. It takes no
+address: the rows are keyed hashes of addresses, and the operator container
+never holds the signing key that would compute one (amended on 2026-12-05,
+see the build notes under Review).
 
 *Alternatives:*
 - **Locking the address for a day:** anyone who knows the address could
@@ -200,8 +202,10 @@ routes in `app.ts`. It is used on:
 `sleep`, never the injected `Clock`, which tests freeze. The test app runs
 with `floorMs: 0`.
 
-**The floor's value.** It is 500 ms, a setting in the server's env file
-(`SIGN_IN_ANSWER_FLOOR_MS`, from 100 to 3000). An answer whose work took
+**The floor's value.** It is 500 ms, a default in the code. It is not a
+setting on the server during the pilot: raising it is a reviewed change and
+a deploy (amended on 2026-12-05, see the build notes under Review). Tests
+and development may pass another value. An answer whose work took
 longer is sent at once, and a log line names the route only, so late
 answers can be counted. `pilot-diagnose` reports the count, so the founder
 can paste it. The timing fix counts as proven on the real server only once
@@ -275,11 +279,12 @@ codes never reach logs. The rest are:
 
 - [A member is kept waiting by someone who knows their address] → Their
   sessions survive, the app says when to try again, the wait start is
-  logged, and the operator can clear it.
+  logged, and the operator can clear every wait.
 - [The floor delays every honest answer by up to half a second] → It falls
   on sign-in steps taken a few times a year.
 - [The real server is slower than the floor] → Late answers are counted and
-  shown by `pilot-diagnose`, and the floor is an env setting.
+  shown by `pilot-diagnose`, and the floor's default is changed in code and
+  deployed.
 - [Longer codes are harder to copy] → One-time-code autocomplete, pasting,
   and dropping spaces and hyphens.
 - [A faint signal remains: a member's own sign-in clears a wait an attacker
@@ -380,3 +385,26 @@ not reviewed by then, it should wait until after that check.
   the purge is the likeliest to run late.
 - **Decided by Claude:** keep it. The cost is half a second on a step taken
   rarely, and the late-answer count will show whether it matters.
+
+**Build notes, 2026-12-05.** The developer stopped at two places where the
+design did not match the deployment. Both were decided by Claude.
+
+- *`account:clear-waits` needs the signing key.* The operator container gets
+  only the settings and the database, and `operator.ts` promises never to
+  read the signing key. Giving it the key would change a reviewed security
+  boundary in `deploy/compose.yaml` and `deploy/server/operator`.
+  - *Decided:* `waits:clear-all` clears every wait with no address. With at
+    most ten members and rows kept less than 12 hours, clearing everyone's
+    waits costs nothing worth a new boundary.
+- *The floor cannot be set on the server.* Only listed names reach the API's
+  settings, and adding one changes four files that need a review.
+  - *Decided:* the floor is a default in code for the pilot. Raising it
+    is a reviewed deploy.
+- *Accepted with a compensating test:* `contract:check` lowers
+  `request-property-pattern-changed` to info for every request pattern,
+  because oasdiff rates the widening of the code's pattern as a warning.
+  `contract-check.test.ts` pins all four request patterns, so a later
+  narrowing still fails.
+- *The slowest normal answer measured here without the floor:* 13.2 ms (40
+  runs of each of 8 outcomes, local Postgres). It is not yet measured
+  against the real database over TLS.
