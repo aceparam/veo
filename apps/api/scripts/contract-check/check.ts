@@ -63,7 +63,7 @@ export const severityOverrides: readonly SeverityOverride[] = [
   },
   {
     level: 'info',
-    why: 'oasdiff cannot tell a widened request pattern from a narrowed one and warns on both. Reviewed for the one change it applies to: harden-sign-in (decision 1) widened the code pattern from ^[0-9]{6}$ to ^[0-9 -]{6,20}$, which accepts every code accepted before. So that no later narrowing passes unseen, test/contract-check.test.ts pins every request pattern: changing one fails that test until the change is reviewed.',
+    why: 'oasdiff cannot tell a widened request pattern from a narrowed one and warns on both. Reviewed for the one change it applies to: harden-sign-in (decision 1) widened the code pattern from ^[0-9]{6}$ to ^[0-9 -]{6,20}$, which accepts every code accepted before. So that no later narrowing passes unseen, test/contract-check.test.ts pins every request pattern, found by walking the request body and parameters of each operation through every $ref and nested schema: changing one fails that test until the change is reviewed.',
     checks: ['request-property-pattern-changed'],
   },
 ];

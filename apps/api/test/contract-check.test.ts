@@ -52,6 +52,72 @@ const schemas = (document: OpenApi) => document.components.schemas;
 const codeEnum = (document: OpenApi) =>
   schemas(document).ErrorResponse?.properties.code?.enum as string[];
 
+/**
+ * Every pattern a request is checked against, as [where, pattern], sorted:
+ * walks each operation's `requestBody` and `parameters`, resolving each
+ * local `$ref` (named then by what it refers to) and descending through
+ * every nested value, so nothing depends on what a schema is called.
+ */
+function requestPatterns(document: JsonObject): Array<[string, string]> {
+  const found = new Map<string, [string, string]>();
+  const resolve = (ref: string): unknown => {
+    if (!ref.startsWith('#/')) throw new Error(`Cannot follow the reference ${ref}.`);
+    let target: unknown = document;
+    for (const part of ref.slice(2).split('/')) {
+      const key = part.replaceAll('~1', '/').replaceAll('~0', '~');
+      target = (target as Record<string, unknown> | undefined)?.[key];
+    }
+    if (target === undefined) throw new Error(`The reference ${ref} leads nowhere.`);
+    return target;
+  };
+  const walk = (value: unknown, where: string, following: ReadonlySet<string>): void => {
+    if (value === null || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      value.forEach((inner, index) => walk(inner, `${where}.${index}`, following));
+      return;
+    }
+    const object = value as Record<string, unknown>;
+    if (typeof object.$ref === 'string') {
+      const ref = object.$ref;
+      if (following.has(ref)) return;
+      walk(resolve(ref), ref.split('/').at(-1)!, new Set([...following, ref]));
+    }
+    if (typeof object.pattern === 'string') {
+      found.set(`${where}\u0000${object.pattern}`, [where, object.pattern]);
+    }
+    for (const [key, inner] of Object.entries(object)) {
+      if (key !== '$ref' && key !== 'pattern') walk(inner, `${where}.${key}`, following);
+    }
+  };
+  const paths = (document as unknown as OpenApi).paths;
+  for (const [path, operations] of Object.entries(paths)) {
+    for (const [method, operation] of Object.entries(operations)) {
+      const { requestBody, parameters } = operation as {
+        requestBody?: unknown;
+        parameters?: unknown;
+      };
+      walk(requestBody, `${method} ${path} requestBody`, new Set());
+      walk(parameters, `${method} ${path} parameters`, new Set());
+    }
+  }
+  return [...found.values()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+const EMAIL_PATTERN = '^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$';
+// Widened from ^[0-9]{6}$ by harden-sign-in (decision 1): reviewed.
+const CODE_PATTERN = '^[0-9 -]{6,20}$';
+const SEMANTIC_VERSION_PATTERN =
+  '^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$';
+
+/** The request patterns as last reviewed. Change one only with a review of the change. */
+const REVIEWED_REQUEST_PATTERNS: Array<[string, string]> = [
+  ['ClientVersion.schema', SEMANTIC_VERSION_PATTERN],
+  ['DeleteAccountRequest.properties.code', CODE_PATTERN],
+  ['SignInCodeRequest.properties.email', EMAIL_PATTERN],
+  ['VerifySignInCodeRequest.properties.code', CODE_PATTERN],
+  ['VerifySignInCodeRequest.properties.email', EMAIL_PATTERN],
+];
+
 describe('the contract compatibility check', () => {
   it(`uses the pinned oasdiff ${OASDIFF_VERSION}`, () => {
     expect(() => locateOasdiff()).not.toThrow();
@@ -267,34 +333,42 @@ describe('the contract compatibility check', () => {
   // because oasdiff cannot tell a widening from a narrowing. A person can,
   // so every request pattern is pinned here: changing one fails this test
   // until the change has been reviewed and the list below updated with it.
+  // "Every" means every pattern reachable from what a client sends, whatever
+  // its schema is called: each operation's request body and parameters,
+  // following `$ref`s into the components and down through nested
+  // properties, items and combinations.
   it('holds every request pattern to the reviewed list', () => {
-    const generated = buildOpenApiDocument() as unknown as OpenApi;
-    const found: Array<[string, string]> = [];
-    const walk = (value: unknown, where: string): void => {
-      if (value === null || typeof value !== 'object') return;
-      const pattern = (value as { pattern?: unknown }).pattern;
-      if (typeof pattern === 'string') found.push([where, pattern]);
-      for (const [key, inner] of Object.entries(value)) walk(inner, `${where}.${key}`);
+    expect(requestPatterns(buildOpenApiDocument())).toEqual(REVIEWED_REQUEST_PATTERNS);
+  });
+
+  it('finds a request pattern however deep it is, so that narrowing one fails the pinning', () => {
+    const document = structuredClone(buildOpenApiDocument()) as unknown as OpenApi;
+    const profile = schemas(document).SaveProfileRequest!;
+    // A pattern added to a field that had none narrows what it accepts.
+    profile.properties.role = { ...profile.properties.role, pattern: '^[A-Za-z ]*$' };
+    // So does one deep inside a nested object.
+    const agreement = profile.properties.agreement as unknown as ObjectSchema;
+    agreement.properties.terms = { ...agreement.properties.terms, pattern: '^v[0-9]+$' };
+    // And a narrowed pattern in a schema whose name is not "...Request",
+    // reached only through a $ref from a request body's array items.
+    schemas(document).CodeText = { type: 'string', pattern: '^[0-9]{8}$' } as never;
+    schemas(document).CheckInvitationRequest!.properties.extra = {
+      type: 'array',
+      items: { $ref: '#/components/schemas/CodeText' },
     };
-    for (const [name, schema] of Object.entries(schemas(generated))) {
-      if (name.endsWith('Request')) walk(schema, name);
-    }
-    for (const [path, operations] of Object.entries(generated.paths)) {
-      for (const [method, operation] of Object.entries(operations)) {
-        walk(operation.parameters, `${method} ${path}`);
-      }
-    }
-    const email = '^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$';
-    // Widened from ^[0-9]{6}$ by harden-sign-in (decision 1): reviewed.
-    const code = '^[0-9 -]{6,20}$';
-    expect(found.sort()).toEqual(
-      [
-        ['DeleteAccountRequest.properties.code', code],
-        ['SignInCodeRequest.properties.email', email],
-        ['VerifySignInCodeRequest.properties.code', code],
-        ['VerifySignInCodeRequest.properties.email', email],
-      ].sort(),
+    const found = requestPatterns(document as unknown as JsonObject);
+    expect(found).not.toEqual(REVIEWED_REQUEST_PATTERNS);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        ['SaveProfileRequest.properties.role', '^[A-Za-z ]*$'],
+        ['SaveProfileRequest.properties.agreement.properties.terms', '^v[0-9]+$'],
+        ['CodeText', '^[0-9]{8}$'],
+      ]),
     );
+    // A pattern in a response is not a request pattern.
+    const responses = structuredClone(buildOpenApiDocument()) as unknown as OpenApi;
+    schemas(responses).ConfigResponse!.properties.supportUrl = { type: 'string', pattern: '^h' };
+    expect(requestPatterns(responses as unknown as JsonObject)).toEqual(REVIEWED_REQUEST_PATTERNS);
   });
 
   it('passes the widening of the code pattern from six digits', () => {

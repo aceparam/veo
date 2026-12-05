@@ -931,7 +931,8 @@ You have tried too many times. Please wait <minutes> minutes and try again.
 ```
 
 What they typed stays in the field. A correct code, once the wait is over,
-ends it, and the count ends by itself 11 hours after its first wrong code.
+ends it, and the count ends by itself 11 hours less a minute after its
+first wrong code.
 
 **To end a wait by hand, you end them all.** The counts are stored under a
 coded form of the address that only the running service can make, so no
@@ -964,9 +965,12 @@ server: share the output. The half second is not a setting on the server:
 raising it is a change to its default in the code, reviewed and deployed
 like any other change.
 
-**Many waits mean somebody is trying codes for an address.** Each wait that
-starts writes a line `wrong_code_wait_started`, with the route and nothing
-about the address. A few in a week are members mistyping. Many over a few
+**Many waits mean somebody is trying codes for an address.** Each wrong
+code that sets a wait writes a line `wrong_code_wait_set`, with the route
+and nothing about the address: the third wrong code in a count, and each
+one after it, which sets a longer wait. A member who mistypes three times
+writes one; somebody trying codes writes one for each try. A few in a week
+are members mistyping. Many over a few
 days mean somebody is trying codes for one address or several: share the
 output of `sudo pilot-diagnose` (its last 50 lines show them) and treat it
 as a possible incident (section 20).
