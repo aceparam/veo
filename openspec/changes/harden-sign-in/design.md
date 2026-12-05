@@ -408,3 +408,40 @@ design did not match the deployment. Both were decided by Claude.
 - *The slowest normal answer measured here without the floor:* 13.2 ms (40
   runs of each of 8 outcomes, local Postgres). It is not yet measured
   against the real database over TLS.
+
+**Security review of the finished diff, 2026-12-05 (task 2.5).**
+
+The `security-engineer` read the diff and ran seven API test files: 193
+passed. It found no must-fix.
+
+What it confirmed:
+
+- **Counting:** the atomic count cannot be raced past three. Clearing
+  happens only on full success, on both routes. Unknown addresses are
+  counted alike.
+- **The floor:** it sends only shape refusals and 429s at once, holds
+  thrown errors, and handles timers that fire early.
+- **The code schema:** it opens no bypass.
+- **The two server scripts:** `waits:clear-all` and its branch in
+  `deploy/server/operator` take no new input into a root shell and give the
+  operator no signing key. The `diagnose` line is a read-only count.
+- **Personal data:** no address, code or secret is in a log line or a
+  stored row.
+
+What it raised:
+
+- *Should-fix:* the test that pins request patterns looks only at schemas
+  named `...Request`, while the contract check lowers every request-pattern
+  change to info.
+  - *Decided:* the test walks every request body.
+- *Should-fix:* the purge check allows no slack for `next_try_at` being
+  rounded up to the minute.
+  - *Decided:* the check includes the rounding.
+- *Note:* the log line about a wait is written for every counted wrong code
+  from the third on, not only when a wait first starts.
+  - *Decided:* the name and the runbook say what it is.
+- *Note:* the floor still needs measuring against the real database. This
+  stays open until `pilot-diagnose` shows the count of late answers on the
+  server.
+
+The three fixes are made in a follow-up commit after the merge.
