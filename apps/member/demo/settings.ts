@@ -19,7 +19,7 @@ export const DEMO_CONTACT_EMAIL = 'help@example.com';
 export const DEMO_CONTACT_REPLY_DAYS = 2;
 
 /** The code the demo shows on screen and accepts, for signing in and for deleting the account. */
-export const DEMO_CODE = '123456';
+export const DEMO_CODE = '12345678';
 
 /** The invitation the start page links to. It works while the demo holds no account. */
 export const DEMO_INVITATION_CODE = 'demo-invitation';

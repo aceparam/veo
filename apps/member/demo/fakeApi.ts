@@ -1,6 +1,7 @@
 import type { AccountResponse, ConfigResponse, ErrorCode } from '@app/contract';
 import {
   checkInvitationRequestSchema,
+  SIGN_IN_CODE_LENGTH,
   deleteAccountRequestSchema,
   signInCodeRequestSchema,
   verifySignInCodeRequestSchema,
@@ -173,6 +174,7 @@ export function createDemoApi({
       },
       ageDeclaration: { version: DEMO_DOCUMENT_VERSIONS.ageDeclaration },
     },
+    signInCodeLength: SIGN_IN_CODE_LENGTH,
   };
 
   const routes: Record<string, (body: unknown) => Answer> = {

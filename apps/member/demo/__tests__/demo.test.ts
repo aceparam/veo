@@ -1,6 +1,8 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
+import { SIGN_IN_CODE_LENGTH } from '@app/contract';
+
 import { createDemoApi, DEMO_STORAGE_KEY } from '../fakeApi';
 import type { DemoStorage } from '../fakeApi';
 import {
@@ -75,7 +77,12 @@ describe('the demo’s stand-in for the API', () => {
         },
         ageDeclaration: { version: DEMO_DOCUMENT_VERSIONS.ageDeclaration },
       },
+      signInCodeLength: SIGN_IN_CODE_LENGTH,
     });
+  });
+
+  it('shows and takes a code of the length the real service sends', () => {
+    expect(DEMO_CODE).toMatch(new RegExp(`^[0-9]{${SIGN_IN_CODE_LENGTH}}$`));
   });
 
   it('accepts the demo invitation and refuses any other, with the one answer', async () => {
@@ -107,7 +114,7 @@ describe('the demo’s stand-in for the API', () => {
 
     const wrong = await call('POST', '/v1/sign-in/sessions', {
       email: 'asha@example.com',
-      code: '654321',
+      code: '87654321',
     });
     expect(wrong).toEqual({
       status: 400,
@@ -181,7 +188,7 @@ describe('the demo’s stand-in for the API', () => {
     );
     await call('POST', '/v1/account/deletion-codes');
     expect(api.notice()).toEqual({ kind: 'code', code: DEMO_CODE });
-    expect((await call('DELETE', '/v1/account', { code: '000000' })).body.code).toBe(
+    expect((await call('DELETE', '/v1/account', { code: '00000000' })).body.code).toBe(
       'code_not_accepted',
     );
     expect((await call('DELETE', '/v1/account', { code: DEMO_CODE })).status).toBe(200);
