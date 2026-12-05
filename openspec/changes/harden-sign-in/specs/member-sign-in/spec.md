@@ -73,7 +73,7 @@ then stop working. A code SHALL stop working after five wrong attempts, even
 when attempts arrive at the same moment, and when a newer code is requested.
 A code that is wrong, expired, used, superseded or exhausted SHALL be refused
 with one answer, `code_not_accepted`, that does not say which. After three
-wrong codes for one address within a count of 11 hours, the API SHALL refuse each
+wrong codes for one address within a count of 11 hours less a minute, the API SHALL refuse each
 further attempt for that address with `too_many_requests` and the time to
 wait until a wait has passed: one minute after the third wrong code, twice
 the previous wait after each further one, and never more than an hour. An
@@ -97,7 +97,7 @@ in the same way whether or not the address has an account or a code waiting.
 - **THEN** the code no longer works even if the right one is entered next
 
 #### Scenario: Waiting after repeated wrong codes
-- **WHEN** a third wrong code has been entered for an address within 11 hours
+- **WHEN** a third wrong code has been entered for an address within 11 hours less a minute
 - **THEN** the next attempt within a minute is refused with the time to wait, the app says when the person can try again, and the code is not compared
 
 #### Scenario: The wait grows

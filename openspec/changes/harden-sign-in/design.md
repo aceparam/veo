@@ -92,7 +92,7 @@ stop working.
   numeric keyboard would be lost.
 - **Ten digits:** longer than people copy comfortably.
 
-### 2. Growing waits, counted first, in a window of 11 hours
+### 2. Growing waits, counted first, in a window of 11 hours less a minute
 
 **Where the waits are stored.** A new table, `code_failure`, owned by
 `modules/rate-limits`, with these columns:
@@ -119,7 +119,7 @@ key that changes every day stays true.
   - **When it returns no row**, a plain select reads `next_try_at`, and the
     attempt is refused with `too_many_requests` and the seconds left. The
     code is not compared.
-  - **When the window is over**, a row whose `started_at` is 11 hours old
+  - **When the window is over**, a row whose `started_at` is 11 hours less a minute old
     or more starts again from this attempt.
 - `clearWrongCodes(tx, group, email)`: deletes the row inside the
   transaction of the session or the deletion. Only a correct code that also
@@ -137,10 +137,11 @@ key that changes every day stays true.
 **Unknown addresses.** An address with no account and no code gets a row in
 exactly the same way.
 
-**The window and the purge.** The window is 11 hours, so that the existing
-purge (12 hours) never removes a count that is still counting.
-`earlyPurgeProblem` is extended to require that the window plus the
-longest wait fits within the retention period less the headroom. Every row
+**The window and the purge.** The window is 11 hours less a minute, so that
+the existing purge (12 hours) never removes a count that is still counting.
+`earlyPurgeProblem` requires that the window, the longest wait and the
+minute `next_try_at` is rounded up by fit within the retention period less
+the headroom. Every row
 is gone within 24 hours, as the notice says.
 
 **The guess budget.** In one window an attacker gets 3 free attempts, then
@@ -149,7 +150,8 @@ attempts. With the window starting again, that is about 40 a day against
 one address, compared with 600 today. Across 10^8 codes, a year at that
 rate has a chance of about 1 in 6,500.
 
-**Seeing an attack.** When a wait starts, a log line names the route and
+**Seeing an attack.** Each wrong code that sets a wait writes a log line,
+`wrong_code_wait_set`, that names the route and
 the group, and nothing about the address.
 
 **Clearing by hand.** The operator command `waits:clear-all` deletes every
