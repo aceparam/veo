@@ -101,6 +101,27 @@ describe('answering no sooner than the floor', () => {
     expect(route.lines).toEqual([]);
   });
 
+  it('waits again when the timer fired early, until the whole floor has passed', async () => {
+    const time = fakeTime();
+    const early = {
+      ...time,
+      // The first wait ends 0.6 ms short of what was asked.
+      sleep: (milliseconds: number) =>
+        time.sleep(time.slept.length === 0 ? milliseconds - 0.6 : milliseconds),
+    };
+    const route = wrapped((c) => {
+      time.advance(100.2);
+      return c.json({});
+    }, early);
+    expect((await route.request()).status).toBe(200);
+    // 400 asked, 399.4 slept; then the 0.4 left, rounded up to a whole millisecond.
+    expect(time.slept).toHaveLength(2);
+    expect(time.slept[0]).toBeCloseTo(399.4);
+    expect(time.slept[1]).toBe(1);
+    expect(time.now()).toBeGreaterThanOrEqual(500);
+    expect(route.lines).toEqual([]);
+  });
+
   it('holds a refusal of the code and a thrown error the same way', async () => {
     const time = fakeTime();
     const refused = wrapped((c) => c.json({ code: 'code_not_accepted' }, 400), time);
@@ -198,7 +219,7 @@ describe('the three routes, with the real floor', () => {
     );
 
     expect(answers.map(({ status }) => status)).toEqual([202, 202, 202, 400, 400, 200, 400, 200]);
-    for (const { ms } of answers) expect(ms).toBeGreaterThanOrEqual(FLOOR - 1);
+    for (const { ms } of answers) expect(ms).toBeGreaterThanOrEqual(FLOOR);
     expect(testApp.logEntries().filter((entry) => entry.event === LATE_ANSWER_EVENT)).toEqual([]);
   });
 
@@ -281,10 +302,15 @@ describe('how long a refusal takes', () => {
     }
 
     // None is shorter than the floor.
-    expect(Math.min(...withCode, ...withoutCode)).toBeGreaterThanOrEqual(FLOOR - 1);
+    expect(Math.min(...withCode, ...withoutCode)).toBeGreaterThanOrEqual(FLOOR);
     // The fastest and the 90th percentile of each set are within a margin of
-    // the other's: what is left is noise, not what the database found.
-    const MARGIN_MS = 50;
+    // the other's: what is left is noise, not what the database found. The
+    // work itself takes about 5 to 15 ms, so without the floor the two sets
+    // would differ by far less than this; the margin is wide so that a busy
+    // runner's pauses do not fail the test, while the floor above stays
+    // strict. What the margin catches is a floor that stopped holding one
+    // kind of answer.
+    const MARGIN_MS = 150;
     expect(Math.abs(Math.min(...withCode) - Math.min(...withoutCode))).toBeLessThan(MARGIN_MS);
     expect(Math.abs(percentile(withCode, 0.9) - percentile(withoutCode, 0.9))).toBeLessThan(
       MARGIN_MS,

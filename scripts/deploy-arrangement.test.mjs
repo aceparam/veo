@@ -345,8 +345,8 @@ describe("the server's scripts", () => {
 
   it('the operator wrapper clears every wait only after the word, with nothing typed after it, and records the count alone', () => {
     const operator = readFileSync(path.join(directory, 'operator'), 'utf8');
-    assert.match(operator, /^  waits:clear-all\) needs=waits ;;$/m);
-    const branch = /^  waits\)\n([\s\S]*?)^ {4};;$/m.exec(operator)?.[1] ?? '';
+    assert.match(operator, /^ {2}waits:clear-all\) needs=waits ;;$/m);
+    const branch = /^ {2}waits\)\n([\s\S]*?)^ {4};;$/m.exec(operator)?.[1] ?? '';
     const asked = branch.indexOf("ask 'Type CLEAR in capital letters");
     const stopped = branch.indexOf('if [[ "$REPLY_LINE" != CLEAR ]]; then');
     const ran = branch.indexOf('run "$command" --confirmed < /dev/null');

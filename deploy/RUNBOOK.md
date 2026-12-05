@@ -2414,7 +2414,7 @@ All are typed in the server's console with `sudo` in front.
 | `pilot-operator profile:show`              | Shows a hidden profile again, unchanged; prints the email to send. (Section 24.4)                                                                              |
 | `pilot-operator profile:remove`            | Removes a profile for breaking a rule of the terms or on an order; keeps a copy 180 days; prints the email to send. (Section 24.4)                             |
 | `pilot-operator profiles:clear-agreements` | After a restore: clears every profile agreement, so no profile is shown until its member agrees again; asks for a typed word, prints the count. (Section 12.3) |
-| `pilot-operator waits:clear-all` | Ends every wait after wrong codes, for every address; asks for a typed word, takes no address, prints the count. (Section 9.2) |
+| `pilot-operator waits:clear-all`           | Ends every wait after wrong codes, for every address; asks for a typed word, takes no address, prints the count. (Section 9.2)                                 |
 | `pilot-operator profile:delete`            | Deletes a profile because its member asked; keeps no copy; prints the email to send. (Section 24.5)                                                            |
 | `pilot-set-secret`                         | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13)                |
 | `pilot-prepare-database`                   | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1)                |

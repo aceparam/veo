@@ -71,11 +71,15 @@ export function answerNoSoonerThan<Rest extends unknown[]>(
       throw error;
     } finally {
       if (!sendAtOnce && options.floorMs > 0) {
-        const remaining = options.floorMs - (now() - started);
-        if (remaining > 0) {
-          await sleep(remaining);
-        } else {
+        let remaining = options.floorMs - (now() - started);
+        if (remaining <= 0) {
           options.logger.info(LATE_ANSWER_EVENT, { route: options.route });
+        }
+        // A timer may fire up to a millisecond early, so the time is looked
+        // at again until the whole floor has passed.
+        while (remaining > 0) {
+          await sleep(Math.ceil(remaining));
+          remaining = options.floorMs - (now() - started);
         }
       }
     }
