@@ -22,6 +22,7 @@
     "profile:remove": "node --env-file-if-exists=.env src/operator.ts profile:remove",
     "profile:delete": "node --env-file-if-exists=.env src/operator.ts profile:delete",
     "profiles:clear-agreements": "node --env-file-if-exists=.env src/operator.ts profiles:clear-agreements",
+    "waits:clear-all": "node --env-file-if-exists=.env src/operator.ts waits:clear-all",
     "db:generate": "drizzle-kit generate",
     "contract:install-tool": "node scripts/install-oasdiff.ts",
     "contract:check": "node scripts/contract-check.ts",

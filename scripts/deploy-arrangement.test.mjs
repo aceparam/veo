@@ -343,6 +343,23 @@ describe("the server's scripts", () => {
     assert.match(operator, /if \[\[ "\$REPLY_LINE" != CLEAR \]\]; then/);
   });
 
+  it('the operator wrapper clears every wait only after the word, with nothing typed after it, and records the count alone', () => {
+    const operator = readFileSync(path.join(directory, 'operator'), 'utf8');
+    assert.match(operator, /^  waits:clear-all\) needs=waits ;;$/m);
+    const branch = /^  waits\)\n([\s\S]*?)^ {4};;$/m.exec(operator)?.[1] ?? '';
+    const asked = branch.indexOf("ask 'Type CLEAR in capital letters");
+    const stopped = branch.indexOf('if [[ "$REPLY_LINE" != CLEAR ]]; then');
+    const ran = branch.indexOf('run "$command" --confirmed < /dev/null');
+    assert.ok(asked !== -1 && asked < stopped && stopped < ran, 'the word is asked for first');
+    // The journal line: fixed words and the count read back, nothing else.
+    assert.match(
+      branch,
+      /'\{"event":"wrong_code_waits_cleared","count":%s\}\\n' "\$\{BASH_REMATCH\[1\]\}"/,
+    );
+    assert.match(branch, /systemd-cat --identifier="\$\{COMPOSE_PROJECT_NAME\}-sign-in"/);
+    assert.doesNotMatch(branch, /address"|target|SIGN_IN_CODE_KEY/);
+  });
+
   it('the scripts share one ending for the database address, which the deploy script insists on', () => {
     const lib = readFileSync(path.join(directory, 'lib.sh'), 'utf8');
     assert.match(lib, /^DATABASE_AUTHORITY_IN_CONTAINERS=\/etc\/pilot\/database-ca\.crt$/m);
@@ -1814,12 +1831,12 @@ describe('the workflows', () => {
       /assert\.notEqual\(\n\s+process\.env\.ARRANGEMENT_REQUIRE_JOURNAL,\n\s+'1',/,
     );
     assert.equal(tests.match(/\bt\.skip\(/g)?.length, 1, 'a test is skipped some other way');
-    // Its definition, and the six tests about the journal: the API's lines,
+    // Its definition, and the seven tests about the journal: the API's lines,
     // their outliving the container, the record of a notice's run, the
     // record of a breach notice's run with its former members, the record
-    // of an invitation made under the founder-only gate, and the records of
-    // the profile commands.
-    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 7);
+    // of an invitation made under the founder-only gate, the records of
+    // the profile commands, and the record of waits:clear-all.
+    assert.equal(tests.match(/\bwithoutAJournal\(/g)?.length, 8);
     assert.match(jobOf(ci, 'arrangement'), /pnpm --filter @app\/member test:one-origin$/m);
     assert.match(jobOf(ci, 'arrangement-webkit'), /PLAYWRIGHT_WEBKIT: '1'/);
   });

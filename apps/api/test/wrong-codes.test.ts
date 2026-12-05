@@ -10,6 +10,7 @@ import { codeOtherThan } from './support/codes.ts';
 import { fileTestDatabase, migrateTestSchema } from './support/database.ts';
 import type { Person } from './support/flows.ts';
 import { call, deletionCode, latestCode, newEmail, requestCode, signUp } from './support/flows.ts';
+import { runCommand } from './support/operator.ts';
 
 // Decision 2 of harden-sign-in: after three wrong codes for one address
 // within 11 hours, each further attempt waits one minute, then twice as long
@@ -355,5 +356,80 @@ describe('what the waits store and log', () => {
     expect(testApp.logEntries().some((entry) => entry.event === 'wrong_code_wait_started')).toBe(
       false,
     );
+  });
+});
+
+describe('waits:clear-all', () => {
+  const clearAll = (testApp: TestApp, args: readonly string[], input?: string) =>
+    runCommand(testApp, ['waits:clear-all', ...args], input, { interactive: input !== undefined });
+
+  it('ends every wait, for every address and both groups, deletes nothing else, and prints only the count', async () => {
+    const testApp = createTestApp();
+    const { member } = await memberWithCode(testApp);
+    const stranger = newEmail();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await verify(testApp, member.email, NEVER_SENT);
+      await verify(testApp, stranger, NEVER_SENT);
+    }
+    expect(await answer(await verify(testApp, stranger, NEVER_SENT))).toEqual(waitOf(60));
+    const signedIn = await signUp(testApp);
+    const deletion = await deletionCode(testApp, signedIn);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await call(testApp, 'deleteAccount', {
+        client: signedIn.client,
+        body: { code: codeOtherThan(deletion) },
+      });
+    }
+    expect(await storedCounts()).toHaveLength(3);
+    const other = async () =>
+      (
+        await db.execute(
+          sql`select (select count(*) from sign_in_code) as codes, (select count(*) from rate_limit) as counts, (select count(*) from session) as sessions`,
+        )
+      ).rows;
+    const before = await other();
+
+    const cleared = await clearAll(testApp, ['--confirmed']);
+
+    expect(cleared).toMatchObject({ exitCode: 0, complaints: [], printed: ['Waits cleared: 3.'] });
+    expect(await storedCounts()).toEqual([]);
+    expect(await other()).toEqual(before);
+    for (const line of [...cleared.printed, ...cleared.asked]) {
+      expect(line).not.toContain(member.email);
+      expect(line).not.toContain(stranger);
+    }
+    // The waits are over: each address's next code is compared again.
+    expect(await answer(await verify(testApp, stranger, NEVER_SENT))).toEqual(NOT_ACCEPTED);
+    expect(
+      await answer(
+        await call(testApp, 'deleteAccount', { client: signedIn.client, body: { code: deletion } }),
+      ),
+    ).toEqual({ status: 200 });
+
+    const again = await clearAll(testApp, ['--confirmed']);
+    expect(again.printed).toEqual(['Waits cleared: 1.']);
+  });
+
+  it('asks for the word, or needs --confirmed, takes nothing else, and changes nothing otherwise', async () => {
+    const testApp = createTestApp();
+    const email = newEmail();
+    await verify(testApp, email, NEVER_SENT);
+    const refused = [
+      await clearAll(testApp, []),
+      await clearAll(testApp, [], 'clear'),
+      await clearAll(testApp, ['--all']),
+      await clearAll(testApp, [email]),
+      await clearAll(testApp, [email, '--confirmed']),
+    ];
+    expect(refused.map((result) => result.exitCode)).toEqual([1, 1, 1, 1, 1]);
+    for (const result of refused) {
+      expect(result.printed).toEqual([]);
+      expect([...result.complaints, ...result.asked].join('\n')).not.toContain(email);
+    }
+    expect(refused[1]?.asked[0]).toMatch(/Type CLEAR in capital letters/);
+    expect(await storedCounts()).toHaveLength(1);
+
+    const asked = await clearAll(testApp, [], 'CLEAR');
+    expect(asked.printed).toEqual(['Waits cleared: 1.']);
   });
 });

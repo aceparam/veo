@@ -114,7 +114,7 @@ missing or unusable, the service prints which one and exits without listening.
 | `CONTACT_EMAIL`                    | yes                                                      | The address people can write to. Every email ends with it. Set the member app's `EXPO_PUBLIC_CONTACT_EMAIL` to the same.                                                                                                                                                                                                                                                                                                                    |
 | `CONTACT_REPLY_DAYS`               | yes                                                      | Working days within which a reply can be expected, 1 to 99. Set the member app's `EXPO_PUBLIC_CONTACT_REPLY_DAYS` to the same.                                                                                                                                                                                                                                                                                                              |
 | `TRUSTED_PROXY_HEADER`             | with `resend`; with `development` unless `HOST` is local | The request header in which the web server in front reports the caller's network address, which the limits count by. Name one that server sets from the connection itself and a client cannot set: `X-Caller-Address` in the deployed arrangement. Its value must be an address and nothing more, without a port. Without the setting, every caller shares one count.                                                                       |
-| `SIGN_IN_ANSWER_FLOOR_MS`          | no                                                       | The time in milliseconds before which requesting a code, trying one and confirming a deletion give no answer, 100 to 3000. Default `500`. See [How long an answer takes](#how-long-an-answer-takes).                                                                                                                                                                                                                                        |
+| `SIGN_IN_ANSWER_FLOOR_MS`          | no                                                       | Development and tests only: the deployment never passes it. The time in milliseconds before which requesting a code, trying one and confirming a deletion give no answer, 100 to 3000. Default `500`. See [How long an answer takes](#how-long-an-answer-takes).                                                                                                                                                                                                                                        |
 | `DOCUMENT_TERMS_VERSION`           | all five, or none                                        | Current version of the terms. Sent to clients in `/v1/config` and recorded when a person accepts them.                                                                                                                                                                                                                                                                                                                                      |
 | `DOCUMENT_TERMS_URL`               | all five, or none                                        | Where the terms can be read.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | all five, or none                                        | Current version of the privacy notice. Consent to the use of the email address is recorded at this version.                                                                                                                                                                                                                                                                                                                                 |
@@ -597,8 +597,8 @@ exactly `signInCodeLength` digits.
 ### How long an answer takes
 
 Decision 3 of `harden-sign-in`. Requesting a code, trying one and confirming
-a deletion give no answer sooner than `SIGN_IN_ANSWER_FLOOR_MS` (default 500)
-after the request arrived, measured on a monotonic timer, so that how long
+a deletion give no answer sooner than 500 ms
+(`DEFAULT_SIGN_IN_ANSWER_FLOOR_MS`) after the request arrived, measured on a monotonic timer, so that how long
 an answer takes does not say what the database found. A refusal of the
 request's shape (`invalid_request`) and a 429 are sent at once: each is
 decided the same way for any address. Every other answer, an unexpected
@@ -616,7 +616,10 @@ answer is sent at once and one line names the route and nothing else:
 
 `pilot-diagnose` counts these lines over the last day. On a development
 machine the slowest of these answers took about 13 ms with no floor. If the
-count is more than a few on the server, raise the floor in its settings.
+count is more than a few on the server, raise the default in
+`src/modules/answer-floor/index.ts`, reviewed and deployed as any change:
+the floor is not a setting of the deployment. `SIGN_IN_ANSWER_FLOOR_MS`
+replaces it on a developer's machine, from 100 to 3000, and nowhere else.
 `test/answer-floor.test.ts` holds the floor on every outcome and compares
 the times of refusals for an address with a code waiting and one without.
 The test app runs with no floor unless a test asks for one.
@@ -937,6 +940,7 @@ an invitation by anything but its code.
 | `pnpm --filter @app/api profile:remove --reason R`               | The same question. Removes a profile that broke a rule of the terms, or on an order, keeping a copy for 180 days, and prints the email to send.                                            |
 | `pnpm --filter @app/api profile:delete`                          | The same question. Deletes a profile because its member asked, keeping no copy, and prints the email to send.                                                                              |
 | `pnpm --filter @app/api profiles:clear-agreements`               | Deletes every member's agreement to show a profile, after a database restore. Prints the count.                                                                                            |
+| `pnpm --filter @app/api waits:clear-all`                         | Ends every wait after wrong codes, for every address. Prints the count.                                                                                                                    |
 
 **An email address or an invitation code is read from standard input, never
 from the command line.** What is typed after a command stays in the shell's
@@ -974,6 +978,7 @@ the database address, as every other command does.
 | `members:notify`                                                                                | The service's whole configuration, validated as the service validates it; `EMAIL_DAILY_ALLOWANCE` if set           |
 | `profile:hide`, `profile:show`, `profile:remove`, `profile:delete`                              | `DATABASE_URL`, `CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`, `PRODUCT_NAME` if set, and standard input                   |
 | `profiles:clear-agreements`                                                                     | `DATABASE_URL`                                                                                                     |
+| `waits:clear-all`                                                                               | `DATABASE_URL`                                                                                                     |
 
 Without a container's package manager the same commands are
 `node src/migrate.ts` and `node src/operator.ts <command>`, run in
@@ -1298,6 +1303,15 @@ other members only while its agreement is on record and current:
 `CLEAR`, or needs `--confirmed`, takes nothing else, and prints one line,
 `Profile agreements cleared: N.`, which the wrapper writes to the journal as
 `profile_agreements_cleared` with the count.
+
+**`waits:clear-all`** ends every wait after wrong codes (see [Waits after
+wrong codes](#waits-after-wrong-codes)): it deletes every `code_failure` row
+and nothing else. It takes no address, because the counts are stored under
+a keyed hash and an operator command never holds the signing key, so one
+address's wait cannot be found. It asks for `CLEAR`, or needs `--confirmed`,
+takes nothing else, and prints one line, `Waits cleared: N.`, which the
+wrapper writes to the journal (`pilot-sign-in`) as
+`wrong_code_waits_cleared` with the count.
 
 **The reminder of the rules.** `members:notify --kind rules-reminder --date D`
 sends every member the three-monthly reminder (the rules, that breaking them

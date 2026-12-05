@@ -842,7 +842,7 @@ describe('asking for a line', () => {
 });
 
 describe('the operator command line', () => {
-  it('knows the six commands of the sign-in design, account:delete, members:notify, members:count and the profile commands, and no other', () => {
+  it('knows the six commands of the sign-in design, account:delete, members:notify, members:count, the profile commands and waits:clear-all, and no other', () => {
     expect([...operatorCommands].sort()).toEqual([
       'account:delete',
       'account:end-sessions',
@@ -858,6 +858,7 @@ describe('the operator command line', () => {
       'profile:remove',
       'profile:show',
       'profiles:clear-agreements',
+      'waits:clear-all',
     ]);
     for (const command of operatorCommands) expect(USAGE).toContain(command);
   });

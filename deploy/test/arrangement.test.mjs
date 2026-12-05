@@ -1774,6 +1774,53 @@ describe("the operator's tools", () => {
     assert.doesNotMatch(journal, /arrangementmarker/i);
   });
 
+  it('clears every wait after wrong codes through pilot-operator, after the word, and records the count alone (harden-sign-in)', async (t) => {
+    // Two counts of wrong codes, as the API stores them, for no real address.
+    sql(
+      `insert into code_failure (key, started_at, failures, next_try_at) values ('arrangement-a', now(), 3, now() + interval '1 minute'), ('arrangement-b', now(), 1, null)`,
+    );
+    for (const args of [
+      ['waits:clear-all', '--confirmed'],
+      ['waits:clear-all', 'someone@example.com'],
+    ]) {
+      const refused = script(arrangement, 'operator', args, { input: 'CLEAR\n' });
+      assert.equal(refused.status, 2, `${args.join(' ')}: ${refused.output}`);
+      assert.ok(!refused.output.includes('someone@example.com'));
+    }
+    const stopped = script(arrangement, 'operator', ['waits:clear-all'], { input: 'clear\n' });
+    assert.equal(stopped.status, 1, stopped.output);
+    assert.match(stopped.output, /Stopped\. Nothing was changed\./);
+    assert.equal(sql('select count(*) from code_failure').trim(), '2');
+
+    const cleared = script(arrangement, 'operator', ['waits:clear-all'], { input: 'CLEAR\n' });
+    assert.equal(cleared.status, 0, cleared.output);
+    assert.match(cleared.output, /^Waits cleared: 2\.$/m);
+    assert.equal(sql('select count(*) from code_failure').trim(), '0');
+
+    if (!arrangement.journal) {
+      withoutAJournal(
+        t,
+        'This machine has no system journal: the record of waits:clear-all is not kept here.',
+      );
+      return;
+    }
+    let lines = [];
+    await until('the record of waits:clear-all in the journal', () => {
+      lines = run('journalctl', [
+        '--quiet',
+        '--no-pager',
+        '--output',
+        'cat',
+        '--identifier',
+        `${arrangement.project}-sign-in`,
+      ])
+        .stdout.split('\n')
+        .filter(Boolean);
+      return lines.length >= 1;
+    });
+    assert.deepEqual(JSON.parse(lines.at(-1)), { event: 'wrong_code_waits_cleared', count: 2 });
+  });
+
   it('creates and revokes an invitation, suspends and deletes an account, and leaves the address and the codes nowhere', async () => {
     // Every program running on this machine, written down twenty times a
     // second for as long as the commands run (two minutes at the most).

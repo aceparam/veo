@@ -933,9 +933,25 @@ You have tried too many times. Please wait <minutes> minutes and try again.
 What they typed stays in the field. A correct code, once the wait is over,
 ends it, and the count ends by itself 11 hours after its first wrong code.
 
-**There is no command yet to lift a wait by hand.** `account:clear-waits` is
-planned but not built. Tell the member to wait the time shown, which is at
-most an hour, and to copy the code carefully, or to ask for a new one.
+**To end a wait by hand, you end them all.** The counts are stored under a
+coded form of the address that only the running service can make, so no
+command can find one member's wait. When a member cannot wait the time
+shown (at most an hour):
+
+```bash
+sudo pilot-operator waits:clear-all
+```
+
+1. It says `This ends every wait after wrong codes, for every address.` and
+   asks `Type CLEAR in capital letters to go on, or anything else to stop:`.
+   Type `CLEAR` and press Enter. It asks for no address: never type one.
+2. Good: `Waits cleared: <a number>.` The journal keeps one line with the
+   count and nothing else (`journalctl -t pilot-sign-in`).
+
+`Stopped. Nothing was changed.` means you typed something other than
+`CLEAR`. Clearing costs little: anyone who was trying codes simply starts
+counting from zero again. Do not use it while many waits are starting (see
+below): that is somebody trying codes, and the waits are what slows them.
 
 **Answers of about half a second are normal.** Asking for a code, entering
 one and confirming a deletion each take at least 500 milliseconds, on
@@ -944,9 +960,9 @@ has an account. An answer whose work took longer is sent at once, and the
 log says `sign_in_answer_late` with the route and nothing else;
 `pilot-diagnose` counts them under "sign-in answers later than the floor".
 More than a few on most days means the half second is too short for this
-server: share the output. The floor is the API setting
-`SIGN_IN_ANSWER_FLOOR_MS`, but the deployment cannot yet pass it to the
-API, so raising it needs a change to the deployment first.
+server: share the output. The half second is not a setting on the server:
+raising it is a change to its default in the code, reviewed and deployed
+like any other change.
 
 **Many waits mean somebody is trying codes for an address.** Each wait that
 starts writes a line `wrong_code_wait_started`, with the route and nothing
@@ -2398,6 +2414,7 @@ All are typed in the server's console with `sudo` in front.
 | `pilot-operator profile:show`              | Shows a hidden profile again, unchanged; prints the email to send. (Section 24.4)                                                                              |
 | `pilot-operator profile:remove`            | Removes a profile for breaking a rule of the terms or on an order; keeps a copy 180 days; prints the email to send. (Section 24.4)                             |
 | `pilot-operator profiles:clear-agreements` | After a restore: clears every profile agreement, so no profile is shown until its member agrees again; asks for a typed word, prints the count. (Section 12.3) |
+| `pilot-operator waits:clear-all` | Ends every wait after wrong codes, for every address; asks for a typed word, takes no address, prints the count. (Section 9.2) |
 | `pilot-operator profile:delete`            | Deletes a profile because its member asked; keeps no copy; prints the email to send. (Section 24.5)                                                            |
 | `pilot-set-secret`                         | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13)                |
 | `pilot-prepare-database`                   | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1)                |
