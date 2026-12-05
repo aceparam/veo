@@ -230,7 +230,7 @@ export function createApp(dependencies: AppDependencies): App {
     signOut: createSignOutHandler({ db, clock }),
     account: createAccountHandler({ db }),
     requestAccountDeletionCode: createDeletionCodeHandler(codes),
-    deleteAccount: createDeleteAccountHandler({ db, clock, limits, logger, key }),
+    deleteAccount: createDeleteAccountHandler({ db, clock, limiter, limits, logger, key }),
     profile: limitPerMember(limiter, 'profile_read', profilesOn)(createOwnProfileHandler(profiles)),
     saveProfile: profilesFeature(saves(createSaveProfileHandler(profiles))),
     deleteProfile: createDeleteProfileHandler(profiles),

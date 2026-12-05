@@ -122,6 +122,18 @@ async function asMember(testApp: TestApp): Promise<PreparedCall> {
   return { headers: { Authorization: person.client.Authorization ?? '' } };
 }
 
+/** A member who has entered three wrong deletion codes, and so must wait before the next. */
+async function memberMadeToWait(testApp: TestApp): Promise<PreparedCall> {
+  const prepared = await asMember(testApp);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await call(testApp, 'deleteAccount', {
+      client: { ...androidApp, ...prepared.headers },
+      body: { code: UNKNOWN_CODE },
+    });
+  }
+  return prepared;
+}
+
 /**
  * One fixture per route in the contract. TypeScript refuses to compile until
  * a new route has one, and `contract-routes.test.ts` fails until the fixture
@@ -227,6 +239,8 @@ export const routeFixtures: Readonly<Record<RouteName, RouteFixture>> = {
     failures: {
       invalid_request: { prepare: asMember, body: {} },
       code_not_accepted: { prepare: asMember, body: { code: UNKNOWN_CODE } },
+      // Three wrong deletion codes start a wait (harden-sign-in, decision 2).
+      too_many_requests: { prepare: memberMadeToWait, body: { code: UNKNOWN_CODE } },
     },
   },
 

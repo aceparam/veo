@@ -11,6 +11,13 @@ import type { ReadinessProbe } from '../../src/modules/health/index.ts';
 import { createLogger } from '../../src/modules/logging/index.ts';
 import type { LimitSizes, NetworkOriginResolver } from '../../src/modules/rate-limits/index.ts';
 import { defaultLimitSizes } from '../../src/modules/rate-limits/index.ts';
+
+/**
+ * For a test about something other than the growing waits after wrong codes
+ * (harden-sign-in, decision 2), such as the five tries a code allows: so
+ * many wrong codes are free that no wait starts.
+ */
+export const NO_WRONG_CODE_WAITS = { wrongCodesBeforeWait: 1_000_000 } as const;
 import type { EmailMessage, EmailSender } from '../../src/modules/sign-in/index.ts';
 import { fileTestDatabase } from './database.ts';
 

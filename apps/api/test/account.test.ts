@@ -10,7 +10,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { hashSecret } from '../src/modules/secrets/index.ts';
 import type { TestApp } from './support/app.ts';
-import { createTestApp, CURRENT_AGREEMENTS } from './support/app.ts';
+import { createTestApp, NO_WRONG_CODE_WAITS, CURRENT_AGREEMENTS } from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema } from './support/database.ts';
 import type { Person } from './support/flows.ts';
 import {
@@ -41,7 +41,7 @@ const { db } = fileTestDatabase();
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, agreement, invitation, account_event, closed_account, member cascade`,
   ),
 );
 
@@ -483,7 +483,7 @@ describe('DELETE /v1/account with the fresh code', () => {
   });
 
   it('happens once, even when the request arrives several times at the same moment', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const member = await signUp(testApp);
     const code = await deletionCode(testApp, member);
 
@@ -689,7 +689,7 @@ describe('DELETE /v1/account with a code that is not accepted', () => {
   });
 
   it('deletes nothing once the code is ten minutes old, or has been tried five times', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const member = await signUp(testApp);
 
     const stale = await deletionCode(testApp, member);
@@ -707,7 +707,7 @@ describe('DELETE /v1/account with a code that is not accepted', () => {
   });
 
   it('counts wrong codes that arrive together one by one: five of twenty are tried', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const member = await signUp(testApp);
     const code = await deletionCode(testApp, member);
 

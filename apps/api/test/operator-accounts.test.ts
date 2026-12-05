@@ -37,7 +37,7 @@ const { db } = fileTestDatabase();
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, agreement, invitation, account_event, closed_account, member cascade`,
   ),
 );
 

@@ -23,7 +23,9 @@ const { db } = fileTestDatabase();
 
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
-  db.execute(sql`truncate table sign_in_code, rate_limit, session, invitation, member cascade`),
+  db.execute(
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, invitation, member cascade`,
+  ),
 );
 
 function helper() {

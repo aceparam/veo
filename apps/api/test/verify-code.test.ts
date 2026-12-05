@@ -6,7 +6,12 @@ import { findMemberByEmail, setMemberStatus } from '../src/modules/accounts/inde
 import { revokeInvitation } from '../src/modules/invitations/index.ts';
 import { hashSecret } from '../src/modules/secrets/index.ts';
 import type { TestApp } from './support/app.ts';
-import { createTestApp, CURRENT_AGREEMENTS, TEST_START_TIME } from './support/app.ts';
+import {
+  createTestApp,
+  NO_WRONG_CODE_WAITS,
+  CURRENT_AGREEMENTS,
+  TEST_START_TIME,
+} from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema } from './support/database.ts';
 import type { Person } from './support/flows.ts';
 import {
@@ -27,7 +32,7 @@ const { db } = fileTestDatabase();
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, agreement, invitation, account_event, closed_account, member cascade`,
   ),
 );
 
@@ -319,7 +324,7 @@ describe('the length of a code', () => {
 
 describe('a code that is not accepted', () => {
   it('gets one answer, code_not_accepted, whether it is wrong, expired, used, superseded, exhausted, for a suspended member or for an address with no code', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const answers: Record<string, unknown> = {};
 
     const wrong = await memberWithCode(testApp);
@@ -364,7 +369,7 @@ describe('a code that is not accepted', () => {
   });
 
   it('leaves the right code working when a wrong one was tried fewer than five times', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const { member, code } = await memberWithCode(testApp);
     for (let tries = 1; tries <= 4; tries += 1) {
       expect(
@@ -375,7 +380,7 @@ describe('a code that is not accepted', () => {
   });
 
   it('stops working after five wrong attempts, even when the right code is entered next', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const { member, code } = await memberWithCode(testApp);
     for (let tries = 1; tries <= 5; tries += 1) {
       await verifyWith(testApp, member.email, wrongCode(code, tries));
@@ -504,7 +509,7 @@ describe('a code that is not accepted', () => {
 
 describe('guesses that arrive at the same moment', () => {
   it('are counted one by one: of twenty wrong codes at once, five are tried, and the code is finished', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const { member, code } = await memberWithCode(testApp);
 
     const responses = await Promise.all(
@@ -524,7 +529,9 @@ describe('guesses that arrive at the same moment', () => {
   });
 
   it('cannot find the code by trying many at once: at most five of a hundred guesses are compared', async () => {
-    const testApp = createTestApp({ limits: { requestsPerNetworkOrigin: 1000 } });
+    const testApp = createTestApp({
+      limits: { ...NO_WRONG_CODE_WAITS, requestsPerNetworkOrigin: 1000 },
+    });
     const { member, code } = await memberWithCode(testApp);
     const sessionsBefore = (await rows('session')).length;
 
@@ -547,7 +554,7 @@ describe('guesses that arrive at the same moment', () => {
   });
 
   it('use a code once: of twenty requests with the right code at once, one signs in', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const { member, code } = await memberWithCode(testApp);
     const sessionsBefore = (await rows('session')).length;
 

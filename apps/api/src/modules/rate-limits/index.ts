@@ -1,7 +1,7 @@
 import { isIP, isIPv6 } from 'node:net';
 
 import { LIMIT_COUNT_RETENTION_HOURS } from '@app/contract';
-import { lte, sql } from 'drizzle-orm';
+import { eq, inArray, lte, sql } from 'drizzle-orm';
 
 import type { Clock } from '../clock/index.ts';
 import type { Executor } from '../database/index.ts';
@@ -27,6 +27,13 @@ export interface LimitSizes {
   readonly profileSavesPerMember: number;
   /** Times one member may read profiles: their own, the members list or one profile. */
   readonly profileReadsPerMember: number;
+  /**
+   * Wrong codes for one address within the window before each further
+   * attempt must wait (decision 2 of `harden-sign-in`): three. A test that
+   * is about something else, such as the five tries a code allows, raises
+   * it so that it is not made to wait.
+   */
+  readonly wrongCodesBeforeWait: number;
 }
 
 export const defaultLimitSizes: LimitSizes = {
@@ -35,6 +42,7 @@ export const defaultLimitSizes: LimitSizes = {
   wrongAttemptsPerCode: 5,
   profileSavesPerMember: 20,
   profileReadsPerMember: 300,
+  wrongCodesBeforeWait: 3,
 };
 
 /** How long a count runs before it starts again. */
@@ -57,14 +65,30 @@ export const LIMIT_RETENTION_MS = LIMIT_COUNT_RETENTION_HOURS * 60 * 60 * 1000;
  */
 export const WRONG_CODE_WINDOW_MS = 11 * 60 * 60 * 1000;
 
-/** How many wrong codes within the window are free: the next one starts a wait. */
-export const WRONG_CODES_BEFORE_WAIT = 3;
-
 /** The first wait, after the third wrong code. Each further wrong code doubles it. */
 export const FIRST_WRONG_CODE_WAIT_MS = 60 * 1000;
 
 /** The longest wait. */
 export const LONGEST_WRONG_CODE_WAIT_MS = 60 * 60 * 1000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const FIRST_WAIT_MINUTES = FIRST_WRONG_CODE_WAIT_MS / 60_000;
+const LONGEST_WAIT_MINUTES = LONGEST_WRONG_CODE_WAIT_MS / 60_000;
+/** Enough doublings of the first wait to pass the longest, and no more, so the power stays small. */
+const MAX_DOUBLINGS = Math.ceil(Math.log2(LONGEST_WAIT_MINUTES / FIRST_WAIT_MINUTES));
+
+/**
+ * When the next try is allowed after `failures` wrong codes, or `null` while
+ * they are still free: the first wait after the last free one, doubled for
+ * each one after it, never longer than the longest, and rounded up to the
+ * whole minute. The same rule as the statement in `countWrongCode`.
+ */
+export function waitAfter(failures: number, free: number, now: Date): Date | null {
+  if (failures < free) return null;
+  const doublings = Math.min(failures - free, MAX_DOUBLINGS);
+  const waitMs = Math.min(LONGEST_WRONG_CODE_WAIT_MS, FIRST_WRONG_CODE_WAIT_MS * 2 ** doublings);
+  return new Date(Math.ceil((now.getTime() + waitMs) / 60_000) * 60_000);
+}
 
 /**
  * Finds the network origin of a request: the client address as the host
@@ -212,6 +236,28 @@ export type LimitDecision =
       readonly retryAfterSeconds: number;
     };
 
+/**
+ * What wrong codes are counted for, per email address: codes to sign in or
+ * sign up, and codes to confirm deleting an account, each on its own, so
+ * that waiting after wrong sign-in codes never stops a signed-in member from
+ * deleting their account.
+ */
+export type WrongCodeGroup = 'sign_in' | 'delete_account';
+
+export type WrongCodeDecision =
+  | {
+      /** The attempt was counted as if it will fail, and the code may be compared. */
+      readonly allowed: true;
+      /** Whether counting it started a wait, which is worth a log line. */
+      readonly waitStarted: boolean;
+    }
+  | {
+      /** A wait is under way: the code must be neither compared nor counted. */
+      readonly allowed: false;
+      /** Whole seconds until the next try is allowed. At least 1. */
+      readonly retryAfterSeconds: number;
+    };
+
 export interface RateLimiter {
   /**
    * Counts one request to a limited route against the network origin it came
@@ -227,6 +273,21 @@ export interface RateLimiter {
    * never the identifier itself.
    */
   countMember(limit: MemberLimit, memberId: string): Promise<LimitDecision>;
+  /**
+   * Counts one attempt with a code for an address, before the code is
+   * compared, as if it will be wrong (decision 2 of `harden-sign-in`). One
+   * statement, so attempts that arrive together cannot exceed the count.
+   * Refuses, counting nothing, while a wait is under way. The address must
+   * be the normalised one; it is kept the same way whether or not it has an
+   * account or a code waiting.
+   */
+  countWrongCode(group: WrongCodeGroup, email: string): Promise<WrongCodeDecision>;
+  /**
+   * Deletes the count of wrong codes for an address, inside the transaction
+   * that starts the session or deletes the account: only a correct code
+   * that passed every check after it clears the count.
+   */
+  clearWrongCodes(tx: Executor, group: WrongCodeGroup, email: string): Promise<void>;
 }
 
 export interface RateLimiterOptions {
@@ -279,7 +340,73 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
     return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)) };
   }
 
+  /** The rows a count of wrong codes may be under: today's key, then yesterday's. */
+  function wrongCodeKeys(group: WrongCodeGroup, email: string, now: Date) {
+    const name = `wrong-code:${group}`;
+    return {
+      today: limitHash(dailyLimitKey(options.key, now), name, email),
+      yesterday: limitHash(
+        dailyLimitKey(options.key, new Date(now.getTime() - DAY_MS)),
+        name,
+        email,
+      ),
+    };
+  }
+
+  async function countWrongCode(group: WrongCodeGroup, email: string): Promise<WrongCodeDecision> {
+    const now = clock();
+    const keys = wrongCodeKeys(group, email, now);
+    const free = sizes.wrongCodesBeforeWait;
+    const nowText = now.toISOString();
+    const windowOver = new Date(now.getTime() - WRONG_CODE_WINDOW_MS).toISOString();
+
+    // A count is kept under the key of the day it began, so one that began
+    // yesterday (UTC) and still holds goes on under yesterday's key.
+    const [earlier] = await db
+      .select({ startedAt: codeFailure.startedAt, nextTryAt: codeFailure.nextTryAt })
+      .from(codeFailure)
+      .where(eq(codeFailure.key, keys.yesterday));
+    const earlierHolds =
+      earlier !== undefined &&
+      (earlier.startedAt.getTime() > now.getTime() - WRONG_CODE_WINDOW_MS ||
+        (earlier.nextTryAt !== null && earlier.nextTryAt.getTime() > now.getTime()));
+    const key = earlierHolds ? keys.yesterday : keys.today;
+
+    // The count after this attempt, from the row as it was: a count whose
+    // window is over starts again from this attempt.
+    const failures = sql`(case when ${codeFailure.startedAt} <= ${windowOver}::timestamptz then 1 else ${codeFailure.failures} + 1 end)`;
+    const [row] = await db
+      .insert(codeFailure)
+      .values({ key, startedAt: now, failures: 1, nextTryAt: waitAfter(1, free, now) })
+      .onConflictDoUpdate({
+        target: codeFailure.key,
+        // Each expression sees the row as it was.
+        set: {
+          failures,
+          startedAt: sql`case when ${codeFailure.startedAt} <= ${windowOver}::timestamptz then ${nowText}::timestamptz else ${codeFailure.startedAt} end`,
+          nextTryAt: sql`case when ${failures} >= ${free} then to_timestamp(ceil(extract(epoch from (${nowText}::timestamptz + make_interval(mins => least(${LONGEST_WAIT_MINUTES}, ${FIRST_WAIT_MINUTES} * power(2, least(${failures} - ${free}, ${MAX_DOUBLINGS}))::int)))) / 60) * 60) else null end`,
+        },
+        // Nothing is counted while a wait is under way.
+        setWhere: sql`not (${codeFailure.failures} >= ${free} and coalesce(${codeFailure.nextTryAt}, '-infinity'::timestamptz) > ${nowText}::timestamptz)`,
+      })
+      .returning({ failures: codeFailure.failures, nextTryAt: codeFailure.nextTryAt });
+
+    if (row) return { allowed: true, waitStarted: row.failures >= free };
+
+    const [waiting] = await db
+      .select({ nextTryAt: codeFailure.nextTryAt })
+      .from(codeFailure)
+      .where(eq(codeFailure.key, key));
+    const remainingMs = (waiting?.nextTryAt?.getTime() ?? now.getTime()) - now.getTime();
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(remainingMs / 1000)) };
+  }
+
   return {
+    countWrongCode,
+    async clearWrongCodes(tx, group, email) {
+      const keys = wrongCodeKeys(group, email, clock());
+      await tx.delete(codeFailure).where(inArray(codeFailure.key, [keys.today, keys.yesterday]));
+    },
     countRequest(limit, request) {
       const origin = options.networkOrigin(request);
       // An origin that is not known has a name of its own, which no address
