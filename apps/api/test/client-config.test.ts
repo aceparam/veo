@@ -1,5 +1,5 @@
 import type { ConfigResponse } from '@app/contract';
-import { apiPaths, configResponseSchema } from '@app/contract';
+import { apiPaths, configResponseSchema, SIGN_IN_CODE_LENGTH } from '@app/contract';
 import { describe, expect, it } from 'vitest';
 
 import type { TestAppOptions } from './support/app.ts';
@@ -30,6 +30,7 @@ describe('GET /v1/config', () => {
         privacyNotice: { version: '2026-12-02', url: 'https://site.example.test/privacy' },
         ageDeclaration: { version: '2026-12-03' },
       },
+      signInCodeLength: 8,
     });
   });
 
@@ -49,8 +50,14 @@ describe('GET /v1/config', () => {
     expect(json).toEqual({
       minimumVersions: { android: '1.4.0', ios: '1.2.0' },
       featureFlags: { newHome: true, groupChat: false, profiles: false },
+      signInCodeLength: 8,
     });
     expect(json).not.toHaveProperty('documents');
+  });
+
+  it('says how many digits a code has, the length the contract issues', async () => {
+    const { json } = await getConfig(webClient, { configuration: { documents: null } });
+    expect(json).toHaveProperty('signInCodeLength', SIGN_IN_CODE_LENGTH);
   });
 
   it('carries no cookie and needs no session, so it is sent without credentials', async () => {
@@ -75,6 +82,7 @@ describe('GET /v1/config', () => {
       minimumVersions: { android: '3.0.0', ios: '2.5.1' },
       featureFlags: { onlyThis: true, profiles: false },
       documents: TEST_DOCUMENTS,
+      signInCodeLength: 8,
     });
   });
 

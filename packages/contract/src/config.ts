@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { ClientIdentification } from './client.ts';
+import { SIGN_IN_CODE_MAX_INPUT_LENGTH } from './sign-in.ts';
 import { isVersionAtLeast, versionSchema } from './version.ts';
 
 /** The oldest app version the API still serves, for each versioned platform. */
@@ -47,11 +48,17 @@ export type Documents = z.infer<typeof documentsSchema>;
 /**
  * `GET /v1/config`. `documents` is optional: a server that has no documents
  * configured leaves it out, and sign-up cannot be offered until it is there.
+ * `signInCodeLength` is always sent by this service; a later change of the
+ * code's length depends on clients that read it.
  */
 export const configResponseSchema = z.object({
   minimumVersions: minimumVersionsSchema,
   featureFlags: featureFlagsSchema,
   documents: documentsSchema.optional(),
+  signInCodeLength: z.number().int().min(1).max(SIGN_IN_CODE_MAX_INPUT_LENGTH).optional().meta({
+    description:
+      'How many digits the codes the service sends by email have: SIGN_IN_CODE_LENGTH. This service always sends it; it is optional so that a client still reads the answer of a server built before it was added.',
+  }),
 });
 export type ConfigResponse = z.infer<typeof configResponseSchema>;
 

@@ -41,7 +41,8 @@ export const routeDocumentation = {
     success: 'The service can reach its database.',
   },
   config: {
-    summary: 'Return the minimum supported app versions and the feature flags.',
+    summary:
+      'Return the minimum supported app versions, the feature flags and the length of the codes sent by email.',
     success: 'The current client configuration.',
   },
   checkInvitation: {

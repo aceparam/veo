@@ -61,6 +61,11 @@ export const severityOverrides: readonly SeverityOverride[] = [
     why: 'Adding a value the API may send, such as a new error code, is additive: clients keep a code they do not know as text and ignore flags they do not know.',
     checks: ['response-property-enum-value-added', 'response-mediatype-enum-value-added'],
   },
+  {
+    level: 'info',
+    why: 'oasdiff cannot tell a widened request pattern from a narrowed one and warns on both. Reviewed for the one change it applies to: harden-sign-in (decision 1) widened the code pattern from ^[0-9]{6}$ to ^[0-9 -]{6,20}$, which accepts every code accepted before. So that no later narrowing passes unseen, test/contract-check.test.ts pins every request pattern: changing one fails that test until the change is reviewed.',
+    checks: ['request-property-pattern-changed'],
+  },
 ];
 
 export interface BreakingChange {
