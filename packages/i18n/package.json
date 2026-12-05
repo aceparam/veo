@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./facts": "./src/facts/index.ts",
     "./documents": "./src/documents/index.ts",
-    "./notices": "./src/notices/index.ts"
+    "./notices": "./src/notices/index.ts",
+    "./demo": "./src/demo/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.lib.json",
