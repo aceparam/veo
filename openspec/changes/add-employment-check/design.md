@@ -106,7 +106,61 @@ on.
 
 ## Review
 
-Not yet reviewed. To be reviewed by `ceo`, `cto`, `architect`,
-`security-engineer`, `privacy-specialist`, `compliance-officer`,
-`legal-counsel` and `performance-engineer` before building. The founder's
-instruction of 2026-12-02 to go ahead without asking where possible applies.
+Reviewed on 2026-12-05 by `ceo`, `cto`, `architect`, `security-engineer`,
+`privacy-specialist`, `compliance-officer`, `legal-counsel` and
+`performance-engineer`, against this first draft. None of this is legal
+advice.
+
+**Decided by the founder on 2026-12-05: defer.** Nothing is built. The plan
+stays as a draft with these findings, to be reworked before any building,
+and revisited once profiles have been live for 30 days and passed their stop
+threshold, and people the founder does not know personally are about to
+join. Three questions are added to the profile check-ins at days 14 and 30
+(`add-member-profiles` task 5.5) to test whether members want a check.
+
+What the reviews found, to take into the next draft:
+
+- **CEO:** the pilot (at most ten people the founder knows) has no trust
+  problem for a badge to solve and cannot test its value; profiles must pass
+  their own threshold first; the success measure should be value (members
+  say a badge affected whom they contacted), not uptake; the founder would
+  be reading friends' severance and relieving letters.
+- **CTO and architect:** the review path does not work as provisioned (the
+  founder reaches the server only through the host's text console; the
+  operator container is read-only, removed after each command and has no
+  key); the contract and client send JSON only and time out after 10
+  seconds; the limiter counts per hour; the badge returns when a member
+  reverts an edit or recreates the profile (point the check at the profile,
+  not the member); a second pending text would collide with the profiles
+  one; cut the native picker. The CTO prefers, for this stage, a video call
+  in which the member shows the document and the founder records the
+  outcome, with nothing stored.
+- **Security:** a malicious PDF or image would attack the founder's viewer
+  on a laptop holding the server's keys (view only a flattened copy in a
+  sandbox); use public-key encryption so the running API cannot decrypt;
+  record the name, employer and year at upload and approve exactly those,
+  with the display name in the badge's match; strict order of checks and
+  limits on the upload route, raw body only (never multipart), Caddy body
+  limits; no route ever returns the document.
+- **Privacy and compliance:** a copy on the founder's laptop breaks
+  "deleted when decided" and may reach a cloud-sync company (use a
+  loopback viewer over an SSH tunnel, or a strict deletion step); strip
+  photo metadata (GPS); name the documents to send (relieving letter,
+  service certificate) and not to send (payslips, settlement statements,
+  tax forms, medical papers, anything with an Aadhaar number), and what to
+  cover; a consent step and record; a content-free access trail; delete an
+  approved record when the employer, year or profile changes; keep a
+  declined outcome only briefly; 7 days rather than 14; restore deletes
+  documents; WCAG 2.2 AA; the notice in force says "We do not ask for
+  identity documents"; a signed impact assessment with its contents listed;
+  the Aadhaar Act on holding Aadhaar numbers.
+- **Legal:** five existing sentences say "we do not check"; the badge should
+  read "Document seen" on the employer and year lines, open an explanation
+  of what was and was not checked, and never say checked, verified or
+  confirmed; the member promises in the app that the document is genuine
+  and theirs; the operator can withdraw a badge; neutral decline reasons;
+  a lawyer confirms whether the founder may do this as an individual.
+- **Performance:** the 10-second client timeout fails most 5 MB uploads on
+  Indian mobile data, with no progress shown; shrink photos on the device to
+  about half a megabyte; count only stored uploads; stream encryption; the
+  database copes.
