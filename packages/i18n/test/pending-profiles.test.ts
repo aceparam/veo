@@ -48,7 +48,7 @@ import { noticesEn } from '../src/notices/index.ts';
 
 // Task 4.1 of add-member-profiles: the privacy notice and the terms that
 // describe profiles, written before they are published. The documents in
-// force stay draft-7 and draft-3, and nothing a deployment serves reads the
+// force stay draft-8 and draft-3, and nothing a deployment serves reads the
 // pending text (the coordinator's decision of 2026-12-02). These tests hold
 // the pending text to the rules the published text is held to, and say
 // plainly where it does not yet fit.
@@ -90,12 +90,16 @@ const placeholdersIn = (text: string) =>
     .filter((name) => name !== 'productName')
     .sort();
 
-/** The notice in force before any of this was written. */
+/**
+ * The notice in force, which none of this changes: draft-8 (draft-7, of
+ * 3,673 words, when this text was written; draft-8 rewords the limit
+ * records for harden-sign-in).
+ */
 const IN_FORCE = {
   notice: {
-    version: 'draft-7',
-    fingerprint: '589d2759c866896d4c04ca588d20d7daf80b06fa47d3d0f7393fc59a11a737a4',
-    words: 3673,
+    version: 'draft-8',
+    fingerprint: 'cd61ee6a74ae953611cba58387ce4c215966db11aee2f9b17a6860b7969ca002',
+    words: 3674,
   },
   terms: {
     version: 'draft-3',
@@ -105,7 +109,7 @@ const IN_FORCE = {
 } as const;
 
 describe('the documents in force, with the pending text written', () => {
-  it('are still draft-7 and draft-3, with the same fingerprints and word counts', () => {
+  it('are still draft-8 and draft-3, with the same fingerprints and word counts', () => {
     expect(currentVersion('privacyNotice').version).toBe(IN_FORCE.notice.version);
     expect(currentVersion('terms').version).toBe(IN_FORCE.terms.version);
     expect(sha(documentFingerprintInput('privacyNotice'))).toBe(IN_FORCE.notice.fingerprint);
@@ -117,7 +121,7 @@ describe('the documents in force, with the pending text written', () => {
   it('are what a deployment is configured with and shows: no profile section, no pending sentence', () => {
     expect(documentVersionVariables()).toMatchObject({
       DOCUMENT_TERMS_VERSION: 'draft-3',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-7',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-8',
     });
     const served = `${textOf(renderPrivacyNotice({ settings }))}\n${textOf(renderTerms({ settings }))}`;
     for (const key of keys.filter((key) => !Object.hasOwn(baseEn, key))) {
@@ -137,7 +141,7 @@ describe('the documents in force, with the pending text written', () => {
 
   it('cannot be switched to profiles: the documents in force do not describe them', () => {
     expect(profilesSwitchProblems('2026-12-02')).toContain(
-      'privacyNotice draft-7 does not describe profiles: no version adds them',
+      'privacyNotice draft-8 does not describe profiles: no version adds them',
     );
   });
 });
@@ -263,12 +267,12 @@ describe('the pending text', () => {
 });
 
 describe('the pending versions', () => {
-  it('are draft-8 of the notice and draft-4 of the terms, after the versions in force, adding profiles', () => {
+  it('are draft-9 of the notice and draft-4 of the terms, after the versions in force, adding profiles', () => {
     expect(currentVersion('privacyNotice', pendingHistory)).toBe(versions.privacyNotice);
     expect(currentVersion('terms', pendingHistory)).toBe(versions.terms);
     expect(pendingHistory.privacyNotice.slice(0, -1)).toEqual([...documentHistory.privacyNotice]);
     expect(pendingHistory.terms.slice(0, -1)).toEqual([...documentHistory.terms]);
-    expect(versionCovers('privacyNotice', 'profiles', 'draft-8', pendingHistory)).toBe(true);
+    expect(versionCovers('privacyNotice', 'profiles', 'draft-9', pendingHistory)).toBe(true);
     expect(versionCovers('terms', 'profiles', 'draft-4', pendingHistory)).toBe(true);
     expect(versionHistoryProblems(pendingHistory)).toEqual([]);
   });
@@ -281,7 +285,7 @@ describe('the pending versions', () => {
     expect(keys.some((key) => key.startsWith('member.signUp.'))).toBe(false);
     // A profile agreed to at the new versions stands.
     expect(
-      profileAgreementNeedsRenewal({ terms: 'draft-4', privacyNotice: 'draft-8' }, pendingHistory),
+      profileAgreementNeedsRenewal({ terms: 'draft-4', privacyNotice: 'draft-9' }, pendingHistory),
     ).toBe(false);
   });
 
@@ -295,7 +299,7 @@ describe('the pending versions', () => {
   it('are drafts: profiles still cannot be switched on with them', () => {
     expect(profilesSwitchProblems('2027-06-01', pendingHistory)).toEqual([
       'terms draft-4 is a draft: approve and publish a version that describes profiles',
-      'privacyNotice draft-8 is a draft: approve and publish a version that describes profiles',
+      'privacyNotice draft-9 is a draft: approve and publish a version that describes profiles',
     ]);
   });
 });

@@ -3,7 +3,14 @@ import { purgeClosedAccounts } from '../accounts/index.ts';
 import type { Executor } from '../database/index.ts';
 import { purgeInvitations } from '../invitations/index.ts';
 import { purgeRemovedProfiles } from '../profiles/index.ts';
-import { LIMIT_RETENTION_MS, LIMIT_WINDOW_MS, purgeRateLimits } from '../rate-limits/index.ts';
+import {
+  LIMIT_RETENTION_MS,
+  LIMIT_WINDOW_MS,
+  LONGEST_WRONG_CODE_WAIT_MS,
+  purgeRateLimits,
+  purgeWrongCodeCounts,
+  WRONG_CODE_WINDOW_MS,
+} from '../rate-limits/index.ts';
 import { purgeSessions } from '../sessions/index.ts';
 import { CODE_LIFETIME_MS, CODE_RETENTION_MS, purgeCodes } from '../sign-in/index.ts';
 import { PURGE_INTERVAL_MS } from './schedule.ts';
@@ -12,6 +19,8 @@ import { PURGE_INTERVAL_MS } from './schedule.ts';
 export interface PurgeResult {
   readonly signInCodes: number;
   readonly rateLimits: number;
+  /** Counts of wrong codes (`code_failure`), deleted with the other limit counts. */
+  readonly wrongCodeCounts: number;
   readonly sessions: number;
   readonly invitations: number;
   readonly accountEvents: number;
@@ -61,6 +70,8 @@ export function earlyPurgeProblem(
     codeLifetimeMs: CODE_LIFETIME_MS,
     limitRetentionMs: LIMIT_RETENTION_MS,
     limitWindowMs: LIMIT_WINDOW_MS,
+    wrongCodeWindowMs: WRONG_CODE_WINDOW_MS,
+    longestWrongCodeWaitMs: LONGEST_WRONG_CODE_WAIT_MS,
   },
 ): string | null {
   if (periods.codeRetentionMs - periods.headroomMs <= periods.codeLifetimeMs) {
@@ -68,6 +79,14 @@ export function earlyPurgeProblem(
   }
   if (periods.limitRetentionMs - periods.headroomMs <= periods.limitWindowMs) {
     return 'A limit count would be deleted while it is still counting: the purge runs too seldom for the time a count may stay stored.';
+  }
+  // A wait begun at the end of the window still holds after it, so the
+  // window and the longest wait must both be over before a row is deleted.
+  if (
+    periods.wrongCodeWindowMs + periods.longestWrongCodeWaitMs >
+    periods.limitRetentionMs - periods.headroomMs
+  ) {
+    return 'A count of wrong codes would be deleted while it, or a wait begun in it, still holds: its window and longest wait do not fit within the time a count may stay stored, less the purge headroom.';
   }
   return null;
 }
@@ -81,9 +100,9 @@ if (problem !== null) throw new Error(problem);
  * Deletes everything that has been kept as long as it may be, with one
  * statement per table:
  *
- * - codes requested 12 hours ago or earlier, and limit counts that began 12
- *   hours ago or earlier, so that none is ever stored for 24 hours
- *   (`PURGE_HEADROOM_MS`);
+ * - codes requested 12 hours ago or earlier, and limit counts and counts of
+ *   wrong codes that began 12 hours ago or earlier, so that none is ever
+ *   stored for 24 hours (`PURGE_HEADROOM_MS`);
  * - sessions that ended or expired 30 days ago or earlier;
  * - invitations used or expired 30 days ago or earlier;
  * - account events from 90 days ago or earlier;
@@ -100,6 +119,7 @@ export async function purgeStaleData(db: Executor, now: Date): Promise<PurgeResu
   // Codes first: a code for sign-up refers to an invitation.
   const signInCodes = await purgeCodes(db, twoTurnsOn);
   const rateLimits = await purgeRateLimits(db, twoTurnsOn);
+  const wrongCodeCounts = await purgeWrongCodeCounts(db, twoTurnsOn);
   const sessions = await purgeSessions(db, now);
   const invitations = await purgeInvitations(db, now);
   const accountEvents = await purgeAccountEvents(db, now);
@@ -108,6 +128,7 @@ export async function purgeStaleData(db: Executor, now: Date): Promise<PurgeResu
   return {
     signInCodes,
     rateLimits,
+    wrongCodeCounts,
     sessions,
     invitations,
     accountEvents,

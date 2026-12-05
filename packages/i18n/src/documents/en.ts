@@ -196,6 +196,8 @@ export const documentsEn = {
     'A draft, corrected after a second review: every kind of essential message, and why we record which notices we emailed you.',
   'site.privacy.changeLog.formerMembersTold':
     'A draft that also tells you if something goes wrong with your details after you delete your account, while we keep its record.',
+  'site.privacy.changeLog.wrongCodes':
+    'A draft that also says what we keep when a wrong code is entered: when the count began and when the next try is allowed.',
 
   // The sign-up screen's own entries follow each of these, word for word:
   // the sentence a person agrees to, and the declaration of age. The short
@@ -288,8 +290,11 @@ export const documentsEn = {
   'site.privacy.item.invitations.holds':
     'A coded form of its code, a short label of ours that does not name you, its dates and the account it created. It can be used for {usableDays} days, and we delete it {keptDays} days after it is used or runs out.',
   'site.privacy.item.limitCounts.name': 'counts of sign-in attempts',
+  // A count of wrong codes also holds when it began and when the next try is
+  // allowed (decision 4 of harden-sign-in). "An email or internet address"
+  // makes room for it within the notice's 3,700 words.
   'site.privacy.item.limitCounts.holds':
-    'A coded form of an email address or an internet address, the hour the count began and the count. Deleted within a day.',
+    'A coded form of an email or internet address, the count, when it began and when you may try again. Deleted within a day.',
   'site.privacy.item.accountEvents.name': 'the record of what happened to your account',
   'site.privacy.item.accountEvents.holds':
     'Your account number, what happened and when: created, signed in, suspended, restored, signed out everywhere, deleted. Each line is kept for {eventDays} days.',

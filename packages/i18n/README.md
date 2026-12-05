@@ -559,7 +559,7 @@ under the founder's standing instruction on 2026-12-02): the main part of
 the notice to 1,700, the whole notice to 4,175 and the terms to 1,325. They
 rise when that text is published, not before: the test also holds the
 notice to within a hundred words of its cap, which the notice in force
-(3,673 words) is not of 4,175. Until then they are `limits` of the pending
+(3,674 words, draft-8) is not of 4,175. Until then they are `limits` of the pending
 text.
 
 ### Versions
@@ -616,7 +616,7 @@ package's entry points do not export it either. It holds:
 | Export                                             | What it is                                                                                                                          |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `documentEntries`                                  | Entries of `src/documents/en.ts` the new versions reword, under the key they replace, and the entries they add.                     |
-| `versions`                                         | The entries `privacyNotice` `draft-8` and `terms` `draft-4` will have at the end of their lists, with fingerprints.                 |
+| `versions`                                         | The entries `privacyNotice` `draft-9` and `terms` `draft-4` will have at the end of their lists, with fingerprints.                 |
 | `noticeEntries`                                    | Entries of `src/notices/en.ts` that change with them: both breach emails' lists of what is held, and the restore email's last line. |
 | `screenEntries`                                    | Entries of `src/en.ts` that change with them: the delete screen says the profile goes too.                                          |
 | `limits`                                           | The limits the published documents are held to where they differ from `documentLimits`: main part 1,700, notice 4,175, terms 1,325. |
@@ -670,7 +670,7 @@ leaves room for quoting the profile box (step 5).
    fingerprint the test gives, and count the words against the limits.
 6. Move the tests of `test/pending-profiles.test.ts` that still apply into
    `test/documents.test.ts` and `test/profiles-addition.test.ts` (the notice
-   in force is then draft-8), and delete the pending file and its test.
+   in force is then draft-9), and delete the pending file and its test.
 7. Run `pnpm --filter @app/i18n test`: apart from step 5, the fingerprints
    of the moved text are the stored ones, since the label, the entries and
    the rendering are the same.

@@ -469,6 +469,7 @@ async function purgeCommand(
   print('Deleted what has been kept as long as it may be:');
   print(`  sign-in codes: ${removed.signInCodes}`);
   print(`  limit counts: ${removed.rateLimits}`);
+  print(`  counts of wrong codes: ${removed.wrongCodeCounts}`);
   print(`  sessions: ${removed.sessions}`);
   print(`  invitations: ${removed.invitations}`);
   print(`  account events: ${removed.accountEvents}`);

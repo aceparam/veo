@@ -76,12 +76,13 @@ beforeAll(async () => {
 
 describe('every table and column of the database', () => {
   it('is mapped to an inventory item, or marked as not personal data with a reason', () => {
-    // The twelve tables of the data model and the migration tool's record.
+    // The tables of the data model and the migration tool's record.
     expect([...new Set(columns.map(({ table }) => table))]).toEqual([
       MIGRATIONS_RECORD,
       'account_event',
       'agreement',
       'closed_account',
+      'code_failure',
       'former_member_notice',
       'invitation',
       'member',
@@ -192,6 +193,13 @@ describe('every table and column of the database', () => {
     expect(storedColumns.rate_limit.key).toEqual({
       item: 'limitCounts',
       holds: 'keyedHashOfEmailAddressOrNetworkAddress',
+    });
+    // The count of wrong codes (harden-sign-in, decisions 2 and 4).
+    expect(storedColumns.code_failure).toEqual({
+      key: { item: 'limitCounts', holds: 'keyedHashOfEmailAddressOrNetworkAddress' },
+      started_at: { item: 'limitCounts', holds: 'timeTheCountBegan' },
+      failures: { item: 'limitCounts', holds: 'count' },
+      next_try_at: { item: 'limitCounts', holds: 'whenTheNextTryIsAllowed' },
     });
     const notPersonal = Object.entries(storedColumns).flatMap(([table, uses]) =>
       Object.entries(uses)

@@ -43,6 +43,7 @@ const DAY = 24 * HOUR;
 const NOTHING: PurgeResult = {
   signInCodes: 0,
   rateLimits: 0,
+  wrongCodeCounts: 0,
   sessions: 0,
   invitations: 0,
   accountEvents: 0,
@@ -545,6 +546,7 @@ describe('the purge schedule', () => {
       event: 'purge_finished',
       signInCodes: 3,
       rateLimits: 0,
+      wrongCodeCounts: 0,
       sessions: 1,
       invitations: 0,
       accountEvents: 0,

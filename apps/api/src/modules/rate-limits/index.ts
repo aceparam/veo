@@ -6,7 +6,7 @@ import { lte, sql } from 'drizzle-orm';
 import type { Clock } from '../clock/index.ts';
 import type { Executor } from '../database/index.ts';
 import { dailyLimitKey, limitHash } from '../secrets/index.ts';
-import { rateLimit } from './schema.ts';
+import { codeFailure, rateLimit } from './schema.ts';
 
 /**
  * How much each limit allows within one hour. The service runs with
@@ -48,6 +48,23 @@ export const LIMIT_WINDOW_MS = 60 * 60 * 1000;
  * again from one, whether the old row is still there or not.
  */
 export const LIMIT_RETENTION_MS = LIMIT_COUNT_RETENTION_HOURS * 60 * 60 * 1000;
+
+/**
+ * How long a count of wrong codes runs (decision 2 of `harden-sign-in`).
+ * Eleven hours, so that the window and the longest wait together are over
+ * before the purge, which removes a row once it is 12 hours old, can reach
+ * it (`earlyPurgeProblem` in the retention module holds this).
+ */
+export const WRONG_CODE_WINDOW_MS = 11 * 60 * 60 * 1000;
+
+/** How many wrong codes within the window are free: the next one starts a wait. */
+export const WRONG_CODES_BEFORE_WAIT = 3;
+
+/** The first wait, after the third wrong code. Each further wrong code doubles it. */
+export const FIRST_WRONG_CODE_WAIT_MS = 60 * 1000;
+
+/** The longest wait. */
+export const LONGEST_WRONG_CODE_WAIT_MS = 60 * 60 * 1000;
 
 /**
  * Finds the network origin of a request: the client address as the host
@@ -293,5 +310,20 @@ export async function purgeRateLimits(db: Executor, asOf: Date): Promise<number>
     .delete(rateLimit)
     .where(lte(rateLimit.windowStart, cutoff))
     .returning({ key: rateLimit.key });
+  return deleted.length;
+}
+
+/**
+ * Deletes counts of wrong codes that, at the moment given, began 24 hours
+ * ago or earlier, by `started_at`. Returns how many. As for the other
+ * counts, the purge gives a moment 12 hours on, so a row is deleted once it
+ * is 12 hours old: after its 11-hour window and any wait begun in it.
+ */
+export async function purgeWrongCodeCounts(db: Executor, asOf: Date): Promise<number> {
+  const cutoff = new Date(asOf.getTime() - LIMIT_RETENTION_MS);
+  const deleted = await db
+    .delete(codeFailure)
+    .where(lte(codeFailure.startedAt, cutoff))
+    .returning({ key: codeFailure.key });
   return deleted.length;
 }
