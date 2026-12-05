@@ -1,3 +1,4 @@
+import { SIGN_IN_CODE_LENGTH } from '@app/contract';
 import type { Page, Request, Route } from '@playwright/test';
 
 /** The documents a sign-up shows, as the API serves them. The addresses are placeholders. */
@@ -56,8 +57,19 @@ export const memberAccount = {
   },
 };
 
-/** The code the stub accepts, for signing in and for deleting the account. Every other code is refused. */
-export const correctCode = '123456';
+/**
+ * The code the stub accepts, for signing in and for deleting the account.
+ * Every other code is refused. It has as many digits as the service issues,
+ * read from the contract, so the tests follow the length.
+ */
+export const correctCode = '1234567890'.slice(0, SIGN_IN_CODE_LENGTH);
+
+/** A code of the same length that the stub refuses. */
+export const wrongCode = '6543210987'.slice(0, SIGN_IN_CODE_LENGTH);
+
+if (correctCode.length !== SIGN_IN_CODE_LENGTH || wrongCode.length !== SIGN_IN_CODE_LENGTH) {
+  throw new Error(`the stub's codes do not have ${SIGN_IN_CODE_LENGTH} digits`);
+}
 
 /** An invitation code as the operator's command prints it. Not a real one. */
 export const invitationCode = 'kV3q-example-invitation-code_0001';

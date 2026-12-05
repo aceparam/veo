@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { SIGN_IN_CODE_LENGTH } from '@app/contract';
 import { createTranslator } from '@app/i18n';
 import type { Page, Response } from '@playwright/test';
 import { expect, test } from '@playwright/test';
@@ -110,16 +111,24 @@ export async function emailNumber(
   return email;
 }
 
-/** The code in an email: the only six-digit number in its text. */
-export function codeIn(email: JourneyEmail): string {
-  const numbers = email.text.match(/(?<!\d)\d{6}(?!\d)/g) ?? [];
-  expect(numbers).toHaveLength(1);
-  return numbers[0] ?? '';
+/** Every run of exactly `SIGN_IN_CODE_LENGTH` digits that is not part of a longer number. */
+export function codeNumbers(): RegExp {
+  return new RegExp(`(?<![0-9])[0-9]{${SIGN_IN_CODE_LENGTH}}(?![0-9])`, 'g');
 }
 
-/** A six-digit code that is certainly not the given one. */
+/** The code in an email: the only number of `SIGN_IN_CODE_LENGTH` digits in its text. */
+export function codeIn(email: JourneyEmail): string {
+  const numbers = email.text.match(codeNumbers()) ?? [];
+  expect(numbers).toHaveLength(1);
+  const code = numbers[0];
+  if (code === undefined) throw new Error('The email holds no code.');
+  return code;
+}
+
+/** A code of the same length that is certainly not the given one. */
 export function codeOtherThan(code: string): string {
-  return String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+  expect(code).toHaveLength(SIGN_IN_CODE_LENGTH);
+  return String((Number(code) + 1) % 10 ** SIGN_IN_CODE_LENGTH).padStart(SIGN_IN_CODE_LENGTH, '0');
 }
 
 /** The session cookie the browser holds for the API, or nothing. */

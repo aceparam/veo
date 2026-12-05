@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 
 import { RESEND_SEND_URL } from '../../src/modules/sign-in/index.ts';
+import { codeInText } from './codes.ts';
 
 // Stands in for the email delivery service: a real HTTP server on this
 // machine that keeps every request it is sent and answers as a test tells
@@ -148,7 +149,7 @@ export function codeHandedOver(stub: ResendStub, email: string): string {
   const bodies = stub.requests
     .map((request) => request.json as { to?: string[]; text?: string } | undefined)
     .filter((body) => body?.to?.[0] === email);
-  const code = /\b(\d{6})\b/.exec(bodies.at(-1)?.text ?? '')?.[1];
-  if (!code) throw new Error('the stub was handed no code for that address');
-  return code;
+  const last = bodies.at(-1);
+  if (!last) throw new Error('the stub was handed no email for that address');
+  return codeInText(last.text);
 }

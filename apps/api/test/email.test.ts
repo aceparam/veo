@@ -1,4 +1,4 @@
-import { errorResponseSchema, routes } from '@app/contract';
+import { errorResponseSchema, routes, SIGN_IN_CODE_LENGTH } from '@app/contract';
 import { createTranslator, en } from '@app/i18n';
 import { describe, expect, it } from 'vitest';
 
@@ -8,8 +8,13 @@ import {
   DEVELOPMENT_EMAIL_EVENT,
 } from '../src/modules/sign-in/index.ts';
 import { createTestApp, createTestEmailSender, TEST_CONTACT, webClient } from './support/app.ts';
+import { codeNumbers } from './support/codes.ts';
 
-const CODE = '048213';
+// Codes of the length the service issues, read from the contract so that the
+// checks below follow it. A leading zero, which must be kept.
+const CODE = '0482137561'.slice(0, SIGN_IN_CODE_LENGTH);
+const OTHER = '9'.repeat(SIGN_IN_CODE_LENGTH);
+if (CODE.length !== SIGN_IN_CODE_LENGTH) throw new Error('CODE is shorter than a code');
 const TO = 'asha@example.com';
 const { t } = createTranslator('en');
 const productName = en['product.name'];
@@ -36,7 +41,7 @@ describe('the email carrying a code to sign in', () => {
     expect(firstLine).not.toMatch(/\d/);
     expect(firstLine).not.toContain(productName);
     // It is the same whatever the code, so the code cannot be in it.
-    expect(signInEmail(TO, '999999', TEST_CONTACT).text.split('\n')[0]).toBe(firstLine);
+    expect(signInEmail(TO, OTHER, TEST_CONTACT).text.split('\n')[0]).toBe(firstLine);
   });
 
   it('says how long the code works and never to share it, then the code, then what to do if it was not asked for', () => {
@@ -69,7 +74,7 @@ describe('the email carrying a code to sign in', () => {
   });
 
   it('has the same subject whatever the code, so the code cannot be in it', () => {
-    expect(signInEmail(TO, '999999', TEST_CONTACT).subject).toBe(email.subject);
+    expect(signInEmail(TO, OTHER, TEST_CONTACT).subject).toBe(email.subject);
   });
 
   it('is plain text with no tracking image and no link', () => {
@@ -94,7 +99,8 @@ describe('the email carrying a code to sign in', () => {
   });
 
   it('contains the code once, and no other number that could be mistaken for it', () => {
-    expect(email.text.match(/\b\d{6}\b/g)).toEqual([CODE]);
+    expect(email.text.match(codeNumbers())).toEqual([CODE]);
+    expect(email.text.match(/\d{3,}/g)).toEqual([CODE]);
   });
 });
 
@@ -183,7 +189,7 @@ describe.each([
     );
 
     it('says at least 150 characters before the line with the code, however it is shown', () => {
-      const codeLine = /Your code for [^\n]* is \d{6}/;
+      const codeLine = new RegExp(`Your code for [^\\n]* is [0-9]{${SIGN_IN_CODE_LENGTH}}`);
       expect(asSent.search(codeLine)).toBeGreaterThanOrEqual(LOCK_SCREEN);
       expect(asPreviewed.search(codeLine)).toBeGreaterThanOrEqual(LOCK_SCREEN);
       // The product is named on that line and nowhere earlier.
@@ -207,7 +213,7 @@ describe.each([
     });
 
     it('is the same before the code whatever the code is, so the code cannot be there', () => {
-      const other = render(TO, '999999', TEST_CONTACT).text;
+      const other = render(TO, OTHER, TEST_CONTACT).text;
       expect(other.slice(0, LOCK_SCREEN)).toBe(asSent.slice(0, LOCK_SCREEN));
     });
 
@@ -215,12 +221,12 @@ describe.each([
       expect(email.subject).not.toContain(CODE);
       expect(email.subject).not.toMatch(/\d/);
       expect(email.subject.toLowerCase()).not.toContain(productName.toLowerCase());
-      expect(render(TO, '999999', TEST_CONTACT).subject).toBe(email.subject);
+      expect(render(TO, OTHER, TEST_CONTACT).subject).toBe(email.subject);
     });
 
-    it('holds exactly one six-digit number, the code: whatever reads the email can find it', () => {
+    it('holds exactly one number of the code’s length, the code: whatever reads the email can find it', () => {
       expect(asSent.match(/\d{6,}/g)).toEqual([CODE]);
-      expect(asSent.match(/\b\d{6}\b/g)).toEqual([CODE]);
+      expect(asSent.match(codeNumbers())).toEqual([CODE]);
     });
   },
 );
@@ -288,8 +294,8 @@ describe('the development sender', () => {
   it('prints one line per message', async () => {
     const lines: string[] = [];
     const sender = createDevelopmentEmailSender((line) => lines.push(line));
-    await sender.send(signInEmail(TO, '111111', TEST_CONTACT));
-    await sender.send(deleteAccountEmail(TO, '222222', TEST_CONTACT));
+    await sender.send(signInEmail(TO, '1'.repeat(SIGN_IN_CODE_LENGTH), TEST_CONTACT));
+    await sender.send(deleteAccountEmail(TO, '2'.repeat(SIGN_IN_CODE_LENGTH), TEST_CONTACT));
     expect(lines.map((line) => (JSON.parse(line) as { subject: string }).subject)).toEqual([
       'Your sign-in code',
       'Your confirmation code',
