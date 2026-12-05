@@ -106,10 +106,10 @@ test('the whole journey: sign up, a wrong code, home, account, sign out, sign in
   // No email: the code is on the screen.
   await expectDemoScreen(page, 'code-screen');
   await expect(codeShown(page)).toHaveText(t('demo.code', { code: DEMO_CODE }));
-  await expect(codeShown(page)).toHaveText('Demo code: 123456');
+  await expect(codeShown(page)).toHaveText('Demo code: 12345678');
 
   // A wrong code gets the app's one refusal.
-  await enterCode(page, '654321', t('member.code.submit'));
+  await enterCode(page, '87654321', t('member.code.submit'));
   await expect(page.getByTestId('code-field-error')).toHaveText(t('member.code.notAccepted'));
   await expectDemoScreen(page, 'code-screen');
 

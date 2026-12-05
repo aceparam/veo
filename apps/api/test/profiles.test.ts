@@ -183,7 +183,7 @@ describe('the switch (task 2.1)', () => {
       expect(problems).toEqual(
         expect.arrayContaining([
           'terms draft-3 is a draft: approve and publish a version that describes profiles',
-          'privacyNotice draft-7 does not describe profiles: no version adds them',
+          'privacyNotice draft-8 does not describe profiles: no version adds them',
         ]),
       );
     });

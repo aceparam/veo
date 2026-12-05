@@ -263,6 +263,50 @@ describe('the contract compatibility check', () => {
     });
   });
 
+  // The check lets a changed request pattern through (see severityOverrides),
+  // because oasdiff cannot tell a widening from a narrowing. A person can,
+  // so every request pattern is pinned here: changing one fails this test
+  // until the change has been reviewed and the list below updated with it.
+  it('holds every request pattern to the reviewed list', () => {
+    const generated = buildOpenApiDocument() as unknown as OpenApi;
+    const found: Array<[string, string]> = [];
+    const walk = (value: unknown, where: string): void => {
+      if (value === null || typeof value !== 'object') return;
+      const pattern = (value as { pattern?: unknown }).pattern;
+      if (typeof pattern === 'string') found.push([where, pattern]);
+      for (const [key, inner] of Object.entries(value)) walk(inner, `${where}.${key}`);
+    };
+    for (const [name, schema] of Object.entries(schemas(generated))) {
+      if (name.endsWith('Request')) walk(schema, name);
+    }
+    for (const [path, operations] of Object.entries(generated.paths)) {
+      for (const [method, operation] of Object.entries(operations)) {
+        walk(operation.parameters, `${method} ${path}`);
+      }
+    }
+    const email = '^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$';
+    // Widened from ^[0-9]{6}$ by harden-sign-in (decision 1): reviewed.
+    const code = '^[0-9 -]{6,20}$';
+    expect(found.sort()).toEqual(
+      [
+        ['DeleteAccountRequest.properties.code', code],
+        ['SignInCodeRequest.properties.email', email],
+        ['VerifySignInCodeRequest.properties.code', code],
+        ['VerifySignInCodeRequest.properties.email', email],
+      ].sort(),
+    );
+  });
+
+  it('passes the widening of the code pattern from six digits', () => {
+    const sixDigits = changed((document) => {
+      for (const name of ['DeleteAccountRequest', 'VerifySignInCodeRequest']) {
+        schemas(document)[name]!.properties.code!.pattern = '^[0-9]{6}$';
+      }
+    });
+    const generated = buildOpenApiDocument();
+    expect(compareOpenApiDocuments(sixDigits, generated).breakingChanges).toEqual([]);
+  });
+
   it('adjusts only checks that oasdiff has, and each adjustment changes the outcome', () => {
     const listing = execFileSync(locateOasdiff(), ['checks', 'changelog', '--format', 'json'], {
       encoding: 'utf8',

@@ -180,6 +180,21 @@
               }
             }
           },
+          "429": {
+            "description": "Error with code too_many_requests.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error with code internal_error.",
             "headers": {
@@ -302,7 +317,7 @@
     "/v1/config": {
       "get": {
         "operationId": "config",
-        "summary": "Return the minimum supported app versions and the feature flags.",
+        "summary": "Return the minimum supported app versions, the feature flags and the length of the codes sent by email.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ClientPlatform"
@@ -1702,6 +1717,12 @@
               "privacyNotice",
               "ageDeclaration"
             ]
+          },
+          "signInCodeLength": {
+            "description": "How many digits the codes the service sends by email have: SIGN_IN_CODE_LENGTH. This service always sends it; it is optional so that a client still reads the answer of a server built before it was added.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
           }
         },
         "required": [
@@ -1713,9 +1734,9 @@
         "type": "object",
         "properties": {
           "code": {
+            "description": "The eight-digit code sent by email. Spaces and hyphens are ignored. Six digits are also accepted in the shape of a request, for apps built when codes had six, but no such code is issued any more.",
             "type": "string",
-            "pattern": "^[0-9]{6}$",
-            "description": "The six-digit code sent by email."
+            "pattern": "^[0-9 -]{6,20}$"
           }
         },
         "required": [
@@ -1974,9 +1995,9 @@
             "description": "An email address: before the @, unaccented letters, digits and . _ % + -; after it, labels of unaccented letters, digits and -, joined by dots, the last of at least two letters. Surrounding spaces and the difference between capital and small letters are ignored."
           },
           "code": {
+            "description": "The eight-digit code sent by email. Spaces and hyphens are ignored. Six digits are also accepted in the shape of a request, for apps built when codes had six, but no such code is issued any more.",
             "type": "string",
-            "pattern": "^[0-9]{6}$",
-            "description": "The six-digit code sent by email."
+            "pattern": "^[0-9 -]{6,20}$"
           }
         },
         "required": [

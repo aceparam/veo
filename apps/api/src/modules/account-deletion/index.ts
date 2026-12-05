@@ -1,4 +1,4 @@
-import { deleteAccountRequestSchema, routes } from '@app/contract';
+import { deleteAccountRequestSchema, routeKey, routes } from '@app/contract';
 
 import { deleteAccountEventsOf, recordAccountEvent } from '../account-events/index.ts';
 import { closeAccount, lockMemberById } from '../accounts/index.ts';
@@ -101,9 +101,13 @@ export async function deleteMemberAccount(
   return true;
 }
 
+const DELETE_ROUTE = routeKey(routes.deleteAccount);
+
 export interface DeleteAccountOptions {
   readonly db: Db;
   readonly clock: Clock;
+  /** Counts wrong deletion codes for the member's address (decision 2 of `harden-sign-in`). */
+  readonly limiter: RateLimiter;
   readonly limits: Pick<LimitSizes, 'wrongAttemptsPerCode'>;
   readonly logger: Logger;
   /** The server secret that the stored form of a code is keyed with. */
@@ -137,6 +141,20 @@ export function createDeleteAccountHandler(options: DeleteAccountOptions): Signe
       return sendError(c, 'code_not_accepted', 'The code was not accepted.');
     };
 
+    // Counted before the code is compared, apart from codes to sign in. A
+    // wait under way refuses the attempt, and nothing is deleted.
+    const wrongCodes = await options.limiter.countWrongCode('delete_account', email);
+    if (!wrongCodes.allowed) return sendTooManyRequests(c, wrongCodes.retryAfterSeconds);
+    const refuseWrong = () => {
+      if (wrongCodes.waitStarted) {
+        options.logger.info('wrong_code_wait_started', {
+          route: DELETE_ROUTE,
+          group: 'delete_account',
+        });
+      }
+      return refuse();
+    };
+
     const matched = await tryCode(db, {
       email,
       purposes: ['delete_account'],
@@ -145,7 +163,7 @@ export function createDeleteAccountHandler(options: DeleteAccountOptions): Signe
       maxAttempts: options.limits.wrongAttemptsPerCode,
       now,
     });
-    if (!matched) return refuse();
+    if (!matched) return refuseWrong();
 
     const deleted = await db.transaction(async (tx) => {
       // The member's row first, as everywhere: signing in and the operator
@@ -154,9 +172,11 @@ export function createDeleteAccountHandler(options: DeleteAccountOptions): Signe
       if (!(await lockMemberById(tx, memberId))) return false;
       // Gone already when another request used it at the same moment.
       if (!(await consumeCode(tx, matched))) return false;
-      return deleteMemberAccount(tx, { id: memberId, email }, now);
+      if (!(await deleteMemberAccount(tx, { id: memberId, email }, now))) return false;
+      await options.limiter.clearWrongCodes(tx, 'delete_account', email);
+      return true;
     });
-    if (!deleted) return refuse();
+    if (!deleted) return refuseWrong();
 
     if (signedIn.channel === 'cookie') clearSessionCookie(c);
     return c.json({});

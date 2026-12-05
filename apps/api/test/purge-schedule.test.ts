@@ -43,6 +43,7 @@ const DAY = 24 * HOUR;
 const NOTHING: PurgeResult = {
   signInCodes: 0,
   rateLimits: 0,
+  wrongCodeCounts: 0,
   sessions: 0,
   invitations: 0,
   accountEvents: 0,
@@ -54,7 +55,7 @@ const { db } = fileTestDatabase();
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, agreement, invitation, account_event, closed_account, member cascade`,
   ),
 );
 
@@ -545,6 +546,7 @@ describe('the purge schedule', () => {
       event: 'purge_finished',
       signInCodes: 3,
       rateLimits: 0,
+      wrongCodeCounts: 0,
       sessions: 1,
       invitations: 0,
       accountEvents: 0,

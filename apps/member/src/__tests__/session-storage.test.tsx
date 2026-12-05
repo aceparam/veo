@@ -12,7 +12,7 @@ import { renderApp, testPlatform } from '../test-support/renderApp';
 import { secureItems, SESSION_TOKEN_KEY, secureStoreFailure } from '../test-support/secureStore';
 import { appSourceFiles } from '../test-support/sourceFiles';
 import { announcements } from '../test-support/spies';
-import { answers, correctCode, memberAccount, stubApi } from '../test-support/stubApi';
+import { answers, correctCode, memberAccount, stubApi, wrongCode } from '../test-support/stubApi';
 import { user } from '../test-support/user';
 
 const { t } = createTranslator('en');
@@ -215,7 +215,7 @@ describe(`the session on ${testPlatform}`, () => {
       );
       await screen.findByTestId('delete-account-code-screen');
 
-      await user().type(codeField(), '654321');
+      await user().type(codeField(), wrongCode);
       await user().press(button(t('member.deleteAccount.code.submit')));
       await screen.findByTestId('code-field-error');
 

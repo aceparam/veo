@@ -48,6 +48,7 @@ How to read it:
 | Check that only I can release (the two GitHub environments)               | 7        |
 | Create, send or revoke an invitation                                      | 8        |
 | Suspend, restore, sign out or delete an account                           | 9        |
+| Answer a member who is made to wait after wrong codes                     | 9.2      |
 | Find the log lines of one request                                         | 10       |
 | Act on a monitoring issue ("The service is not well")                     | 11       |
 | Prepare the database, or restore it from a backup                         | 12       |
@@ -222,17 +223,17 @@ It is the **only** thing from the server that is ever shared.
 
 What it holds, and what good looks like:
 
-| Part                                        | Good                                                                                                                                             | Look closer when                                                                                                                                                       |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First line                                  | `Collected <time>. Nothing below is a setting or a secret.`                                                                                      |                                                                                                                                                                        |
-| `System`                                    | The system's and Docker's versions, and `server files from commit <40 letters and digits>`.                                                      | It says `A restart of the server is waiting (security updates).` for more than a day. The server restarts itself at 03:00 India time when an update needs it.          |
-| `Deployed version`                          | `current:` with two long identifiers that start `sha256:`, `previous:` the same or `none`, and "the last deploy, step by step" ending in `done`. | It says `Nothing is deployed yet.`, or the last step is not `done` (section 3.4).                                                                                      |
-| `Containers`                                | `api` with `running` and `healthy`; `web` with `running`.                                                                                        | Either says `exited` or `restarting`, or "the API's container has been restarted by Docker" a number of times that is not 0.                                           |
-| `Readiness, asked inside the API container` | `200 {"status":"ready","lastPurgeAt":"<a time today>"}`                                                                                          | `503`, or `The API did not answer.` In the first seconds after a start `lastPurgeAt` is missing; that is normal for a minute.                                          |
-| `Memory and disk`                           | The line for `/` shows less than 80% under `Use%`. Two lines about the system journal: the space it takes and the day of its oldest line.        | 80% or more: say so, with this output. Section 17.2 says what the two lines about the journal should show.                                                             |
-| `The API's log, last 24 hours`              | Five counts, all `0`, or a small number of "requests refused as too many (429)". The last of the five covers seven days.                         | Section 17 says what each count means.                                                                                                                                 |
-| `The API's last 50 log lines`               | Lines with `"event":"request"` and a `status` of 200, 202 or 400.                                                                                | A line with `"level":"error"`, or the events `uncaught_exception` or `unhandled_rejection`, which mean the API stopped on a fault it did not expect and started again. |
-| `The web server's last 20 log lines`        | Lines about starting and about certificates.                                                                                                     | A line with `"level":"error"`.                                                                                                                                         |
+| Part                                        | Good                                                                                                                                                                | Look closer when                                                                                                                                                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First line                                  | `Collected <time>. Nothing below is a setting or a secret.`                                                                                                         |                                                                                                                                                                        |
+| `System`                                    | The system's and Docker's versions, and `server files from commit <40 letters and digits>`.                                                                         | It says `A restart of the server is waiting (security updates).` for more than a day. The server restarts itself at 03:00 India time when an update needs it.          |
+| `Deployed version`                          | `current:` with two long identifiers that start `sha256:`, `previous:` the same or `none`, and "the last deploy, step by step" ending in `done`.                    | It says `Nothing is deployed yet.`, or the last step is not `done` (section 3.4).                                                                                      |
+| `Containers`                                | `api` with `running` and `healthy`; `web` with `running`.                                                                                                           | Either says `exited` or `restarting`, or "the API's container has been restarted by Docker" a number of times that is not 0.                                           |
+| `Readiness, asked inside the API container` | `200 {"status":"ready","lastPurgeAt":"<a time today>"}`                                                                                                             | `503`, or `The API did not answer.` In the first seconds after a start `lastPurgeAt` is missing; that is normal for a minute.                                          |
+| `Memory and disk`                           | The line for `/` shows less than 80% under `Use%`. Two lines about the system journal: the space it takes and the day of its oldest line.                           | 80% or more: say so, with this output. Section 17.2 says what the two lines about the journal should show.                                                             |
+| `The API's log, last 24 hours`              | Six counts, all `0`, or a small number of "requests refused as too many (429)" or of "sign-in answers later than the floor". The last of the six covers seven days. | Section 17 says what each count means.                                                                                                                                 |
+| `The API's last 50 log lines`               | Lines with `"event":"request"` and a `status` of 200, 202 or 400.                                                                                                   | A line with `"level":"error"`, or the events `uncaught_exception` or `unhandled_rejection`, which mean the API stopped on a fault it did not expect and started again. |
+| `The web server's last 20 log lines`        | Lines about starting and about certificates.                                                                                                                        | A line with `"level":"error"`.                                                                                                                                         |
 
 Where the output says `[hidden]`, the command blanked out a value on purpose:
 a secret, the database's name on the network, the domain, the contact
@@ -529,6 +530,12 @@ Things to know:
   server again. Have it corrected on `main` first.
 - Only the version before the current one is kept. Older images are removed
   at every deploy.
+- **Going back past the version that brought eight-digit codes brings
+  six-digit codes back**, with no waits after wrong codes and no half-second
+  floor. The API and the app move together, because both images do: the app
+  asks for six digits again. A code already sent with eight digits no longer
+  works, and its person asks for a new one. The table that counts wrong codes
+  stays, unused, and its rows are gone within a day.
 
 ## 5. Restart the service, or stop it
 
@@ -912,6 +919,58 @@ The result is exactly what deletion in the app leaves. Section 19 lists what
 remains afterwards and for how long, and what else you do by hand (the email
 service's do-not-send list, your request list).
 
+### 9.2 A member is made to wait after wrong codes
+
+After three wrong codes for one address, the service makes that address
+wait before it takes another code: 1 minute, then 2, 4 and so on, up to an
+hour, for each further wrong code. Signing in and confirming a deletion are
+counted apart. The member sees, under the code field:
+
+```
+You have tried too many times. Please wait <minutes> minutes and try again.
+```
+
+What they typed stays in the field. A correct code, once the wait is over,
+ends it, and the count ends by itself 11 hours after its first wrong code.
+
+**To end a wait by hand, you end them all.** The counts are stored under a
+coded form of the address that only the running service can make, so no
+command can find one member's wait. When a member cannot wait the time
+shown (at most an hour):
+
+```bash
+sudo pilot-operator waits:clear-all
+```
+
+1. It says `This ends every wait after wrong codes, for every address.` and
+   asks `Type CLEAR in capital letters to go on, or anything else to stop:`.
+   Type `CLEAR` and press Enter. It asks for no address: never type one.
+2. Good: `Waits cleared: <a number>.` The journal keeps one line with the
+   count and nothing else (`journalctl -t pilot-sign-in`).
+
+`Stopped. Nothing was changed.` means you typed something other than
+`CLEAR`. Clearing costs little: anyone who was trying codes simply starts
+counting from zero again. Do not use it while many waits are starting (see
+below): that is somebody trying codes, and the waits are what slows them.
+
+**Answers of about half a second are normal.** Asking for a code, entering
+one and confirming a deletion each take at least 500 milliseconds, on
+purpose, so that the time an answer takes does not say whether an address
+has an account. An answer whose work took longer is sent at once, and the
+log says `sign_in_answer_late` with the route and nothing else;
+`pilot-diagnose` counts them under "sign-in answers later than the floor".
+More than a few on most days means the half second is too short for this
+server: share the output. The half second is not a setting on the server:
+raising it is a change to its default in the code, reviewed and deployed
+like any other change.
+
+**Many waits mean somebody is trying codes for an address.** Each wait that
+starts writes a line `wrong_code_wait_started`, with the route and nothing
+about the address. A few in a week are members mistyping. Many over a few
+days mean somebody is trying codes for one address or several: share the
+output of `sudo pilot-diagnose` (its last 50 lines show them) and treat it
+as a possible incident (section 20).
+
 ## 10. Find the log lines of one request
 
 **You find a request by when it happened.** A member who reports a problem
@@ -1072,7 +1131,7 @@ fixed set of reasons.
 | Check         | It fails when                                                                                                                                                                                                     | What it means, and what to do                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ready`       | `no answer over HTTPS`, `answered with status <number>`, `the answer is not JSON`, `the answer does not say ready`                                                                                                | The API is down, or cannot reach its database (status 503), or the web server is down or shows a certificate that is not trusted. In `pilot-diagnose`: if `api` or `web` is not `running`, `sudo pilot-redeploy current`. If the API runs and readiness says 503, the database is the cause: in the host's control panel, is the database active, and is the server still its only trusted source? Share the diagnose output.                       |
-| `purge`       | `no purge has succeeded since the API started`, `the last purge was <number> hours ago, more than 26`, `readiness could not be read`, `the time of the last purge is not a time`                                  | The API deletes what is past its time every six hours; that has stopped working. Records may be kept longer than promised. In `pilot-diagnose`, "purges that failed" counts the failures. Run `sudo pilot-operator data:purge` now (it deletes what is due and prints six counts), then `sudo pilot-redeploy current` to start the schedule again, and share the diagnose output.                                                                   |
+| `purge`       | `no purge has succeeded since the API started`, `the last purge was <number> hours ago, more than 26`, `readiness could not be read`, `the time of the last purge is not a time`                                  | The API deletes what is past its time every six hours; that has stopped working. Records may be kept longer than promised. In `pilot-diagnose`, "purges that failed" counts the failures. Run `sudo pilot-operator data:purge` now (it deletes what is due and prints eight counts), then `sudo pilot-redeploy current` to start the schedule again, and share the diagnose output.                                                                 |
 | `certificate` | `<a name>: no answer with a certificate this machine trusts`, `<a name>: the certificate expires in <number> days, not more than 7`, `<a name>: the certificate has no end date`                                  | The web server renews certificates by itself about a month before they end; renewal is failing, or a name answers with the wrong certificate. Check `names` and `ports` below pass, and that the DNS record of type CAA still names `letsencrypt.org` (checklist section E). Do not restart again and again: the certificate authority limits how often it will be asked. Share the diagnose output; the web server's last lines say what it tried. |
 | `names`       | `<a name>: the name does not point at the server's address alone`, `<a name>: the name has no address`, `<a name>: the name has an IPv6 address`, `<a name>: the name could not be looked up` (also `… for IPv6`) | A DNS record at the registrar is not what the checklist set, or `SERVER_ADDRESS` in `pilot-settings` is not the server's reserved address. If you changed neither: **somebody else may have changed your DNS. Go to section 20.**                                                                                                                                                                                                                   |
 | `ports`       | `port <number> does not answer` (22, 80 or 443), or `port <numbers> answers and must not`                                                                                                                         | The first: the server is off, or the firewall is too strict (checklist step C.3). The second is serious: something answers from outside that must not. In the host's control panel, the firewall `pilot-web` must have exactly three inbound rules and be applied to the server. If it is as it should be and the check still fails, go to section 20.                                                                                              |
@@ -1344,7 +1403,7 @@ closed** until the steps below have put those right.
    sudo pilot-operator data:purge
    ```
 
-   Good: `Deleted what has been kept as long as it may be:` and six counts.
+   Good: `Deleted what has been kept as long as it may be:` and eight counts.
 
 7. **Apply again every deletion and suspension made after the backup's
    moment.** Take them from your request list (section 19) and your own
@@ -1910,6 +1969,7 @@ Put each in your calendar. Each takes a few minutes.
    | `requests refused as too many (429):`                              | `0` or a few                                                                                                                                                                | Many, on a day with few people: somebody is trying addresses or codes, or the next line is not 0.                                                                                                                                                                                                     |
    | `requests with no usable caller address:`                          | **`0`, always**                                                                                                                                                             | The API is not being told who is calling, so everybody shares one hourly allowance and people will be refused. Say so at once.                                                                                                                                                                        |
    | `purges that failed:`                                              | `0`                                                                                                                                                                         | Section 11.2, `purge`.                                                                                                                                                                                                                                                                                |
+   | `sign-in answers later than the floor:`                            | `0` or a few                                                                                                                                                                | Many, most days: the server takes longer than half a second over some sign-in answers, so how long one takes may again say something about the address. Share the output (section 9.2).                                                                                                               |
    | `times the API stopped on a fault it did not expect, last 7 days:` | `0`                                                                                                                                                                         | The API stopped on a fault that many times in the week, and started again by itself. Say so, and share the output.                                                                                                                                                                                    |
    | The line for `/` under "Memory and disk"                           | `Use%` under 80%                                                                                                                                                            | Say so, with the output.                                                                                                                                                                                                                                                                              |
    | "the API's container has been restarted by Docker"                 | `0 times`                                                                                                                                                                   | The API stopped by itself and was started again. Share the output.                                                                                                                                                                                                                                    |
@@ -2354,6 +2414,7 @@ All are typed in the server's console with `sudo` in front.
 | `pilot-operator profile:show`              | Shows a hidden profile again, unchanged; prints the email to send. (Section 24.4)                                                                              |
 | `pilot-operator profile:remove`            | Removes a profile for breaking a rule of the terms or on an order; keeps a copy 180 days; prints the email to send. (Section 24.4)                             |
 | `pilot-operator profiles:clear-agreements` | After a restore: clears every profile agreement, so no profile is shown until its member agrees again; asks for a typed word, prints the count. (Section 12.3) |
+| `pilot-operator waits:clear-all`           | Ends every wait after wrong codes, for every address; asks for a typed word, takes no address, prints the count. (Section 9.2)                                 |
 | `pilot-operator profile:delete`            | Deletes a profile because its member asked; keeps no copy; prints the email to send. (Section 24.5)                                                            |
 | `pilot-set-secret`                         | Asks for each secret that is not set yet. With `SIGN_IN_CODE_KEY`, `DATABASE_URL` or `RESEND_API_KEY` after it: replaces that one. (Section 13)                |
 | `pilot-prepare-database`                   | Lets the service's user create its tables; asks for the administrator's password once. `--administrator <name>` on another host. (Section 12.1)                |

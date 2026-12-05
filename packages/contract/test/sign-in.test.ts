@@ -17,7 +17,9 @@ import {
   routeKey,
   routes,
   sessionResponseSchema,
+  ACCEPTED_SIGN_IN_CODE_LENGTHS,
   SIGN_IN_CODE_LENGTH,
+  SIGN_IN_CODE_MAX_INPUT_LENGTH,
   SIGN_IN_CODE_LIFETIME_MINUTES,
   signInCodeRequestSchema,
   signInCodeSchema,
@@ -152,19 +154,72 @@ describe('an email address', () => {
 });
 
 describe('a code sent by email', () => {
-  it('is six digits and is good for ten minutes', () => {
-    expect(SIGN_IN_CODE_LENGTH).toBe(6);
+  it('has eight digits and is good for ten minutes', () => {
+    expect(SIGN_IN_CODE_LENGTH).toBe(8);
     expect(SIGN_IN_CODE_LIFETIME_MINUTES).toBe(10);
-    expect(signInCodeSchema.parse('012345')).toBe('012345');
-    expect(signInCodeSchema.parse(' 012345 ')).toBe('012345');
+    expect(signInCodeSchema.parse('01234567')).toBe('01234567');
+    expect(signInCodeSchema.parse(' 01234567 ')).toBe('01234567');
   });
 
-  it.each(['', '12345', '1234567', '12345a', '123 456', '１２３４５６', 123456, null])(
-    'refuses %j',
-    (code) => {
-      expect(signInCodeSchema.safeParse(code).success).toBe(false);
-    },
-  );
+  it.each([
+    ['a space in the middle', '0123 4567'],
+    ['a hyphen in the middle', '0123-4567'],
+    ['spaces between the digits', '0 1 2 3 4 5 6 7'],
+    ['hyphens and spaces together', ' 01-23 45-67 '],
+  ])('ignores %s', (_name, typed) => {
+    expect(signInCodeSchema.parse(typed)).toBe('01234567');
+  });
+
+  it('still accepts six digits in a request, for apps built when codes had six', () => {
+    expect(signInCodeSchema.parse('012345')).toBe('012345');
+    expect(signInCodeSchema.parse('012 345')).toBe('012345');
+  });
+
+  it.each([
+    '',
+    '12345',
+    '1234567',
+    '123456789',
+    '1234567a',
+    '１２３４５６７８',
+    '١٢٣٤٥٦٧٨',
+    '१२३४५६७८',
+    '1234\t5678',
+    '1234\n5678',
+    '1234_5678',
+    '1234.5678',
+    '1234\u00a05678',
+    '      ',
+    '------',
+    '12345678     -       ',
+    '1-2-3-4-5-6-7-8-9-0-1',
+    12345678,
+    null,
+  ])('refuses %j', (code) => {
+    expect(signInCodeSchema.safeParse(code).success).toBe(false);
+  });
+
+  it('limits the typed text to 20 characters before dropping spaces and hyphens', () => {
+    expect(SIGN_IN_CODE_MAX_INPUT_LENGTH).toBe(20);
+    const padded = `${' '.repeat(6)}01234567${' '.repeat(6)}`;
+    expect(padded).toHaveLength(20);
+    expect(signInCodeSchema.parse(padded)).toBe('01234567');
+    expect(signInCodeSchema.safeParse(` ${padded}`).success).toBe(false);
+    expect(signInCodeSchema.safeParse(`${'1'.repeat(8)}${' '.repeat(10_000)}`).success).toBe(false);
+  });
+
+  it('says the accepted lengths, the length issued among them', () => {
+    expect(ACCEPTED_SIGN_IN_CODE_LENGTHS).toEqual([6, 8]);
+    expect(ACCEPTED_SIGN_IN_CODE_LENGTHS).toContain(SIGN_IN_CODE_LENGTH);
+  });
+
+  it('is checked the same way in a request to sign in and in one to delete an account', () => {
+    expect(
+      verifySignInCodeRequestSchema.parse({ email: 'asha@example.com', code: '0123-4567' }),
+    ).toEqual({ email: 'asha@example.com', code: '01234567' });
+    expect(deleteAccountRequestSchema.parse({ code: '0123 4567' })).toEqual({ code: '01234567' });
+    expect(deleteAccountRequestSchema.safeParse({ code: '1234567' }).success).toBe(false);
+  });
 });
 
 describe('checking an invitation', () => {
@@ -350,6 +405,25 @@ describe('the documents in the configuration', () => {
   });
 });
 
+describe('the code length in the configuration', () => {
+  const config = { minimumVersions: { android: '1.0.0', ios: '1.0.0' }, featureFlags: {} };
+
+  it('says how many digits a code has', () => {
+    expect(configResponseSchema.parse({ ...config, signInCodeLength: 8 })).toEqual({
+      ...config,
+      signInCodeLength: 8,
+    });
+  });
+
+  it('is optional to a client, which still reads an answer from a server built before it', () => {
+    expect(configResponseSchema.parse(config)).toEqual(config);
+  });
+
+  it.each([0, 6.5, '8', 21])('refuses %j', (signInCodeLength) => {
+    expect(configResponseSchema.safeParse({ ...config, signInCodeLength }).success).toBe(false);
+  });
+});
+
 describe('the sign-in and account routes', () => {
   // The profile routes of add-member-profiles are held in test/profile.test.ts.
   const profileRoutes = new Set(['profile', 'saveProfile', 'deleteProfile', 'members', 'member']);
@@ -408,7 +482,7 @@ describe('the sign-in and account routes', () => {
     expect(routeErrorCodes(routes.deleteAccount)).toContain('code_not_accepted');
   });
 
-  it('can answer too_many_requests on the four routes that have a limit, and no other', () => {
+  it('can answer too_many_requests on the five routes that have a limit or a wait, and no other', () => {
     const limited = Object.entries(definitions)
       .filter(([, route]) => routeErrorCodes(route).includes('too_many_requests'))
       .map(([name]) => name)
@@ -416,6 +490,7 @@ describe('the sign-in and account routes', () => {
     expect(limited).toEqual(
       [
         'checkInvitation',
+        'deleteAccount',
         'requestAccountDeletionCode',
         'requestSignInCode',
         'verifySignInCode',

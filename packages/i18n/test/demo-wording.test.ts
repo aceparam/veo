@@ -13,7 +13,7 @@ describe('the demo wording', () => {
 
   it('shows the code on the screen instead of in an email', () => {
     const { t } = createTranslator('en', { en: { ...en, ...demoEn } });
-    expect(t('demo.code', { code: '123456' })).toBe('Demo code: 123456');
+    expect(t('demo.code', { code: '12345678' })).toBe('Demo code: 12345678');
   });
 
   it('keeps its keys apart from the app’s own, so the app cannot come to carry them', () => {

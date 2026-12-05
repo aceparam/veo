@@ -1,5 +1,10 @@
 import type { SessionResponse } from '@app/contract';
-import { readClientIdentification, verifySignInCodeRequestSchema } from '@app/contract';
+import {
+  readClientIdentification,
+  routeKey,
+  routes,
+  verifySignInCodeRequestSchema,
+} from '@app/contract';
 
 import { recordAccountEvent } from '../account-events/index.ts';
 import { createMember, lockMemberByEmail, readAccount } from '../accounts/index.ts';
@@ -37,6 +42,8 @@ class Refused extends Error {
   }
 }
 
+const ROUTE = routeKey(routes.verifySignInCode);
+
 const refusalMessage: Record<Refusal, string> = {
   code_not_accepted: 'The code was not accepted.',
   invitation_not_valid: 'The invitation is not valid.',
@@ -65,6 +72,15 @@ const refusalMessage: Record<Refusal, string> = {
  *   proved never becomes an account, and one invitation never creates two.
  *
  * A code that fails for any reason gets the one answer `code_not_accepted`.
+ *
+ * Before the code is looked at, the attempt is counted against the address
+ * as if it will be wrong (decision 2 of `harden-sign-in`): after three wrong
+ * codes within 11 hours each further attempt waits, and one made during a
+ * wait is refused with `too_many_requests` and neither compared nor counted.
+ * The count is kept the same way whatever the address. Only a correct code
+ * that passes every check clears it, in the transaction that starts the
+ * session; a code that matched and is refused for another reason still
+ * counts.
  */
 export function createVerifySignInCodeHandler(options: VerifyCodeOptions) {
   const { db } = options;
@@ -93,6 +109,15 @@ export function createVerifySignInCodeHandler(options: VerifyCodeOptions) {
     const fromOrigin = await options.limiter.countRequest('verify_code', c.req.raw);
     if (!fromOrigin.allowed) return sendTooManyRequests(c, fromOrigin.retryAfterSeconds);
 
+    const wrongCodes = await options.limiter.countWrongCode('sign_in', email);
+    if (!wrongCodes.allowed) return sendTooManyRequests(c, wrongCodes.retryAfterSeconds);
+    /** Says, naming only the route and the group, that a wrong code started a wait. */
+    const noteWait = () => {
+      if (wrongCodes.waitStarted) {
+        options.logger.info('wrong_code_wait_started', { route: ROUTE, group: 'sign_in' });
+      }
+    };
+
     const now = options.clock();
     const matched = await tryCode(db, {
       email,
@@ -102,7 +127,10 @@ export function createVerifySignInCodeHandler(options: VerifyCodeOptions) {
       maxAttempts: options.limits.wrongAttemptsPerCode,
       now,
     });
-    if (!matched) return refuse(c, 'code_not_accepted');
+    if (!matched) {
+      noteWait();
+      return refuse(c, 'code_not_accepted');
+    }
 
     let signedIn: { readonly secret: string; readonly account: SessionResponse['account'] };
     try {
@@ -134,6 +162,7 @@ export function createVerifySignInCodeHandler(options: VerifyCodeOptions) {
           memberId = member.id;
         }
 
+        await options.limiter.clearWrongCodes(tx, 'sign_in', email);
         await recordAccountEvent(tx, { memberId, kind: 'signed_in', at: now });
         const session = await startSession(tx, { memberId, channel, platform, now });
         const account = await readAccount(tx, memberId);
@@ -145,6 +174,7 @@ export function createVerifySignInCodeHandler(options: VerifyCodeOptions) {
       // The transaction was undone, and with it the use of the code. The code
       // matched and still cannot work, so it is removed for good.
       await discardCode(db, matched.id);
+      noteWait();
       return refuse(c, error.code);
     }
 

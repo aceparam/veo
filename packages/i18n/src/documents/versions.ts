@@ -236,6 +236,19 @@ export const documentHistory = {
       agreedWordingChanged: false,
       freshAgreementNeeded: false,
     },
+    // Decision 4 of harden-sign-in: the limit records also hold, for a count
+    // of wrong codes, when it began and when the next try is allowed. A
+    // draft, so nobody is told and there is no waiting period. The sentence
+    // a person agrees to is unchanged.
+    {
+      version: 'draft-8',
+      effectiveDate: null,
+      fingerprint: 'cd61ee6a74ae953611cba58387ce4c215966db11aee2f9b17a6860b7969ca002',
+      kind: 'change',
+      whatChanged: 'site.privacy.changeLog.wrongCodes',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+    },
   ],
   ageDeclaration: [
     {

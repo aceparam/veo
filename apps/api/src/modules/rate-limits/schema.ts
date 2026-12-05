@@ -21,3 +21,31 @@ export const rateLimit = pgTable(
   },
   (table) => [index('rate_limit_window_start').on(table.windowStart)],
 );
+
+/**
+ * One count of wrong codes for one email address and one purpose group
+ * (`sign_in`, which covers signing in and signing up, or `delete_account`),
+ * behind the growing waits of decision 2 of `harden-sign-in`.
+ *
+ * - `key` is a keyed hash of the group and the address, under the daily key
+ *   of the day the count began. The address itself is never stored.
+ * - `started_at` is when the count began. It runs for 11 hours, and the row
+ *   is deleted by it within 24 hours: the purge removes one once it is 12
+ *   hours old, after its window and the longest wait are over.
+ * - `failures` is how many codes were tried and not cleared.
+ * - `next_try_at` is when the next try is allowed, rounded up to the whole
+ *   minute; empty until the third wrong code.
+ *
+ * The index on `started_at` is for the purge, which runs on every request
+ * for a code.
+ */
+export const codeFailure = pgTable(
+  'code_failure',
+  {
+    key: text('key').primaryKey(),
+    startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }).notNull(),
+    failures: integer('failures').notNull(),
+    nextTryAt: timestamp('next_try_at', { withTimezone: true, mode: 'date' }),
+  },
+  (table) => [index('code_failure_started_at').on(table.startedAt)],
+);

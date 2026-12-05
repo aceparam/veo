@@ -101,6 +101,13 @@ export const storedColumns = {
     window_start: { item: 'limitCounts', holds: 'hourTheCountBegan' },
     count: { item: 'limitCounts', holds: 'count' },
   },
+  // Decision 2 of harden-sign-in: the count of wrong codes for one address.
+  code_failure: {
+    key: { item: 'limitCounts', holds: 'keyedHashOfEmailAddressOrNetworkAddress' },
+    started_at: { item: 'limitCounts', holds: 'timeTheCountBegan' },
+    failures: { item: 'limitCounts', holds: 'count' },
+    next_try_at: { item: 'limitCounts', holds: 'whenTheNextTryIsAllowed' },
+  },
   account_event: {
     id: rowIdentifier,
     member_id: { item: 'accountEvents', holds: 'accountIdentifier' },

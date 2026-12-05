@@ -1,3 +1,4 @@
+import { SIGN_IN_CODE_LENGTH } from '@app/contract';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -50,8 +51,12 @@ describe('a sign-in code', () => {
   const SAMPLES = 60_000;
   const codes = Array.from({ length: SAMPLES }, generateSignInCode);
 
-  it('is always six digits, with leading zeros kept', () => {
-    for (const code of codes) expect(code).toMatch(/^[0-9]{6}$/);
+  const LENGTH = SIGN_IN_CODE_LENGTH;
+  const RANGE = 10 ** LENGTH;
+
+  it('always has SIGN_IN_CODE_LENGTH digits, with leading zeros kept', () => {
+    const shape = new RegExp(`^[0-9]{${LENGTH}}$`);
+    for (const code of codes) expect(code).toMatch(shape);
     expect(codes.some((code) => code.startsWith('0'))).toBe(true);
   });
 
@@ -59,7 +64,7 @@ describe('a sign-in code', () => {
     // 6,000 expected per digit and position; the spread of a fair draw is
     // about 73, so 600 either way is never reached by chance and a remainder
     // bias (some digits a tenth more likely) would be.
-    for (let position = 0; position < 6; position += 1) {
+    for (let position = 0; position < LENGTH; position += 1) {
       const counts = Array.from({ length: 10 }, () => 0);
       for (const code of codes) counts[Number(code[position])]! += 1;
       for (const count of counts) {
@@ -71,12 +76,13 @@ describe('a sign-in code', () => {
 
   it('covers the whole range, low and high', () => {
     const numbers = codes.map(Number);
-    expect(Math.min(...numbers)).toBeLessThan(1000);
-    expect(Math.max(...numbers)).toBeGreaterThan(999_000);
+    expect(Math.min(...numbers)).toBeLessThan(RANGE / 1000);
+    expect(Math.max(...numbers)).toBeGreaterThan(RANGE - RANGE / 1000);
   });
 
   it('is rarely repeated', () => {
-    // 60,000 draws from a million: about 1,750 repeats expected by chance.
+    // 60,000 draws from a million (six digits): about 1,750 repeats expected by
+    // chance; fewer with more digits.
     expect(new Set(codes).size).toBeGreaterThan(SAMPLES - 2500);
   });
 });

@@ -32,7 +32,11 @@ reporting, hiding and removal are built and tested, and switched off by
 API refuse to switch them on until terms and a privacy notice that describe
 profiles are published and in force; those versions wait as a pending text
 in `packages/i18n/src/documents/pending/` that nothing served reads. There are
-no other member features. Nothing is deployed except
+no other member features. A sixth, `harden-sign-in`, is being applied:
+codes of eight digits, waits that grow after wrong codes (kept in
+`code_failure`, cleared for everyone by `waits:clear-all`), sign-in answers
+not before 500 ms, and privacy notice draft-8 saying what those counts hold
+(the pending profile text is now draft-9). Nothing is deployed except
 a non-indexable preview of the public site on GitHub Pages: no server, no
 database and no domain exist yet, and neither the deploy workflow nor the
 monitoring workflow has ever run.
@@ -164,8 +168,12 @@ missing today):
   12 months.
 - Members asked again in the app when a version needs fresh agreement, and
   an archive of past versions.
-- Sign-in hardened (longer codes, growing delays, the timing fix); the
-  single hand-built server replaced or accepted again.
+- Sign-in hardened: eight-digit codes, waits that grow after wrong codes
+  and answers not before a fixed time are built (change `harden-sign-in`,
+  being applied); the timing fix counts as proven only once
+  `pilot-diagnose` shows almost no late answers on the real server, and the
+  human specialist's review is still owed. The single hand-built server
+  replaced or accepted again.
 - An age check beyond self-declaration decided.
 - When posting ships: community rules, a grievance officer (a reply within
   7 days), takedown, labels for AI content, and the rules restated every
@@ -307,7 +315,7 @@ Run and check:
 | `pnpm --filter @app/member test:one-origin` | The sign-up, sign-in and delete-account journey in a browser against the production arrangement, over HTTPS on one origin, at phone size. Same needs as `test:arrangement`, and ports 80 and 443 free. CI also runs it in WebKit at iPhone size. |
 | `pnpm --filter @app/member measure:web` | Measures the member web export against the web budget. Reports only. |
 | `openspec validate --all --strict` | Validates the specs and changes. |
-| `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `data:purge`, `members:count`, `members:notify` (one email to every member, for each case the documents promise one) and the profile commands (`profile:hide`, `profile:show`, `profile:remove`, `profile:delete`, `profiles:clear-agreements`) are run the same way; while any document is a draft, `invite:create` asks the operator to confirm the invitation is for the founder; `apps/api/README.md` describes each. |
+| `pnpm --filter @app/api invite:create --count 1` | Creates an invitation and prints its link and code. `invite:revoke`, `account:suspend`, `account:restore`, `account:end-sessions`, `data:purge`, `members:count`, `members:notify` (one email to every member, for each case the documents promise one) and the profile commands (`profile:hide`, `profile:show`, `profile:remove`, `profile:delete`, `profiles:clear-agreements`) and `waits:clear-all` are run the same way; while any document is a draft, `invite:create` asks the operator to confirm the invitation is for the founder; `apps/api/README.md` describes each. |
 
 To work on one workspace, filter: `pnpm --filter @app/api test`,
 `pnpm --filter @app/site dev`. After changing the contract, run

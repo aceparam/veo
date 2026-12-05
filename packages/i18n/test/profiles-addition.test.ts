@@ -35,11 +35,16 @@ import {
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
-/** The notice's fingerprint and word count before profiles were added to the inventory. */
+/**
+ * The notice's fingerprint and word count without what profiles add to the
+ * inventory: those of the notice in force, draft-8 (draft-7, 3,673 words,
+ * when profiles were added; draft-8 rewords the limit records for
+ * harden-sign-in).
+ */
 const BEFORE_PROFILES = {
-  version: 'draft-7',
-  fingerprint: '589d2759c866896d4c04ca588d20d7daf80b06fa47d3d0f7393fc59a11a737a4',
-  words: 3673,
+  version: 'draft-8',
+  fingerprint: 'cd61ee6a74ae953611cba58387ce4c215966db11aee2f9b17a6860b7969ca002',
+  words: 3674,
 } as const;
 
 const laterItems: InventoryItemId[] = ['profile', 'removedProfile', 'profileHold'];
@@ -191,8 +196,8 @@ describe('switching profiles on', () => {
     expect(profilesSwitchProblems('2026-12-02')).toEqual([
       'terms draft-3 is a draft: approve and publish a version that describes profiles',
       'terms draft-3 does not describe profiles: no version adds them',
-      'privacyNotice draft-7 is a draft: approve and publish a version that describes profiles',
-      'privacyNotice draft-7 does not describe profiles: no version adds them',
+      'privacyNotice draft-8 is a draft: approve and publish a version that describes profiles',
+      'privacyNotice draft-8 does not describe profiles: no version adds them',
     ]);
   });
 

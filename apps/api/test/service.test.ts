@@ -43,6 +43,7 @@ describe('the running service with its database up', () => {
         minimumVersions: { android: '1.4.0', ios: '1.2.0' },
         // The profiles flag is the switch in the code, off (add-member-profiles).
         featureFlags: { newHome: true, groupChat: false, profiles: false },
+        signInCodeLength: 8,
       },
     });
   });

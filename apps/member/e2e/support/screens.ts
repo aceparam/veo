@@ -10,6 +10,7 @@ import {
   otherProfiles,
   ownProfileId,
   stubApi,
+  wrongCode,
 } from './api';
 import { responsibleName, t } from './wording';
 
@@ -381,10 +382,27 @@ export const signInScreenStates: readonly ScreenState[] = [
     path: '/',
     steps: async (page) => {
       await askForCode(page);
-      await enterCode(page, '654321', t('member.code.submit'));
+      await enterCode(page, wrongCode, t('member.code.submit'));
     },
     text: codeText({ error: t('member.code.notAccepted') }),
     announcement: t('member.code.notAccepted'),
+  },
+  {
+    name: 'code-entry, made to wait after wrong codes',
+    testId: 'code-screen',
+    signedIn: false,
+    arrange: (api) =>
+      api.on(
+        'POST /v1/sign-in/sessions',
+        answers.error(429, 'too_many_requests', { retryAfterSeconds: 3600 }),
+      ),
+    path: '/',
+    steps: async (page) => {
+      await askForCode(page);
+      await enterCode(page, correctCode, t('member.code.submit'));
+    },
+    text: codeText({ error: t('member.error.tooManyRequests.many', { minutes: 60 }) }),
+    announcement: t('member.error.tooManyRequests.many', { minutes: 60 }),
   },
   {
     name: 'code-entry, after a new code was sent',
@@ -428,10 +446,27 @@ export const signInScreenStates: readonly ScreenState[] = [
     path: '/delete-account',
     steps: async (page) => {
       await openDeletionCode(page);
-      await enterCode(page, '654321', t('member.deleteAccount.code.submit'));
+      await enterCode(page, wrongCode, t('member.deleteAccount.code.submit'));
     },
     text: deletionCodeText({ error: t('member.code.notAccepted') }),
     announcement: t('member.code.notAccepted'),
+  },
+  {
+    name: 'delete-account, made to wait after wrong codes',
+    testId: 'delete-account-code-screen',
+    signedIn: true,
+    arrange: (api) =>
+      api.on(
+        'DELETE /v1/account',
+        answers.error(429, 'too_many_requests', { retryAfterSeconds: 60 }),
+      ),
+    path: '/delete-account',
+    steps: async (page) => {
+      await openDeletionCode(page);
+      await enterCode(page, correctCode, t('member.deleteAccount.code.submit'));
+    },
+    text: deletionCodeText({ error: t('member.error.tooManyRequests.one') }),
+    announcement: t('member.error.tooManyRequests.one'),
   },
 ];
 

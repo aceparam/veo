@@ -80,7 +80,7 @@ function codeOf(error: unknown): string | null {
  * database that was away for a moment would leave the retention periods
  * unenforced, and readiness without a time, for six hours. Once a purge
  * succeeds the next is six hours after it began, as always. A successful
- * purge is logged with how much it removed, which is six numbers.
+ * purge is logged with how much it removed, which is eight numbers.
  *
  * Exactly one wait is outstanding at any time until the schedule is stopped,
  * and then none: a purge that fails while the service is stopping schedules

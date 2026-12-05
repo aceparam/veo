@@ -34,6 +34,7 @@ const DATA_MODEL_TABLES = [
   'account_event',
   'agreement',
   'closed_account',
+  'code_failure',
   'former_member_notice',
   'invitation',
   'member',
@@ -103,7 +104,7 @@ describe('migrations in the repository', () => {
     }
   });
 
-  it('has four migrations, which create the tables of the data model and nothing else', () => {
+  it('has five migrations, which create the tables of the data model and nothing else', () => {
     const journal = JSON.parse(
       readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
     ) as { entries: Array<{ tag: string }> };
@@ -119,6 +120,9 @@ describe('migrations in the repository', () => {
       // Profiles, the copy of a removed one, and the profile agreement
       // (add-member-profiles, task 1.5).
       '0003_profiles',
+      // The count of wrong codes behind the growing waits (harden-sign-in,
+      // task 1.3).
+      '0004_code_failure',
     ]);
 
     const created: string[] = [];
@@ -127,6 +131,7 @@ describe('migrations in the repository', () => {
       '0001_member_notices.sql',
       '0002_former_member_notices.sql',
       '0003_profiles.sql',
+      '0004_code_failure.sql',
     ]) {
       const migration = readFileSync(join(MIGRATIONS_FOLDER, name), 'utf8');
       created.push(
@@ -149,7 +154,7 @@ describe('migrations in the repository', () => {
   it('applies, as committed, to a database that does not have the tables, and creates them', async () => {
     await runMigrations(url);
     expect(await tablesIn('public')).toEqual(DATA_MODEL_TABLES);
-    expect(await appliedMigrations()).toBe(4);
+    expect(await appliedMigrations()).toBe(5);
   });
 
   it('is safe to run twice: the second run changes nothing and keeps what is stored', async () => {
@@ -163,7 +168,7 @@ describe('migrations in the repository', () => {
       await runMigrations(url);
       await runMigrations(url);
 
-      expect(await appliedMigrations()).toBe(4);
+      expect(await appliedMigrations()).toBe(5);
       expect(await columnsIn('public')).toEqual(before);
       expect(
         await query(`select count from "public"."rate_limit" where key = '${marker}'`),

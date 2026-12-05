@@ -72,7 +72,7 @@ pnpm --filter @app/api invite:create --count 1 --founder-only
 curl -i http://127.0.0.1:3001/v1/sign-in/codes \
   -H 'X-Client-Platform: android' -H 'X-Client-Version: 1.0.0' \
   -H 'Content-Type: application/json' \
-  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-7","terms":"draft-3"}}}'
+  -d '{"email":"asha@example.com","signUp":{"invitationCode":"INVITATION","agreements":{"age18OrOver":"draft-1","emailUse":"draft-8","terms":"draft-3"}}}'
 
 # 3. Read the six digits from the development_email line the service printed,
 #    and exchange them for a session. Replace CODE.
@@ -114,6 +114,7 @@ missing or unusable, the service prints which one and exits without listening.
 | `CONTACT_EMAIL`                    | yes                                                      | The address people can write to. Every email ends with it. Set the member app's `EXPO_PUBLIC_CONTACT_EMAIL` to the same.                                                                                                                                                                                                                                                                                                                    |
 | `CONTACT_REPLY_DAYS`               | yes                                                      | Working days within which a reply can be expected, 1 to 99. Set the member app's `EXPO_PUBLIC_CONTACT_REPLY_DAYS` to the same.                                                                                                                                                                                                                                                                                                              |
 | `TRUSTED_PROXY_HEADER`             | with `resend`; with `development` unless `HOST` is local | The request header in which the web server in front reports the caller's network address, which the limits count by. Name one that server sets from the connection itself and a client cannot set: `X-Caller-Address` in the deployed arrangement. Its value must be an address and nothing more, without a port. Without the setting, every caller shares one count.                                                                       |
+| `SIGN_IN_ANSWER_FLOOR_MS`          | no                                                       | Development and tests only: the deployment never passes it. The time in milliseconds before which requesting a code, trying one and confirming a deletion give no answer, 100 to 3000. Default `500`. See [How long an answer takes](#how-long-an-answer-takes).                                                                                                                                                                            |
 | `DOCUMENT_TERMS_VERSION`           | all five, or none                                        | Current version of the terms. Sent to clients in `/v1/config` and recorded when a person accepts them.                                                                                                                                                                                                                                                                                                                                      |
 | `DOCUMENT_TERMS_URL`               | all five, or none                                        | Where the terms can be read.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `DOCUMENT_PRIVACY_NOTICE_VERSION`  | all five, or none                                        | Current version of the privacy notice. Consent to the use of the email address is recorded at this version.                                                                                                                                                                                                                                                                                                                                 |
@@ -310,14 +311,14 @@ bytes each and are stored as plain SHA-256 hashes.
 | ------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/health`                      | no       | 200 `{ "status": "ok" }` while the service is running.                                                                                                        |
 | `GET /v1/health/ready`                | no       | 200 `{ "status": "ready" }`, with `lastPurgeAt` once the scheduled purge has succeeded; or 503 `not_ready` if the database is not reachable.                  |
-| `GET /v1/config`                      | no       | 200 with `minimumVersions`, `featureFlags` and, when configured, `documents`.                                                                                 |
+| `GET /v1/config`                      | no       | 200 with `minimumVersions`, `featureFlags`, `signInCodeLength` and, when configured, `documents`.                                                             |
 | `POST /v1/invitations/check`          | no       | 200 `{}` for an invitation that can be used now; 400 `invitation_not_valid` otherwise, without saying why.                                                    |
 | `POST /v1/sign-in/codes`              | no       | 202 `{}` always. A code is sent afterwards, or nothing is; the answer does not say which.                                                                     |
-| `POST /v1/sign-in/sessions`           | no       | 200 with the account and a session; 400 `code_not_accepted` or `invitation_not_valid`.                                                                        |
+| `POST /v1/sign-in/sessions`           | no       | 200 with the account and a session; 400 `code_not_accepted` or `invitation_not_valid`; 429 `too_many_requests` during a wait after wrong codes.               |
 | `DELETE /v1/sign-in/sessions/current` | required | 200 `{}`: signed out.                                                                                                                                         |
 | `GET /v1/account`                     | required | 200 with `email`, `joinedAt` and `agreements`; `agreements.profileShownToMembers` (both versions and the time) while the member has a profile.                |
 | `POST /v1/account/deletion-codes`     | required | 202 `{}`: a code to confirm deletion is sent to the account's address.                                                                                        |
-| `DELETE /v1/account`                  | required | 200 `{}` with that code: the account is deleted. 400 `code_not_accepted` otherwise, and nothing is deleted.                                                   |
+| `DELETE /v1/account`                  | required | 200 `{}` with that code: the account is deleted. 400 `code_not_accepted` otherwise, and nothing is deleted; 429 `too_many_requests` during a wait.            |
 | `GET /v1/profile`                     | required | 200 `{ profile }`, `null` when there is none. Served while profiles are off.                                                                                  |
 | `PUT /v1/profile`                     | required | 200 the profile as stored. 400 `invalid_request` naming each field, `agreement` too; 404 `not_available` while profiles are off.                              |
 | `DELETE /v1/profile`                  | required | 200 `{}`: the profile and its agreement are deleted, or there was none. Served while profiles are off, and never limited.                                     |
@@ -417,7 +418,7 @@ after it. See "What counts as an email address" in the contract's README.
 ## Sign-in
 
 There are no passwords. A person enters their email address, is sent a
-six-digit code that works for ten minutes, and exchanges it for a session. An
+eight-digit code that works for ten minutes, and exchanges it for a session. An
 account can only be created with an invitation, which only the operator can
 create.
 
@@ -511,6 +512,7 @@ Counted in Postgres, per hour:
 | Codes requested for one email address, to delete the account (counted separately)                                                 | 5                            |
 | Requests from one network origin to each of: asking for a code, trying a code, checking an invitation, asking for a deletion code | 20                           |
 | Wrong attempts on one code                                                                                                        | 5, then the code is finished |
+| Wrong codes for one email address, signing in and deleting the account counted apart (see below)                                  | 3, then a wait               |
 | Profile saves by one member (`PUT /v1/profile`)                                                                                   | 20                           |
 | Profile reads by one member (`GET /v1/profile`, `/v1/members`, `/v1/members/{profileId}`), counted together                       | 300                          |
 
@@ -552,6 +554,76 @@ told; many of them means every caller is sharing one allowance of 20 an hour,
 and people will soon be refused. With no header configured, which only the
 `development` sender on this machine allows, nothing is logged.
 
+### Waits after wrong codes
+
+Decision 2 of `harden-sign-in`. Each try of a code for an address, on
+`POST /v1/sign-in/sessions` or on `DELETE /v1/account` (two separate
+counts), is counted in `code_failure` before any code is looked at, the
+same for an address with an account or without; a correct code takes the
+count away again, so what is left counts wrong codes. After the third wrong
+code, the address waits 1 minute before the next try; each wrong code after that doubles the wait, up to 60 minutes. A
+wait ends on the whole minute. During it, a try of that kind for that
+address is answered 429 `too_many_requests` with the seconds left, whatever
+the code, before any code is looked at. A count runs for 11 hours from its
+first wrong code; a correct code ends it at once, in the same transaction as
+the sign-in or the deletion. One statement counts and decides, so tries
+sent together cannot slip past it.
+
+The count is stored under the same daily keyed hash as the other counts, of
+the day the count began; a lookup tries today's key and yesterday's. When a
+wait starts, one line names the route and the group and nothing about the
+address:
+
+```json
+{
+  "level": "info",
+  "time": "…",
+  "event": "wrong_code_wait_started",
+  "route": "POST /v1/sign-in/sessions",
+  "group": "sign_in"
+}
+```
+
+Many such lines over a few days mean somebody is trying codes for an
+address. Anyone who knows a member's address can keep that member waiting;
+the design's accepted trade-off says why this is no worse than today.
+
+Codes have eight digits. The contract still accepts six in a request, with
+spaces and hyphens taken out, for apps built when codes had six, so that
+`/v1` changes only by adding; no six-digit code is issued any more, so one is
+refused as not accepted, like any wrong code. The member app asks for
+exactly `signInCodeLength` digits.
+
+### How long an answer takes
+
+Decision 3 of `harden-sign-in`. Requesting a code, trying one and confirming
+a deletion give no answer sooner than 500 ms
+(`DEFAULT_SIGN_IN_ANSWER_FLOOR_MS`) after the request arrived, measured on a monotonic timer, so that how long
+an answer takes does not say what the database found. A refusal of the
+request's shape (`invalid_request`) and a 429 are sent at once: each is
+decided the same way for any address. Every other answer, an unexpected
+failure included, is held. When the work took longer than the floor, the
+answer is sent at once and one line names the route and nothing else:
+
+```json
+{
+  "level": "info",
+  "time": "…",
+  "event": "sign_in_answer_late",
+  "route": "POST /v1/sign-in/sessions"
+}
+```
+
+`pilot-diagnose` counts these lines over the last day. On a development
+machine the slowest of these answers took about 13 ms with no floor. If the
+count is more than a few on the server, raise the default in
+`src/modules/answer-floor/index.ts`, reviewed and deployed as any change:
+the floor is not a setting of the deployment. `SIGN_IN_ANSWER_FLOOR_MS`
+replaces it on a developer's machine, from 100 to 3000, and nowhere else.
+`test/answer-floor.test.ts` holds the floor on every outcome and compares
+the times of refusals for an address with a code waiting and one without.
+The test app runs with no floor unless a test asks for one.
+
 ### What is stored, and for how long
 
 | Record                 | Holds                                                                                            | Deleted                                                             |
@@ -562,6 +634,7 @@ and people will soon be refused. With no header configured, which only the
 | `sign_in_code`         | Address, keyed hash of the code, purpose; for sign-up the invitation and the versions agreed to. | When the code is used; otherwise within 24 hours (see below).       |
 | `invitation`           | Hash of the code, an optional label, dates, the account it created.                              | 30 days after it was used or expired.                               |
 | `rate_limit`           | Keyed hash, start of the hour, count.                                                            | Within 24 hours (see below).                                        |
+| `code_failure`         | Keyed hash, when the count began, count of wrong codes, when the next try is allowed.            | Within 24 hours (see below).                                        |
 | `account_event`        | Account identifier, kind of event, time.                                                         | After 90 days, or with the account: see below.                      |
 | `member_notice`        | Which notice `members:notify` sent to which account, when it was first run, tried and accepted.  | With the member. Nothing about the person but the identifier.       |
 | `closed_account`       | After deletion: address, dates of joining and deletion, the three agreements. No identifier.     | 180 days after the account was deleted.                             |
@@ -584,7 +657,7 @@ on three occasions:
   listening and every six hours from then on, for as long as the process
   runs, whether or not anyone signs in. There is no setting for it and
   nothing outside the process to set up. Each run writes one log line:
-  `purge_finished` with how many records of each kind were removed (six
+  `purge_finished` with how many records of each kind were removed (eight
   numbers), or `purge_failed` with the name and code of the error and
   nothing else. A failed run is tried again five minutes after it failed,
   the first run after start included, and again every five minutes until one
@@ -604,7 +677,8 @@ that an unused code and a limit count are gone within a day (the sign-up
 notice, the privacy notice, `specs/member-sign-in`). A purge every six
 hours cannot keep that by waiting until a row is 24 hours old: a row a
 minute short of that at one run is nearly 30 hours old at the next. So each
-purge deletes every code and every count that is **12 hours old or older**:
+purge deletes every code and every count, counts of wrong codes included,
+that is **12 hours old or older**:
 two turns of the schedule ahead (`PURGE_HEADROOM_MS` in
 `src/modules/retention/purge.ts`). The contract's
 `PENDING_CODE_RETENTION_HOURS` and `LIMIT_COUNT_RETENTION_HOURS` stay 24 and
@@ -622,6 +696,8 @@ mean what they say: gone within that many hours.
   midnight (UTC). Neither row is read again after that. The service refuses
   to start if the numbers are ever changed so that a code that still works,
   or a count that is still running, would be deleted (`earlyPurgeProblem`).
+  A count of wrong codes runs for 11 hours and its last wait for at most one
+  more, so it is never deleted while it can still make anyone wait.
 - A service that is not running purges nothing. A row can pass 24 hours
   only if the service is down, or its purges fail, for more than six hours;
   the first purge after it starts, five seconds in, removes it.
@@ -700,7 +776,7 @@ together, in `src/modules/sign-in/email.ts`, in this order:
 Everything before the code is longer than 150 characters, also when a
 preview runs the paragraphs together, and holds neither the code nor the
 product's name nor a word for what the product is. The email holds exactly
-one six-digit number, the code. `test/email.test.ts` renders both emails with
+one eight-digit number, the code. `test/email.test.ts` renders both emails with
 a code and holds them to all of this.
 
 | Sender        | What it does                                                                                                       |
@@ -864,6 +940,7 @@ an invitation by anything but its code.
 | `pnpm --filter @app/api profile:remove --reason R`               | The same question. Removes a profile that broke a rule of the terms, or on an order, keeping a copy for 180 days, and prints the email to send.                                            |
 | `pnpm --filter @app/api profile:delete`                          | The same question. Deletes a profile because its member asked, keeping no copy, and prints the email to send.                                                                              |
 | `pnpm --filter @app/api profiles:clear-agreements`               | Deletes every member's agreement to show a profile, after a database restore. Prints the count.                                                                                            |
+| `pnpm --filter @app/api waits:clear-all`                         | Ends every wait after wrong codes, for every address. Prints the count.                                                                                                                    |
 
 **An email address or an invitation code is read from standard input, never
 from the command line.** What is typed after a command stays in the shell's
@@ -901,6 +978,7 @@ the database address, as every other command does.
 | `members:notify`                                                                                | The service's whole configuration, validated as the service validates it; `EMAIL_DAILY_ALLOWANCE` if set           |
 | `profile:hide`, `profile:show`, `profile:remove`, `profile:delete`                              | `DATABASE_URL`, `CONTACT_EMAIL`, `CONTACT_REPLY_DAYS`, `PRODUCT_NAME` if set, and standard input                   |
 | `profiles:clear-agreements`                                                                     | `DATABASE_URL`                                                                                                     |
+| `waits:clear-all`                                                                               | `DATABASE_URL`                                                                                                     |
 
 Without a container's package manager the same commands are
 `node src/migrate.ts` and `node src/operator.ts <command>`, run in
@@ -1225,6 +1303,15 @@ other members only while its agreement is on record and current:
 `CLEAR`, or needs `--confirmed`, takes nothing else, and prints one line,
 `Profile agreements cleared: N.`, which the wrapper writes to the journal as
 `profile_agreements_cleared` with the count.
+
+**`waits:clear-all`** ends every wait after wrong codes (see [Waits after
+wrong codes](#waits-after-wrong-codes)): it deletes every `code_failure` row
+and nothing else. It takes no address, because the counts are stored under
+a keyed hash and an operator command never holds the signing key, so one
+address's wait cannot be found. It asks for `CLEAR`, or needs `--confirmed`,
+takes nothing else, and prints one line, `Waits cleared: N.`, which the
+wrapper writes to the journal (`pilot-sign-in`) as
+`wrong_code_waits_cleared` with the count.
 
 **The reminder of the rules.** `members:notify --kind rules-reminder --date D`
 sends every member the three-monthly reminder (the rules, that breaking them

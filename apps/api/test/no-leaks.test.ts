@@ -24,6 +24,7 @@ import { fileTestDatabase, migrateTestSchema, testDatabaseUrl } from './support/
 import { TEST_HISTORY } from './support/documents.ts';
 import { startEncryptedDatabase } from './support/encrypted-database.ts';
 import { documentEnvironment, serviceEnvironment } from './support/environment.ts';
+import { codeInText, codeOtherThan, UNISSUED_CODE } from './support/codes.ts';
 import type { CallOptions } from './support/flows.ts';
 import {
   androidApp,
@@ -51,7 +52,7 @@ const { db } = fileTestDatabase();
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, agreement, invitation, account_event, closed_account, member cascade`,
   ),
 );
 
@@ -152,7 +153,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     await record.call('requestSignInCode', { body: signUpRequest(ASHA, invitation) });
     await testApp.settle();
     const signUpCode = latest(ASHA);
-    const wrong = String((Number(signUpCode) + 1) % 1_000_000).padStart(6, '0');
+    const wrong = codeOtherThan(signUpCode);
     secrets.add(wrong);
     await record.call('verifySignInCode', { body: { email: ASHA, code: wrong } });
     await record.call('verifySignInCode', { body: { email: STRANGER, code: signUpCode } });
@@ -411,7 +412,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     await db.execute(sql`alter table sign_in_code rename to sign_in_code_moved`);
     try {
       const failed = await record.call('verifySignInCode', {
-        body: { email: ASHA, code: '482913' },
+        body: { email: ASHA, code: UNISSUED_CODE },
       });
       expect(failed.status).toBe(500);
       expect(await failed.json()).toMatchObject({ code: 'internal_error' });
@@ -432,7 +433,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
     expect(String(failures[0]?.stack)).toContain('codes.ts');
     for (const line of testApp.logLines) {
       expect(line).not.toContain('leaktest');
-      expect(line).not.toContain('482913');
+      expect(line).not.toContain(UNISSUED_CODE);
       expect(line).not.toContain('params');
       expect(line).not.toMatch(/update "sign_in_code"|select .* from "member"/i);
     }
@@ -448,7 +449,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       const testApp = createTestApp({ db: unreachable.db });
       for (const [name, body] of [
         ['requestSignInCode', { email: ASHA }],
-        ['verifySignInCode', { email: ASHA, code: '482913' }],
+        ['verifySignInCode', { email: ASHA, code: UNISSUED_CODE }],
         ['checkInvitation', { invitationCode: 'unknown-invitation-code-leaktest' }],
       ] as const) {
         const response = await call(testApp, name, { body });
@@ -465,7 +466,7 @@ describe('codes, invitation codes, session secrets and email addresses', () => {
       ).toHaveLength(4);
       for (const line of testApp.logLines) {
         expect(line).not.toContain('leaktest');
-        expect(line).not.toContain('482913');
+        expect(line).not.toContain(UNISSUED_CODE);
         expect(line).not.toContain('s'.repeat(43));
         expect(line).not.toContain(hashSecret('s'.repeat(43)));
       }
@@ -887,7 +888,7 @@ describe('the running service with the real email sender', () => {
         'email_quota_exhausted',
       ]);
       for (const refused of stub.requests) {
-        secrets.add(/\b(\d{6})\b/.exec((refused.json as { text: string }).text)?.[1] ?? 'none');
+        secrets.add(codeInText((refused.json as { text: string }).text));
       }
 
       // Accepted: the person signs up, with the code the delivery service was handed.

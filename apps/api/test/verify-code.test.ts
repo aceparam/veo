@@ -1,4 +1,4 @@
-import { errorResponseSchema, sessionResponseSchema } from '@app/contract';
+import { errorResponseSchema, SIGN_IN_CODE_LENGTH, sessionResponseSchema } from '@app/contract';
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -6,7 +6,12 @@ import { findMemberByEmail, setMemberStatus } from '../src/modules/accounts/inde
 import { revokeInvitation } from '../src/modules/invitations/index.ts';
 import { hashSecret } from '../src/modules/secrets/index.ts';
 import type { TestApp } from './support/app.ts';
-import { createTestApp, CURRENT_AGREEMENTS, TEST_START_TIME } from './support/app.ts';
+import {
+  createTestApp,
+  NO_WRONG_CODE_WAITS,
+  CURRENT_AGREEMENTS,
+  TEST_START_TIME,
+} from './support/app.ts';
 import { fileTestDatabase, migrateTestSchema } from './support/database.ts';
 import type { Person } from './support/flows.ts';
 import {
@@ -27,7 +32,7 @@ const { db } = fileTestDatabase();
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, agreement, invitation, account_event, closed_account, member cascade`,
   ),
 );
 
@@ -54,7 +59,10 @@ const NOT_ACCEPTED = {
 
 /** A code that is certainly not the one that was sent. */
 function wrongCode(right: string, offset = 1): string {
-  return String((Number(right) + offset) % 1_000_000).padStart(6, '0');
+  return String((Number(right) + offset) % 10 ** SIGN_IN_CODE_LENGTH).padStart(
+    SIGN_IN_CODE_LENGTH,
+    '0',
+  );
 }
 
 /** A member with a code waiting, and that code. */
@@ -266,9 +274,57 @@ describe('a correct code that was sent for sign-up', () => {
   });
 });
 
+// Decision 1 of harden-sign-in: every code issued has eight digits; a code
+// of six still has a valid shape, for apps built before, and never matches.
+describe('the length of a code', () => {
+  it('is eight digits in every email: to sign up, to sign in and to delete an account', async () => {
+    const testApp = createTestApp();
+    const member = await signUp(testApp);
+    await requestCode(testApp, { email: member.email });
+    const signIn = latestCode(testApp, member.email);
+    const deletion = await deletionCode(testApp, member);
+    for (const code of [signIn, deletion]) expect(code).toMatch(/^[0-9]{8}$/);
+    for (const message of testApp.emails.sent) {
+      expect(message.text).toMatch(/(?<![0-9])[0-9]{8}(?![0-9])/);
+      expect(message.text).not.toMatch(/(?<![0-9])[0-9]{6}(?![0-9])/);
+    }
+  });
+
+  it('refuses a six-digit code of the right shape as not accepted, like any wrong code', async () => {
+    const testApp = createTestApp();
+    const { member, code } = await memberWithCode(testApp);
+    // The first six digits of the real code, and the last six: neither matches.
+    for (const six of [code.slice(0, 6), code.slice(2)]) {
+      expect(await refusal(await verifyWith(testApp, member.email, six))).toEqual(NOT_ACCEPTED);
+    }
+    // The real code still works.
+    expect((await verifyWith(testApp, member.email, code)).status).toBe(200);
+  });
+
+  it('accepts the code typed with a space or a hyphen in the middle', async () => {
+    const testApp = createTestApp();
+    const spaced = await memberWithCode(testApp);
+    const withSpace = `${spaced.code.slice(0, 4)} ${spaced.code.slice(4)}`;
+    expect((await verifyWith(testApp, spaced.member.email, withSpace)).status).toBe(200);
+
+    const hyphened = await memberWithCode(testApp);
+    const withHyphen = `${hyphened.code.slice(0, 4)}-${hyphened.code.slice(4)}`;
+    expect((await verifyWith(testApp, hyphened.member.email, withHyphen)).status).toBe(200);
+  });
+
+  it('refuses a code of seven or nine digits, or with other characters, as a request of the wrong shape', async () => {
+    const testApp = createTestApp();
+    const { member, code } = await memberWithCode(testApp);
+    for (const shape of [code.slice(1), `${code}1`, `${code.slice(0, 4)}.${code.slice(4)}`]) {
+      const answer = await refusal(await verifyWith(testApp, member.email, shape));
+      expect(answer).toMatchObject({ status: 400, code: 'invalid_request' });
+    }
+  });
+});
+
 describe('a code that is not accepted', () => {
   it('gets one answer, code_not_accepted, whether it is wrong, expired, used, superseded, exhausted, for a suspended member or for an address with no code', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const answers: Record<string, unknown> = {};
 
     const wrong = await memberWithCode(testApp);
@@ -313,7 +369,7 @@ describe('a code that is not accepted', () => {
   });
 
   it('leaves the right code working when a wrong one was tried fewer than five times', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const { member, code } = await memberWithCode(testApp);
     for (let tries = 1; tries <= 4; tries += 1) {
       expect(
@@ -324,7 +380,7 @@ describe('a code that is not accepted', () => {
   });
 
   it('stops working after five wrong attempts, even when the right code is entered next', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const { member, code } = await memberWithCode(testApp);
     for (let tries = 1; tries <= 5; tries += 1) {
       await verifyWith(testApp, member.email, wrongCode(code, tries));
@@ -453,7 +509,7 @@ describe('a code that is not accepted', () => {
 
 describe('guesses that arrive at the same moment', () => {
   it('are counted one by one: of twenty wrong codes at once, five are tried, and the code is finished', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const { member, code } = await memberWithCode(testApp);
 
     const responses = await Promise.all(
@@ -473,7 +529,9 @@ describe('guesses that arrive at the same moment', () => {
   });
 
   it('cannot find the code by trying many at once: at most five of a hundred guesses are compared', async () => {
-    const testApp = createTestApp({ limits: { requestsPerNetworkOrigin: 1000 } });
+    const testApp = createTestApp({
+      limits: { ...NO_WRONG_CODE_WAITS, requestsPerNetworkOrigin: 1000 },
+    });
     const { member, code } = await memberWithCode(testApp);
     const sessionsBefore = (await rows('session')).length;
 
@@ -496,7 +554,7 @@ describe('guesses that arrive at the same moment', () => {
   });
 
   it('use a code once: of twenty requests with the right code at once, one signs in', async () => {
-    const testApp = createTestApp();
+    const testApp = createTestApp({ limits: NO_WRONG_CODE_WAITS });
     const { member, code } = await memberWithCode(testApp);
     const sessionsBefore = (await rows('session')).length;
 

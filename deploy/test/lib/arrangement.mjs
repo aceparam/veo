@@ -35,6 +35,7 @@ import tls from 'node:tls';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { SIGN_IN_CODE_LENGTH } from '../../../packages/contract/src/sign-in.ts';
 import { makeAuthorityAndCertificate } from './certificates.mjs';
 
 export const REPOSITORY = path.join(import.meta.dirname, '..', '..', '..');
@@ -829,11 +830,14 @@ export async function emailsTo(running, address) {
   return messages.filter((message) => message.to?.length === 1 && message.to[0] === address);
 }
 
-/** The code in an email: the only six-digit number in its text. */
+/** The code in an email: the only number of `SIGN_IN_CODE_LENGTH` digits in its text. */
 export function codeIn(email) {
-  const numbers = email.text.match(/(?<!\d)\d{6}(?!\d)/g) ?? [];
+  const shape = new RegExp(`(?<![0-9])[0-9]{${SIGN_IN_CODE_LENGTH}}(?![0-9])`, 'g');
+  const numbers = email.text.match(shape) ?? [];
   if (numbers.length !== 1) {
-    throw new Error(`The email holds ${numbers.length} six-digit numbers, and should hold one.`);
+    throw new Error(
+      `The email holds ${numbers.length} ${SIGN_IN_CODE_LENGTH}-digit numbers, and should hold one.`,
+    );
   }
   return numbers[0];
 }

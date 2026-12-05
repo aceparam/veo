@@ -21,6 +21,7 @@ import {
   isInvitationLabel,
   revokeInvitation,
 } from '../invitations/index.ts';
+import { clearAllWrongCodeCounts } from '../rate-limits/index.ts';
 import { purgeStaleData } from '../retention/index.ts';
 import { endAllSessions } from '../sessions/index.ts';
 import { discardCodesFor } from '../sign-in/index.ts';
@@ -92,6 +93,7 @@ export const operatorCommands = [
   'profile:remove',
   'profile:delete',
   'profiles:clear-agreements',
+  'waits:clear-all',
 ] as const;
 export type OperatorCommand = (typeof operatorCommands)[number];
 
@@ -146,6 +148,10 @@ export const USAGE = [
   "                                        Delete every member's agreement to show their profile, after a",
   '                                        database restore, so that no profile is shown until its member',
   `                                        agrees again. The profiles stay. Asks you to type ${CLEAR_WORD}. Prints the count.`,
+  '  waits:clear-all [--confirmed]       End every wait after wrong codes, for every address: deletes every',
+  '                                        count of wrong codes and nothing else. It takes no address, because',
+  `                                        the counts are stored under a key the operator never holds. Asks you`,
+  `                                        to type ${CLEAR_WORD}. Prints the count.`,
   '',
   'invite:revoke asks for the invitation code or link, the four account commands ask for the',
   "email address, and the four profile commands for it or the profile's address. Type it when",
@@ -469,6 +475,7 @@ async function purgeCommand(
   print('Deleted what has been kept as long as it may be:');
   print(`  sign-in codes: ${removed.signInCodes}`);
   print(`  limit counts: ${removed.rateLimits}`);
+  print(`  counts of wrong codes: ${removed.wrongCodeCounts}`);
   print(`  sessions: ${removed.sessions}`);
   print(`  invitations: ${removed.invitations}`);
   print(`  account events: ${removed.accountEvents}`);
@@ -517,6 +524,40 @@ async function clearAgreementsCommand(
   print(`Profile agreements cleared: ${String(cleared)}.`);
 }
 
+/**
+ * `waits:clear-all`: ends every wait after wrong codes (decision 2 of
+ * harden-sign-in) by deleting every `code_failure` row, and nothing else.
+ * The counts are stored under a keyed hash of the address, and operator
+ * commands never hold the signing key, so a wait cannot be found by address:
+ * this clears them all, which costs nothing but a few people's next wrong
+ * codes counting from zero. It prints one line, the count, which the
+ * server's wrapper writes to the system journal.
+ */
+async function clearWaitsCommand(
+  rest: readonly string[],
+  { db, ask, interactive, print }: OperatorDependencies,
+): Promise<void> {
+  const confirmed = rest.length === 1 && rest[0] === '--confirmed';
+  if (rest.length > 0 && !confirmed) {
+    throw new UsageError(
+      'waits:clear-all takes nothing after its name but --confirmed. Nothing was changed.',
+    );
+  }
+  if (!confirmed) {
+    if (!interactive) {
+      throw new UsageError(
+        'Nothing was changed. Nobody is at a terminal to be asked: run it again with --confirmed once you are sure.',
+      );
+    }
+    const answer = await ask(
+      `Every wait after wrong codes will end, for every address. Type ${CLEAR_WORD} in capital letters to go on, or anything else to stop: `,
+    );
+    if (answer?.trim() !== CLEAR_WORD) throw new UsageError('Stopped. Nothing was changed.');
+  }
+  const cleared = await clearAllWrongCodeCounts(db);
+  print(`Waits cleared: ${String(cleared)}.`);
+}
+
 function profileCommand(command: ProfileCommand) {
   return (rest: readonly string[], dependencies: OperatorDependencies) =>
     runProfileCommand(command, rest, dependencies);
@@ -540,6 +581,7 @@ const run: Record<
   'profile:remove': profileCommand('profile:remove'),
   'profile:delete': profileCommand('profile:delete'),
   'profiles:clear-agreements': clearAgreementsCommand,
+  'waits:clear-all': clearWaitsCommand,
 };
 
 /**

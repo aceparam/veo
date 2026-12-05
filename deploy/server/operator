@@ -10,6 +10,7 @@
 #   pilot-operator profile:hide --reason R | profile:remove --reason R
 #   pilot-operator profile:show | profile:delete
 #   pilot-operator profiles:clear-agreements
+#   pilot-operator waits:clear-all
 #
 # `data:purge` and `members:count` take nothing after them and ask for
 # nothing.
@@ -88,6 +89,13 @@
 # for the word CLEAR, prints the count, and writes the count to the journal
 # under the same name.
 #
+# `waits:clear-all` (harden-sign-in) ends every wait after wrong codes, for
+# every address: the counts are stored under a keyed hash of the address,
+# and an operator container never holds the signing key, so no wait can be
+# found by address. It takes nothing, asks for the word CLEAR, prints the
+# count, and writes the count, and nothing else, to the journal
+# (`journalctl -t pilot-sign-in`).
+#
 # NOTHING IS RUN, and nothing is asked for, while the file of the stored
 # database address is not what `pilot-set-secret` writes: a file edited by
 # hand could send a command to another database, or without the check of the
@@ -128,6 +136,7 @@ Usage:
       former-employer-agreement, abusive-threatening-or-unlawful,
       prohibited-content or court-or-authority-order.
   pilot-operator profiles:clear-agreements
+  pilot-operator waits:clear-all
 
 An email address, an invitation code or an invitation's label is never
 typed after the command: you are asked for it. `--label` takes nothing after
@@ -279,6 +288,7 @@ case "$command" in
     ;;
   profile:show | profile:delete) needs=profile ;;
   profiles:clear-agreements) needs=clear ;;
+  waits:clear-all) needs=waits ;;
   data:purge | members:count) ;;
   invite:revoke) needs=code ;;
   account:suspend | account:restore | account:end-sessions | account:delete) needs=address ;;
@@ -479,6 +489,23 @@ case "$needs" in
       journal_profiles "$(printf '{"event":"profile_agreements_cleared","count":%s}' "${BASH_REMATCH[1]}")"
     else
       echo "WARNING: the count could not be read, so it was not written to the system journal. Write the date in the private request list." >&2
+    fi
+    ;;
+  waits)
+    echo "This ends every wait after wrong codes, for every address. It names no address." >&2
+    ask 'Type CLEAR in capital letters to go on, or anything else to stop: '
+    if [[ "$REPLY_LINE" != CLEAR ]]; then
+      echo "Stopped. Nothing was changed." >&2
+      exit 1
+    fi
+    cleared="$(run "$command" --confirmed < /dev/null)"
+    printf '%s\n' "$cleared"
+    if [[ "$cleared" =~ ^Waits\ cleared:\ ([0-9]+)\.$ ]]; then
+      printf '{"event":"wrong_code_waits_cleared","count":%s}\n' "${BASH_REMATCH[1]}" |
+        systemd-cat --identifier="${COMPOSE_PROJECT_NAME}-sign-in" ||
+        echo "WARNING: the line that records this could not be written to the system journal. Write the date in your notes." >&2
+    else
+      echo "WARNING: the count could not be read, so it was not written to the system journal. Write the date in your notes." >&2
     fi
     ;;
   code)

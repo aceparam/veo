@@ -228,9 +228,11 @@ export const routes = {
       name: EMPTY_RESPONSE,
       schema: emptyResponseSchema,
     },
-    // Guessing is bounded by the wrong attempts a code allows and by how many
-    // codes can be requested, so this route has no limit of its own.
-    errors: ['invalid_request', 'code_not_accepted'],
+    // Guessing is bounded by the wrong attempts a code allows, by how many
+    // codes can be requested, and by the growing wait after repeated wrong
+    // deletion codes for the member's address, which answers
+    // too_many_requests. It needs a session and has no network-origin limit.
+    errors: ['invalid_request', 'code_not_accepted', 'too_many_requests'],
   },
   profile: {
     method: 'GET',

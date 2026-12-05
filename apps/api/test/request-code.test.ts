@@ -44,7 +44,7 @@ beforeAll(() => migrateTestSchema());
 afterAll(() => watched.close());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, agreement, invitation, account_event, closed_account, member cascade`,
   ),
 );
 
@@ -235,6 +235,7 @@ describe('asking for a code', () => {
       'insert rate_limit',
       'delete sign_in_code',
       'delete rate_limit',
+      'delete code_failure',
       'delete session',
       'delete invitation',
       'delete account_event',

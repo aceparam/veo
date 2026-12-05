@@ -88,6 +88,7 @@ describe('environment configuration', () => {
         ageDeclaration: { version: '2026-12-03' },
       },
       profilesOnForLocalTests: false,
+      signInAnswerFloorMs: 500,
     });
   });
 
@@ -160,10 +161,25 @@ describe('environment configuration', () => {
     ['CONTACT_REPLY_DAYS', '0'],
     ['CONTACT_REPLY_DAYS', 'soon'],
     ['CONTACT_REPLY_DAYS', '2.5'],
+    ['SIGN_IN_ANSWER_FLOOR_MS', '99'],
+    ['SIGN_IN_ANSWER_FLOOR_MS', '3001'],
+    ['SIGN_IN_ANSWER_FLOOR_MS', '0'],
+    ['SIGN_IN_ANSWER_FLOOR_MS', '500ms'],
+    ['SIGN_IN_ANSWER_FLOOR_MS', '0500'],
+    ['SIGN_IN_ANSWER_FLOOR_MS', '-500'],
   ])('refuses an unusable %s (%s) and names it', (name, value) => {
     const error = problemsOf({ ...complete, [name]: value });
     expect(error.problems.map(({ variable }) => variable)).toEqual([name]);
     expect(error.message).toContain(`- ${name} must be `);
+  });
+
+  it('holds the code routes to a floor of 500 ms unless SIGN_IN_ANSWER_FLOOR_MS says 100 to 3000', () => {
+    expect(loadConfiguration(complete).signInAnswerFloorMs).toBe(500);
+    for (const value of ['100', '800', '3000']) {
+      expect(
+        loadConfiguration({ ...complete, SIGN_IN_ANSWER_FLOOR_MS: value }).signInAnswerFloorMs,
+      ).toBe(Number(value));
+    }
   });
 
   it('never repeats a value in the message, because a value may be a credential', () => {

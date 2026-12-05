@@ -79,8 +79,9 @@ export const documentEntries = {
   'site.privacy.item.agreements.holds':
     'Each box you ticked when you joined or agreed to show a profile, the versions you were shown and the time.',
   'site.privacy.item.limitCounts.name': 'counts of sign-in and profile requests',
+  // With the wording of draft-8 for wrong codes (decision 4 of harden-sign-in).
   'site.privacy.item.limitCounts.holds':
-    'A coded form of an email address, an internet address or an account number, the hour the count began and the count. Deleted within a day.',
+    'A coded form of an email address, an internet address or an account number, the count, when it began and when you may try again. Deleted within a day.',
   // A complaint about a profile reaches the contact mailbox (compliance P4).
   'site.privacy.item.contactMessages.holds':
     'Your email address, name and messages between us, and any complaint someone makes about your profile, with its address. Deleted {threadDays} days after the matter is closed.',
@@ -246,9 +247,9 @@ export const versions = {
     adds: ['profiles'],
   },
   privacyNotice: {
-    version: 'draft-8',
+    version: 'draft-9',
     effectiveDate: null,
-    fingerprint: 'c86626a9ec65765843710b8adf7242648da6a08dd216c73f9e38fb5c6d721511',
+    fingerprint: '8b32874e575ab6740b2d7bda27ef0233af85b44ead10970b841290621d73081d',
     kind: 'change',
     whatChanged: entry('site.privacy.changeLog.profiles'),
     agreedWordingChanged: false,

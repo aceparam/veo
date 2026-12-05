@@ -306,12 +306,21 @@ export const inventory = {
     whenAccountDeleted: 'staysUnlinkedForItsPeriod',
   },
   /**
-   * The counts that limit requests (`rate_limit`): a keyed, one-way form of
-   * an email address or a network address, under a key that changes every
-   * day. Never the address itself; never to be called anonymous.
+   * The counts that limit requests (`rate_limit`) and the counts of wrong
+   * codes behind the growing waits (`code_failure`, decision 2 of
+   * `harden-sign-in`): a keyed, one-way form of an email address or a
+   * network address, under a key that changes every day. Never the address
+   * itself; never to be called anonymous. A count of wrong codes also holds
+   * the time it began and when the next try is allowed.
    */
   limitCounts: {
-    holds: ['keyedHashOfEmailAddressOrNetworkAddress', 'hourTheCountBegan', 'count'],
+    holds: [
+      'keyedHashOfEmailAddressOrNetworkAddress',
+      'hourTheCountBegan',
+      'count',
+      'timeTheCountBegan',
+      'whenTheNextTryIsAllowed',
+    ],
     // How often one member saves and reads profiles, counted under a keyed
     // hash of the account identifier (decision 8 of add-member-profiles).
     laterHolds: { profiles: ['keyedHashOfAccountIdentifier'] },

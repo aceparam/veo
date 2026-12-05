@@ -1,7 +1,21 @@
 import { z } from 'zod';
 
-/** How many digits a sign-in code has. The same for signing in, signing up and deleting an account. */
-export const SIGN_IN_CODE_LENGTH = 6;
+/**
+ * How many digits a sign-in code has. The same for signing in, signing up and
+ * deleting an account. Every code the service issues has this many digits.
+ */
+export const SIGN_IN_CODE_LENGTH = 8;
+
+/**
+ * The lengths a code may have in a request. Six is still accepted for apps
+ * built when codes had six digits, so that `/v1` changes only by adding;
+ * none is issued any more, so a six-digit code is refused as not accepted,
+ * like any wrong code. Clients send `SIGN_IN_CODE_LENGTH` digits.
+ */
+export const ACCEPTED_SIGN_IN_CODE_LENGTHS: readonly number[] = [6, SIGN_IN_CODE_LENGTH];
+
+/** The most characters a code may have as typed, spaces and hyphens included. */
+export const SIGN_IN_CODE_MAX_INPUT_LENGTH = 20;
 
 /** How long a code can be used after it was requested. The app counts this down itself. */
 export const SIGN_IN_CODE_LIFETIME_MINUTES = 10;
@@ -65,12 +79,30 @@ export const invitationCodeSchema = z.string().trim().min(1).max(200).meta({
   description: 'An invitation code exactly as it was issued. Its internal form can change.',
 });
 
-/** A code sent by email: six digits. Surrounding spaces are dropped. */
+/**
+ * A code sent by email, as a person typed or pasted it.
+ *
+ * - First the raw text: ASCII digits, spaces and hyphens only, 6 to 20
+ *   characters (`SIGN_IN_CODE_MAX_INPUT_LENGTH`). This is the pattern the
+ *   published document carries. The length is limited before anything is
+ *   dropped, so a hostile request stays small.
+ * - Then the spaces and hyphens are dropped, and what is left must be six or
+ *   eight digits (`ACCEPTED_SIGN_IN_CODE_LENGTHS`). Only `0` to `9` count as
+ *   digits: digits of other scripts are refused, never mapped.
+ *
+ * The parsed value is the digits alone. The app does not use this schema to
+ * judge what a person typed: it asks for exactly `SIGN_IN_CODE_LENGTH`
+ * digits, so it never sends six.
+ */
 export const signInCodeSchema = z
   .string()
-  .trim()
-  .regex(/^[0-9]{6}$/)
-  .meta({ description: 'The six-digit code sent by email.' });
+  .regex(new RegExp(`^[0-9 -]{6,${SIGN_IN_CODE_MAX_INPUT_LENGTH}}$`))
+  .transform((typed) => typed.replace(/[ -]/g, ''))
+  .pipe(z.string().regex(/^(?:[0-9]{6}|[0-9]{8})$/))
+  .meta({
+    description:
+      'The eight-digit code sent by email. Spaces and hyphens are ignored. Six digits are also accepted in the shape of a request, for apps built when codes had six, but no such code is issued any more.',
+  });
 
 /**
  * The version of a document or of a piece of wording, as `GET /v1/config`

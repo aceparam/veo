@@ -15,6 +15,8 @@ import {
   defaultLimitSizes,
   LIMIT_RETENTION_MS,
   LIMIT_WINDOW_MS,
+  LONGEST_WRONG_CODE_WAIT_MS,
+  WRONG_CODE_WINDOW_MS,
 } from '../src/modules/rate-limits/index.ts';
 import {
   earlyPurgeProblem,
@@ -46,6 +48,7 @@ const AGREEMENTS = { age18OrOver: 'v1', emailUse: 'v1', terms: 'v1' };
 const NOTHING = {
   signInCodes: 0,
   rateLimits: 0,
+  wrongCodeCounts: 0,
   sessions: 0,
   invitations: 0,
   accountEvents: 0,
@@ -56,7 +59,7 @@ const NOTHING = {
 beforeAll(() => migrateTestSchema());
 beforeEach(() =>
   db.execute(
-    sql`truncate table sign_in_code, rate_limit, session, agreement, invitation, account_event, closed_account, member cascade`,
+    sql`truncate table sign_in_code, rate_limit, code_failure, session, agreement, invitation, account_event, closed_account, member cascade`,
   ),
 );
 
@@ -99,6 +102,8 @@ describe('how far ahead of its 24 hours a code or a count is deleted', () => {
       codeLifetimeMs: CODE_LIFETIME_MS,
       limitRetentionMs: LIMIT_RETENTION_MS,
       limitWindowMs: LIMIT_WINDOW_MS,
+      wrongCodeWindowMs: WRONG_CODE_WINDOW_MS,
+      longestWrongCodeWaitMs: LONGEST_WRONG_CODE_WAIT_MS,
     };
     // Were a code to be kept for a shorter time than the purge looks ahead,
     // or to work for longer than what is left, the service would not start.
@@ -116,7 +121,73 @@ describe('how far ahead of its 24 hours a code or a count is deleted', () => {
     expect(earlyPurgeProblem({ ...periods, headroomMs: 23 * HOUR })).toContain(
       'A limit count would be deleted while it is still counting',
     );
-    expect(earlyPurgeProblem({ ...periods, headroomMs: 23 * HOUR - 1 })).toBeNull();
+    expect(earlyPurgeProblem({ ...periods, headroomMs: 23 * HOUR - 1 })).toContain(
+      'A count of wrong codes would be deleted',
+    );
+  });
+
+  it('is never so far ahead that a count of wrong codes, or a wait begun in it, would go', () => {
+    // Decision 2 of harden-sign-in: a window of 11 hours and a longest wait
+    // of one hour, which together just fit in the 12 hours before the purge.
+    expect(WRONG_CODE_WINDOW_MS).toBe(11 * HOUR);
+    expect(LONGEST_WRONG_CODE_WAIT_MS).toBe(HOUR);
+    expect(WRONG_CODE_WINDOW_MS + LONGEST_WRONG_CODE_WAIT_MS).toBeLessThanOrEqual(
+      LIMIT_RETENTION_MS - PURGE_HEADROOM_MS,
+    );
+    const periods = {
+      headroomMs: PURGE_HEADROOM_MS,
+      codeRetentionMs: CODE_RETENTION_MS,
+      codeLifetimeMs: CODE_LIFETIME_MS,
+      limitRetentionMs: LIMIT_RETENTION_MS,
+      limitWindowMs: LIMIT_WINDOW_MS,
+      wrongCodeWindowMs: WRONG_CODE_WINDOW_MS,
+      longestWrongCodeWaitMs: LONGEST_WRONG_CODE_WAIT_MS,
+    };
+    expect(earlyPurgeProblem({ ...periods, wrongCodeWindowMs: 11 * HOUR + 1 })).toContain(
+      'A count of wrong codes would be deleted',
+    );
+    expect(earlyPurgeProblem({ ...periods, longestWrongCodeWaitMs: HOUR + 1 })).toContain(
+      'A count of wrong codes would be deleted',
+    );
+    expect(earlyPurgeProblem({ ...periods, headroomMs: 12 * HOUR + 1 })).toContain(
+      'A count of wrong codes would be deleted',
+    );
+    // A window of 24 hours, as first planned, would be cut by the purge.
+    expect(earlyPurgeProblem({ ...periods, wrongCodeWindowMs: DAY })).not.toBeNull();
+  });
+});
+
+describe('a count of wrong codes', () => {
+  async function storeCount(startedAt: Date, nextTryAt: Date | null = null) {
+    await db.execute(
+      sql`insert into code_failure (key, started_at, failures, next_try_at) values (${'k'.repeat(64)}, ${startedAt.toISOString()}::timestamptz, 3, ${nextTryAt?.toISOString() ?? null}::timestamptz)`,
+    );
+  }
+
+  it('is removed 12 hours after it began, by when it began, which is well within its 24, and not before', async () => {
+    await storeCount(T0, after(WRONG_CODE_WINDOW_MS - MINUTE + LONGEST_WRONG_CODE_WAIT_MS));
+    expect(await purgeStaleData(db, after(12 * HOUR - 1))).toEqual(NOTHING);
+    expect(await count('code_failure')).toBe(1);
+    expect(await purgeStaleData(db, after(12 * HOUR))).toEqual({ ...NOTHING, wrongCodeCounts: 1 });
+    expect(await count('code_failure')).toBe(0);
+  });
+
+  it('is removed by data:purge too, which says how many', async () => {
+    await storeCount(T0);
+    const printed: string[] = [];
+    const exitCode = await runOperatorCommand(['data:purge'], {
+      db,
+      clock: () => after(12 * HOUR),
+      memberAppUrl: null,
+      ask: () => Promise.resolve(null),
+      interactive: false,
+      invitationsForTheFounderOnly: false,
+      notices: null,
+      print: (line) => printed.push(line),
+      complain: (line) => printed.push(`error: ${line}`),
+    });
+    expect(exitCode).toBe(0);
+    expect(printed).toContain('  counts of wrong codes: 1');
   });
 });
 

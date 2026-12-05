@@ -11,8 +11,8 @@ import { SIGN_IN_CODE_LENGTH } from '@app/contract';
 // - An invitation code or a session secret is 32 random bytes. Only its
 //   SHA-256 hash is stored. A plain hash is enough because the value is long
 //   and random: there is nothing to guess.
-// - A sign-in code is six digits, so a plain hash could be reversed by trying
-//   all million codes. It is stored as an HMAC keyed with the server secret,
+// - A sign-in code is eight digits, so a plain hash could be reversed by
+//   trying all hundred million codes. It is stored as an HMAC keyed with the server secret,
 //   over the purpose, the address and the code, so a stored value is useless
 //   without the key and a code cannot be replayed for another address or
 //   another purpose.
@@ -47,8 +47,8 @@ export function hashSecret(secret: string): string {
 }
 
 /**
- * A new sign-in code: six decimal digits, every code from 000000 to 999999
- * equally likely. `randomInt` draws from the secure generator and discards
+ * A new sign-in code: `SIGN_IN_CODE_LENGTH` (eight) decimal digits, every
+ * code from 00000000 to 99999999 equally likely. `randomInt` draws from the secure generator and discards
  * the values that would favour some results, so there is no bias from a
  * remainder.
  */

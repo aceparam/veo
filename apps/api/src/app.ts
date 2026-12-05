@@ -1,5 +1,5 @@
 import type { RouteDefinition, RouteName } from '@app/contract';
-import { FEATURE_PROFILES, routes, segmenterGraphemeCounter } from '@app/contract';
+import { FEATURE_PROFILES, routeKey, routes, segmenterGraphemeCounter } from '@app/contract';
 import { createTranslator } from '@app/i18n';
 import type { DocumentHistory } from '@app/i18n/documents';
 import { PROFILES_ON } from '@app/i18n/documents';
@@ -42,6 +42,8 @@ import {
   createVerifySignInCodeHandler,
 } from './modules/sign-in/index.ts';
 import type { SignedInHandler } from './modules/signed-in/index.ts';
+import type { Sleep } from './modules/answer-floor/index.ts';
+import { answerNoSoonerThan } from './modules/answer-floor/index.ts';
 import {
   createSignOutHandler,
   limitPerMember,
@@ -94,6 +96,13 @@ export interface AppDependencies {
   readonly profilesOn?: boolean;
   /** The versions of the documents. The catalogue's unless a test gives its own. */
   readonly documentHistory?: DocumentHistory;
+  /**
+   * The time before which the routes that request or verify a code, or
+   * confirm a deletion, give no answer (`answerNoSoonerThan`). The service
+   * runs with `SIGN_IN_ANSWER_FLOOR_MS`; left out, as in most tests, they
+   * answer at once.
+   */
+  readonly answerFloor?: { readonly floorMs: number; readonly sleep?: Sleep };
 }
 
 export type App = Hono<AppEnv>;
@@ -196,6 +205,21 @@ export function createApp(dependencies: AppDependencies): App {
   // route belongs in is decided by the contract's session rule, through the
   // types: a route that needs a session cannot be put with the open routes,
   // and TypeScript refuses to compile until every route is in its table.
+  /** Holds a route's answers until the floor has passed: see `answerNoSoonerThan`. */
+  const floored = <Rest extends unknown[]>(
+    name: RouteName,
+    handler: (c: AppContext, ...rest: Rest) => Response | Promise<Response>,
+  ) =>
+    answerNoSoonerThan(
+      {
+        floorMs: dependencies.answerFloor?.floorMs ?? 0,
+        route: routeKey(routes[name]),
+        logger,
+        ...(dependencies.answerFloor?.sleep ? { sleep: dependencies.answerFloor.sleep } : {}),
+      },
+      handler,
+    );
+
   const openRoutes: Record<OpenRouteName, RouteHandler> = {
     health: healthHandler,
     readiness: createReadinessHandler(dependencies.database, dependencies.lastPurgeAt),
@@ -205,11 +229,14 @@ export function createApp(dependencies: AppDependencies): App {
       featureFlags: { ...configuration.featureFlags, [FEATURE_PROFILES]: profilesOn },
     }),
     checkInvitation: createCheckInvitationHandler({ db, clock, limiter }),
-    requestSignInCode: createRequestSignInCodeHandler({
-      ...codes,
-      documents: configuration.documents,
-    }),
-    verifySignInCode: createVerifySignInCodeHandler({ db, clock, limiter, limits, logger, key }),
+    requestSignInCode: floored(
+      'requestSignInCode',
+      createRequestSignInCodeHandler({ ...codes, documents: configuration.documents }),
+    ),
+    verifySignInCode: floored(
+      'verifySignInCode',
+      createVerifySignInCodeHandler({ db, clock, limiter, limits, logger, key }),
+    ),
   };
   // Profiles (add-member-profiles): after the session, the switch, then the
   // member's hourly allowance, then the handler. A member's own profile can
@@ -230,7 +257,10 @@ export function createApp(dependencies: AppDependencies): App {
     signOut: createSignOutHandler({ db, clock }),
     account: createAccountHandler({ db }),
     requestAccountDeletionCode: createDeletionCodeHandler(codes),
-    deleteAccount: createDeleteAccountHandler({ db, clock, limits, logger, key }),
+    deleteAccount: floored(
+      'deleteAccount',
+      createDeleteAccountHandler({ db, clock, limiter, limits, logger, key }),
+    ),
     profile: limitPerMember(limiter, 'profile_read', profilesOn)(createOwnProfileHandler(profiles)),
     saveProfile: profilesFeature(saves(createSaveProfileHandler(profiles))),
     deleteProfile: createDeleteProfileHandler(profiles),

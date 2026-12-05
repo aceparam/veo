@@ -6,6 +6,7 @@ import { fillPath, routes } from '@app/contract';
 import { createInvitations } from '../../src/modules/invitations/index.ts';
 import type { EmailMessage } from '../../src/modules/sign-in/index.ts';
 import type { TestApp } from './app.ts';
+import { codeInText } from './codes.ts';
 import {
   CURRENT_AGREEMENTS,
   identifiedAs,
@@ -83,11 +84,10 @@ export async function invite(testApp: TestApp, label?: string): Promise<string> 
   return code;
 }
 
-/** The six digits in an email. */
+/** The code in an email: its one number of `SIGN_IN_CODE_LENGTH` digits. Throws if there is none. */
 export function codeIn(message: EmailMessage | undefined): string {
-  const code = /\b(\d{6})\b/.exec(message?.text ?? '')?.[1];
-  if (!code) throw new Error('the email holds no code');
-  return code;
+  if (!message) throw new Error('there is no email');
+  return codeInText(message.text);
 }
 
 /** The emails sent to an address so far, oldest first. */

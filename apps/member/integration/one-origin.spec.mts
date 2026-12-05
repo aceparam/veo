@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
-import { CLIENT_PLATFORM_HEADER, CLIENT_VERSION_HEADER } from '@app/contract';
+import { CLIENT_PLATFORM_HEADER, CLIENT_VERSION_HEADER, SIGN_IN_CODE_LENGTH } from '@app/contract';
 import { en } from '@app/i18n';
 import { documentPageMeta, documentVersions } from '@app/i18n/documents';
 import { companies, deploymentFacts, emailSenderCompanies } from '@app/i18n/facts';
@@ -25,6 +25,7 @@ import { REAL_UNKNOWN_PORT, serveEmptyPage, stopServer } from '../scripts/lib/re
 import type { Stack } from './journey.mts';
 import {
   addressIsTreatedAsAnyOther,
+  codeNumbers,
   collectApiAnswers,
   createInvitationStep,
   deleteAccountStep,
@@ -309,7 +310,9 @@ test.describe('the member web app on one origin, as it is deployed', () => {
       // The wrong code, then the right one: each carried its code in a body.
       expect(deletions).toHaveLength(2);
       for (const request of deletions) {
-        expect(request.postDataJSON()).toEqual({ code: expect.stringMatching(/^\d{6}$/) });
+        expect(request.postDataJSON()).toEqual({
+          code: expect.stringMatching(new RegExp(`^[0-9]{${SIGN_IN_CODE_LENGTH}}$`)),
+        });
       }
       const statuses = await Promise.all(
         deletions.map(async (request) => (await request.response())?.status()),
@@ -447,7 +450,7 @@ test.describe('the member web app on one origin, as it is deployed', () => {
       await page.reload();
       await expect(page.getByTestId('home-screen')).toBeVisible();
       await expect(page.getByText(t('member.home.signedInAs', { email: address }))).toBeVisible();
-      expect((await emailNumber(stack, address, 2)).text).toMatch(/(?<!\d)\d{6}(?!\d)/);
+      expect((await emailNumber(stack, address, 2)).text).toMatch(codeNumbers());
     });
   });
 
