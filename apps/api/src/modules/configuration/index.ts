@@ -9,6 +9,11 @@ import {
 import { isCatalogueProductName, PRODUCT_NAME_RULE, productNameProblem } from '@app/i18n';
 import { z } from 'zod';
 
+import {
+  DEFAULT_SIGN_IN_ANSWER_FLOOR_MS,
+  SIGN_IN_ANSWER_FLOOR_MAX_MS,
+  SIGN_IN_ANSWER_FLOOR_MIN_MS,
+} from '../answer-floor/index.ts';
 import { PLACEHOLDER_SIGN_IN_CODE_KEY, SIGN_IN_CODE_KEY_MIN_LENGTH } from '../secrets/index.ts';
 
 /**
@@ -90,6 +95,13 @@ export interface Configuration {
    * container image listens on every address and sends real email.
    */
   readonly profilesOnForLocalTests: boolean;
+  /**
+   * How long, in milliseconds, the routes that request or verify a code, or
+   * confirm a deletion, take at the least to answer (decision 3 of
+   * `harden-sign-in`). `SIGN_IN_ANSWER_FLOOR_MS`, from 100 to 3000; 500
+   * when it is not set.
+   */
+  readonly signInAnswerFloorMs: number;
 }
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -288,6 +300,19 @@ const environmentSchema = z.object({
   DOCUMENT_PRIVACY_NOTICE_VERSION: documentVersion().optional(),
   DOCUMENT_PRIVACY_NOTICE_URL: documentAddress().optional(),
   DOCUMENT_AGE_DECLARATION_VERSION: documentVersion().optional(),
+  SIGN_IN_ANSWER_FLOOR_MS: z
+    .string()
+    .refine(
+      (value) =>
+        /^[1-9]\d{2,3}$/.test(value) &&
+        Number(value) >= SIGN_IN_ANSWER_FLOOR_MIN_MS &&
+        Number(value) <= SIGN_IN_ANSWER_FLOOR_MAX_MS,
+      {
+        error: `must be a whole number of milliseconds from ${SIGN_IN_ANSWER_FLOOR_MIN_MS} to ${SIGN_IN_ANSWER_FLOOR_MAX_MS}`,
+      },
+    )
+    .transform(Number)
+    .optional(),
   // Test-only: see `Configuration.profilesOnForLocalTests`.
   PROFILES_ON_FOR_LOCAL_TESTS: z
     .enum(['yes', 'no'], { error: 'must be "yes" or "no", and is for tests on this machine only' })
@@ -549,6 +574,7 @@ export function loadConfiguration(environment: Environment): Configuration {
     productName: values.PRODUCT_NAME ?? null,
     documents: documentsOf(values),
     profilesOnForLocalTests: values.PROFILES_ON_FOR_LOCAL_TESTS === 'yes',
+    signInAnswerFloorMs: values.SIGN_IN_ANSWER_FLOOR_MS ?? DEFAULT_SIGN_IN_ANSWER_FLOOR_MS,
   };
 }
 

@@ -206,6 +206,8 @@ export interface TestAppOptions {
   readonly profilesOn?: boolean;
   /** Replaces the versions of the documents the profile agreement is checked against. */
   readonly documentHistory?: AppDependencies['documentHistory'];
+  /** The floor the code routes answer no sooner than. Default: none, so they answer at once. */
+  readonly answerFloor?: AppDependencies['answerFloor'];
 }
 
 export function createTestApp(options: TestAppOptions = {}): TestApp {
@@ -249,6 +251,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
       : { emailSendTimeoutMs: options.emailSendTimeoutMs }),
     ...(options.profilesOn === undefined ? {} : { profilesOn: options.profilesOn }),
     ...(options.documentHistory === undefined ? {} : { documentHistory: options.documentHistory }),
+    ...(options.answerFloor === undefined ? {} : { answerFloor: options.answerFloor }),
   };
 
   const app = createApp(dependencies);

@@ -112,6 +112,9 @@ const app = createApp({
   profilesOn,
   clock: systemClock,
   limits: defaultLimitSizes,
+  // The routes that request or verify a code, or confirm a deletion, answer
+  // no sooner than this (decision 3 of harden-sign-in).
+  answerFloor: { floorMs: configuration.signInAnswerFloorMs },
   // The address of the client as the host reports it. With no header
   // configured, which is only allowed with the development sender on this
   // machine alone, every caller is counted together.
