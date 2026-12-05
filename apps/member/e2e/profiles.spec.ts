@@ -420,7 +420,7 @@ test.describe('the members list', () => {
       expect(step, `screenfuls scrolled; last at the display: ${shown.join(', ')}`).toBeLessThan(
         200,
       );
-      const passed = shown.every((name) => Number(name.replace('Member ', '')) > 200);
+      const passed = shown.every((name) => Number(name?.replace('Member ', '')) > 200);
       await scroller.evaluate(
         (element, up) => element.scrollBy(0, element.clientHeight * (up ? -0.4 : 0.8)),
         passed,
