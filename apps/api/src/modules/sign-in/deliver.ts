@@ -25,7 +25,7 @@ export function refuseUnstorableAddress(email: string): void {
 
 /** A code that was just generated, with the form in which it would be stored for each purpose. */
 export interface FreshCode {
-  /** The six digits. They go into the email and nowhere else. */
+  /** The eight digits. They go into the email and nowhere else. */
   readonly code: string;
   readonly hmac: Readonly<Record<CodePurpose, string>>;
 }
