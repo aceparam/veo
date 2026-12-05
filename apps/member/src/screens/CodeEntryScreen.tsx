@@ -49,8 +49,8 @@ function digitsOf(text: string): string {
 
 /**
  * Whether what was typed is a whole code: exactly `SIGN_IN_CODE_LENGTH`
- * digits. Not the wire schema, which also takes the six-digit codes of a
- * version gone back to, and spaces and hyphens: codes sent now have eight.
+ * digits. Not the wire schema, which also takes six digits, for apps built
+ * when codes had six, and spaces and hyphens: every code sent has eight.
  */
 function isWholeCode(text: string): boolean {
   return text.length === SIGN_IN_CODE_LENGTH && /^[0-9]+$/.test(text);

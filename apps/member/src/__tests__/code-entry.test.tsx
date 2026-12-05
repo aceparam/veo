@@ -198,8 +198,8 @@ describe(`the code entry screen on ${testPlatform}`, () => {
   });
 
   describe('with fewer than eight digits', () => {
-    // Six digits too: the API still takes a six-digit code from a version
-    // gone back to, but every code sent now has eight.
+    // Six digits too: the API still takes six in a request, for apps built
+    // when codes had six, but every code sent now has eight.
     it.each(['', '1234567', '123456'])(
       'says what to enter and asks the API nothing: %p',
       async (typed) => {

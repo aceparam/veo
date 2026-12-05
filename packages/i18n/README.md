@@ -255,7 +255,7 @@ their renderer and are listed there too, not in the table below.
 | `{minutes}`        | `member.error.tooManyRequests.many`                                                                                 | The wait in whole minutes, rounded up from `retryAfterSeconds`. Use `.one` for 1 and `.later` when no wait was given. |
 | `{date}`           | `member.account.joined`, `member.account.agreements.when`                                                           | The date, written out for the person's locale.                                                                        |
 | `{version}`        | `member.account.agreements.when`                                                                                    | The version of what was agreed to, from the account.                                                                  |
-| `{code}`           | `email.signIn.code`, `email.deleteAccount.code`                                                                     | The six-digit code. It appears in no other entry, and in no subject.                                                  |
+| `{code}`           | `email.signIn.code`, `email.deleteAccount.code`                                                                     | The eight-digit code. It appears in no other entry, and in no subject.                                                |
 
 ### Rules the sign-in wording follows
 
