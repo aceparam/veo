@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { setMemberStatus, findMemberByEmail } from '../src/modules/accounts/index.ts';
-import { waitAfter } from '../src/modules/rate-limits/index.ts';
+import { waitAfter, WRONG_CODE_WINDOW_MS } from '../src/modules/rate-limits/index.ts';
 import type { TestApp } from './support/app.ts';
 import { createTestApp, TEST_START_TIME } from './support/app.ts';
 import { codeOtherThan } from './support/codes.ts';
@@ -13,7 +13,7 @@ import { call, deletionCode, latestCode, newEmail, requestCode, signUp } from '.
 import { runCommand } from './support/operator.ts';
 
 // Decision 2 of harden-sign-in: after three wrong codes for one address
-// within 11 hours, each further attempt waits one minute, then twice as long
+// within 11 hours less a minute, each further attempt waits one minute, then twice as long
 // after each further wrong code, at most an hour. Codes to sign in and codes
 // to delete an account are counted apart, and in the same way whether or not
 // the address has an account or a code waiting.
@@ -199,25 +199,26 @@ describe('the waits after wrong codes', () => {
     expect(await storedCounts()).toHaveLength(2);
   });
 
-  it('count within 11 hours: a count that began 11 hours ago starts again', async () => {
+  it('count within 11 hours less a minute: a count that began that long ago starts again', async () => {
+    expect(WRONG_CODE_WINDOW_MS).toBe(11 * HOUR - MINUTE);
     const testApp = createTestApp();
     const email = newEmail();
     await verify(testApp, email, NEVER_SENT);
     await verify(testApp, email, NEVER_SENT);
 
-    // A moment before 11 hours, the third wrong code starts a wait.
-    testApp.clock.set(at(11 * HOUR - SECOND));
+    // A moment before the window is over, the third wrong code starts a wait.
+    testApp.clock.set(at(WRONG_CODE_WINDOW_MS - SECOND));
     expect(await answer(await verify(testApp, email, NEVER_SENT))).toEqual(NOT_ACCEPTED);
     expect(await answer(await verify(testApp, email, NEVER_SENT))).toMatchObject({
       status: 429,
     });
 
-    // Another address: two wrong codes, then 11 hours: the count starts again.
+    // Another address: two wrong codes, then the window: the count starts again.
     const other = newEmail();
     testApp.clock.set(at(0));
     await verify(testApp, other, NEVER_SENT);
     await verify(testApp, other, NEVER_SENT);
-    testApp.clock.set(at(11 * HOUR));
+    testApp.clock.set(at(WRONG_CODE_WINDOW_MS));
     for (let attempt = 0; attempt < 3; attempt += 1) {
       expect(await answer(await verify(testApp, other, NEVER_SENT))).toEqual(NOT_ACCEPTED);
     }
@@ -308,7 +309,7 @@ describe('what the waits store and log', () => {
     expect(new Date(String(row?.next_try_at)).toISOString()).toBe(at(MINUTE).toISOString());
   });
 
-  it('log a line when a wait starts, naming the route and the group and nothing about the address or the code', async () => {
+  it('log a line when a wrong code sets a wait, naming the route and the group and nothing about the address or the code', async () => {
     const testApp = createTestApp();
     const member = await signUp(testApp);
     const email = member.email;
@@ -322,18 +323,18 @@ describe('what the waits store and log', () => {
         body: { code: codeOtherThan(code) },
       });
     }
-    const waits = testApp.logEntries().filter((entry) => entry.event === 'wrong_code_wait_started');
+    const waits = testApp.logEntries().filter((entry) => entry.event === 'wrong_code_wait_set');
     expect(waits.map(({ level, event, route, group }) => ({ level, event, route, group }))).toEqual(
       [
         {
           level: 'info',
-          event: 'wrong_code_wait_started',
+          event: 'wrong_code_wait_set',
           route: 'POST /v1/sign-in/sessions',
           group: 'sign_in',
         },
         {
           level: 'info',
-          event: 'wrong_code_wait_started',
+          event: 'wrong_code_wait_set',
           route: 'DELETE /v1/account',
           group: 'delete_account',
         },
@@ -347,15 +348,33 @@ describe('what the waits store and log', () => {
     }
   });
 
+  it('log a line for each wrong code that sets a wait, the first and each longer one after it', async () => {
+    const testApp = createTestApp();
+    const email = newEmail();
+    const lines = () =>
+      testApp.logEntries().filter((entry) => entry.event === 'wrong_code_wait_set').length;
+    await verify(testApp, email, NEVER_SENT);
+    await verify(testApp, email, NEVER_SENT);
+    expect(lines()).toBe(0);
+    await verify(testApp, email, NEVER_SENT);
+    expect(lines()).toBe(1);
+    // A try during the wait is refused and sets nothing.
+    expect(await answer(await verify(testApp, email, NEVER_SENT))).toMatchObject({ status: 429 });
+    expect(lines()).toBe(1);
+    // Once it is over, the fourth wrong code sets a wait of two minutes, and a line.
+    testApp.clock.set(at(MINUTE));
+    expect(await answer(await verify(testApp, email, NEVER_SENT))).toEqual(NOT_ACCEPTED);
+    expect(lines()).toBe(2);
+    expect(await answer(await verify(testApp, email, NEVER_SENT))).toEqual(waitOf(120));
+  });
+
   it('log no wait when the third code is the right one', async () => {
     const testApp = createTestApp();
     const { member, code } = await memberWithCode(testApp);
     await verify(testApp, member.email, codeOtherThan(code));
     await verify(testApp, member.email, codeOtherThan(code));
     expect(await answer(await verify(testApp, member.email, code))).toEqual({ status: 200 });
-    expect(testApp.logEntries().some((entry) => entry.event === 'wrong_code_wait_started')).toBe(
-      false,
-    );
+    expect(testApp.logEntries().some((entry) => entry.event === 'wrong_code_wait_set')).toBe(false);
   });
 });
 

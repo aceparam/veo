@@ -92,7 +92,7 @@ stop working.
   numeric keyboard would be lost.
 - **Ten digits:** longer than people copy comfortably.
 
-### 2. Growing waits, counted first, in a window of 11 hours
+### 2. Growing waits, counted first, in a window of 11 hours less a minute
 
 **Where the waits are stored.** A new table, `code_failure`, owned by
 `modules/rate-limits`, with these columns:
@@ -119,7 +119,7 @@ key that changes every day stays true.
   - **When it returns no row**, a plain select reads `next_try_at`, and the
     attempt is refused with `too_many_requests` and the seconds left. The
     code is not compared.
-  - **When the window is over**, a row whose `started_at` is 11 hours old
+  - **When the window is over**, a row whose `started_at` is 11 hours less a minute old
     or more starts again from this attempt.
 - `clearWrongCodes(tx, group, email)`: deletes the row inside the
   transaction of the session or the deletion. Only a correct code that also
@@ -137,10 +137,11 @@ key that changes every day stays true.
 **Unknown addresses.** An address with no account and no code gets a row in
 exactly the same way.
 
-**The window and the purge.** The window is 11 hours, so that the existing
-purge (12 hours) never removes a count that is still counting.
-`earlyPurgeProblem` is extended to require that the window plus the
-longest wait fits within the retention period less the headroom. Every row
+**The window and the purge.** The window is 11 hours less a minute, so that
+the existing purge (12 hours) never removes a count that is still counting.
+`earlyPurgeProblem` requires that the window, the longest wait and the
+minute `next_try_at` is rounded up by fit within the retention period less
+the headroom. Every row
 is gone within 24 hours, as the notice says.
 
 **The guess budget.** In one window an attacker gets 3 free attempts, then
@@ -149,7 +150,8 @@ attempts. With the window starting again, that is about 40 a day against
 one address, compared with 600 today. Across 10^8 codes, a year at that
 rate has a chance of about 1 in 6,500.
 
-**Seeing an attack.** When a wait starts, a log line names the route and
+**Seeing an attack.** Each wrong code that sets a wait writes a log line,
+`wrong_code_wait_set`, that names the route and
 the group, and nothing about the address.
 
 **Clearing by hand.** The operator command `waits:clear-all` deletes every
@@ -408,3 +410,40 @@ design did not match the deployment. Both were decided by Claude.
 - *The slowest normal answer measured here without the floor:* 13.2 ms (40
   runs of each of 8 outcomes, local Postgres). It is not yet measured
   against the real database over TLS.
+
+**Security review of the finished diff, 2026-12-05 (task 2.5).**
+
+The `security-engineer` read the diff and ran seven API test files: 193
+passed. It found no must-fix.
+
+What it confirmed:
+
+- **Counting:** the atomic count cannot be raced past three. Clearing
+  happens only on full success, on both routes. Unknown addresses are
+  counted alike.
+- **The floor:** it sends only shape refusals and 429s at once, holds
+  thrown errors, and handles timers that fire early.
+- **The code schema:** it opens no bypass.
+- **The two server scripts:** `waits:clear-all` and its branch in
+  `deploy/server/operator` take no new input into a root shell and give the
+  operator no signing key. The `diagnose` line is a read-only count.
+- **Personal data:** no address, code or secret is in a log line or a
+  stored row.
+
+What it raised:
+
+- *Should-fix:* the test that pins request patterns looks only at schemas
+  named `...Request`, while the contract check lowers every request-pattern
+  change to info.
+  - *Decided:* the test walks every request body.
+- *Should-fix:* the purge check allows no slack for `next_try_at` being
+  rounded up to the minute.
+  - *Decided:* the check includes the rounding.
+- *Note:* the log line about a wait is written for every counted wrong code
+  from the third on, not only when a wait first starts.
+  - *Decided:* the name and the runbook say what it is.
+- *Note:* the floor still needs measuring against the real database. This
+  stays open until `pilot-diagnose` shows the count of late answers on the
+  server.
+
+The three fixes are made in a follow-up commit after the merge.

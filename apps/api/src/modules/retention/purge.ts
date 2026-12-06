@@ -9,6 +9,7 @@ import {
   LONGEST_WRONG_CODE_WAIT_MS,
   purgeRateLimits,
   purgeWrongCodeCounts,
+  WRONG_CODE_WAIT_ROUNDING_MS,
   WRONG_CODE_WINDOW_MS,
 } from '../rate-limits/index.ts';
 import { purgeSessions } from '../sessions/index.ts';
@@ -72,6 +73,7 @@ export function earlyPurgeProblem(
     limitWindowMs: LIMIT_WINDOW_MS,
     wrongCodeWindowMs: WRONG_CODE_WINDOW_MS,
     longestWrongCodeWaitMs: LONGEST_WRONG_CODE_WAIT_MS,
+    wrongCodeWaitRoundingMs: WRONG_CODE_WAIT_ROUNDING_MS,
   },
 ): string | null {
   if (periods.codeRetentionMs - periods.headroomMs <= periods.codeLifetimeMs) {
@@ -80,13 +82,14 @@ export function earlyPurgeProblem(
   if (periods.limitRetentionMs - periods.headroomMs <= periods.limitWindowMs) {
     return 'A limit count would be deleted while it is still counting: the purge runs too seldom for the time a count may stay stored.';
   }
-  // A wait begun at the end of the window still holds after it, so the
-  // window and the longest wait must both be over before a row is deleted.
+  // A wait begun at the end of the window still holds after it, and its end
+  // is rounded up to the whole minute, so the window, the longest wait and
+  // that minute must all be over before a row is deleted.
   if (
-    periods.wrongCodeWindowMs + periods.longestWrongCodeWaitMs >
+    periods.wrongCodeWindowMs + periods.longestWrongCodeWaitMs + periods.wrongCodeWaitRoundingMs >
     periods.limitRetentionMs - periods.headroomMs
   ) {
-    return 'A count of wrong codes would be deleted while it, or a wait begun in it, still holds: its window and longest wait do not fit within the time a count may stay stored, less the purge headroom.';
+    return 'A count of wrong codes would be deleted while it, or a wait begun in it, still holds: its window, longest wait and the minute a wait is rounded up by do not fit within the time a count may stay stored, less the purge headroom.';
   }
   return null;
 }

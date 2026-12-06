@@ -29,9 +29,10 @@ export const rateLimit = pgTable(
  *
  * - `key` is a keyed hash of the group and the address, under the daily key
  *   of the day the count began. The address itself is never stored.
- * - `started_at` is when the count began. It runs for 11 hours, and the row
- *   is deleted by it within 24 hours: the purge removes one once it is 12
- *   hours old, after its window and the longest wait are over.
+ * - `started_at` is when the count began. It runs for 11 hours less a
+ *   minute, and the row is deleted by it within 24 hours: the purge removes
+ *   one once it is 12 hours old, after its window, the longest wait and the
+ *   minute a wait is rounded up by are over.
  * - `failures` is how many codes were tried and not cleared.
  * - `next_try_at` is when the next try is allowed, rounded up to the whole
  *   minute; empty until the third wrong code.

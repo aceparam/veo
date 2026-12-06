@@ -564,21 +564,22 @@ count away again, so what is left counts wrong codes. After the third wrong
 code, the address waits 1 minute before the next try; each wrong code after that doubles the wait, up to 60 minutes. A
 wait ends on the whole minute. During it, a try of that kind for that
 address is answered 429 `too_many_requests` with the seconds left, whatever
-the code, before any code is looked at. A count runs for 11 hours from its
-first wrong code; a correct code ends it at once, in the same transaction as
+the code, before any code is looked at. A count runs for 11 hours less a
+minute from its first wrong code; a correct code ends it at once, in the same transaction as
 the sign-in or the deletion. One statement counts and decides, so tries
 sent together cannot slip past it.
 
 The count is stored under the same daily keyed hash as the other counts, of
-the day the count began; a lookup tries today's key and yesterday's. When a
-wait starts, one line names the route and the group and nothing about the
-address:
+the day the count began; a lookup tries today's key and yesterday's. Each
+wrong code that sets a wait (the third in a count, and each one after it,
+which sets a longer one) writes one line naming the route and the group and
+nothing about the address:
 
 ```json
 {
   "level": "info",
   "time": "…",
-  "event": "wrong_code_wait_started",
+  "event": "wrong_code_wait_set",
   "route": "POST /v1/sign-in/sessions",
   "group": "sign_in"
 }
@@ -696,8 +697,9 @@ mean what they say: gone within that many hours.
   midnight (UTC). Neither row is read again after that. The service refuses
   to start if the numbers are ever changed so that a code that still works,
   or a count that is still running, would be deleted (`earlyPurgeProblem`).
-  A count of wrong codes runs for 11 hours and its last wait for at most one
-  more, so it is never deleted while it can still make anyone wait.
+  A count of wrong codes runs for 11 hours less a minute, and its last wait
+  for at most one hour more, ending on the whole minute after that, so it
+  is never deleted while it can still make anyone wait.
 - A service that is not running purges nothing. A row can pass 24 hours
   only if the service is down, or its purges fail, for more than six hours;
   the first purge after it starts, five seconds in, removes it.

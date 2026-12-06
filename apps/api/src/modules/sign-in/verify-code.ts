@@ -75,8 +75,9 @@ const refusalMessage: Record<Refusal, string> = {
  *
  * Before the code is looked at, the attempt is counted against the address
  * as if it will be wrong (decision 2 of `harden-sign-in`): after three wrong
- * codes within 11 hours each further attempt waits, and one made during a
- * wait is refused with `too_many_requests` and neither compared nor counted.
+ * codes within 11 hours less a minute, each further attempt waits, and one
+ * made during a wait is refused with `too_many_requests` and neither
+ * compared nor counted.
  * The count is kept the same way whatever the address. Only a correct code
  * that passes every check clears it, in the transaction that starts the
  * session; a code that matched and is refused for another reason still
@@ -111,10 +112,10 @@ export function createVerifySignInCodeHandler(options: VerifyCodeOptions) {
 
     const wrongCodes = await options.limiter.countWrongCode('sign_in', email);
     if (!wrongCodes.allowed) return sendTooManyRequests(c, wrongCodes.retryAfterSeconds);
-    /** Says, naming only the route and the group, that a wrong code started a wait. */
+    /** Says, naming only the route and the group, that a wrong code set a wait. */
     const noteWait = () => {
-      if (wrongCodes.waitStarted) {
-        options.logger.info('wrong_code_wait_started', { route: ROUTE, group: 'sign_in' });
+      if (wrongCodes.waitSet) {
+        options.logger.info('wrong_code_wait_set', { route: ROUTE, group: 'sign_in' });
       }
     };
 

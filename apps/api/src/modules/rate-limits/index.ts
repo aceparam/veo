@@ -59,17 +59,24 @@ export const LIMIT_RETENTION_MS = LIMIT_COUNT_RETENTION_HOURS * 60 * 60 * 1000;
 
 /**
  * How long a count of wrong codes runs (decision 2 of `harden-sign-in`).
- * Eleven hours, so that the window and the longest wait together are over
- * before the purge, which removes a row once it is 12 hours old, can reach
- * it (`earlyPurgeProblem` in the retention module holds this).
+ * Eleven hours less a minute, so that the window, the longest wait and the
+ * minute a wait's end is rounded up by are all over before the purge,
+ * which removes a row once it is 12 hours old, can reach it
+ * (`earlyPurgeProblem` in the retention module holds this).
  */
-export const WRONG_CODE_WINDOW_MS = 11 * 60 * 60 * 1000;
+export const WRONG_CODE_WINDOW_MS = 11 * 60 * 60 * 1000 - 60 * 1000;
 
 /** The first wait, after the third wrong code. Each further wrong code doubles it. */
 export const FIRST_WRONG_CODE_WAIT_MS = 60 * 1000;
 
 /** The longest wait. */
 export const LONGEST_WRONG_CODE_WAIT_MS = 60 * 60 * 1000;
+
+/**
+ * What a wait's end is rounded up to (`next_try_at` falls on the whole
+ * minute), and so the most a wait can run past its length.
+ */
+export const WRONG_CODE_WAIT_ROUNDING_MS = 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FIRST_WAIT_MINUTES = FIRST_WRONG_CODE_WAIT_MS / 60_000;
@@ -87,7 +94,9 @@ export function waitAfter(failures: number, free: number, now: Date): Date | nul
   if (failures < free) return null;
   const doublings = Math.min(failures - free, MAX_DOUBLINGS);
   const waitMs = Math.min(LONGEST_WRONG_CODE_WAIT_MS, FIRST_WRONG_CODE_WAIT_MS * 2 ** doublings);
-  return new Date(Math.ceil((now.getTime() + waitMs) / 60_000) * 60_000);
+  return new Date(
+    Math.ceil((now.getTime() + waitMs) / WRONG_CODE_WAIT_ROUNDING_MS) * WRONG_CODE_WAIT_ROUNDING_MS,
+  );
 }
 
 /**
@@ -248,8 +257,11 @@ export type WrongCodeDecision =
   | {
       /** The attempt was counted as if it will fail, and the code may be compared. */
       readonly allowed: true;
-      /** Whether counting it started a wait, which is worth a log line. */
-      readonly waitStarted: boolean;
+      /**
+       * Whether counting it set a wait: the third wrong code in a count and
+       * each one after it does, each setting a longer one. Worth a log line.
+       */
+      readonly waitSet: boolean;
     }
   | {
       /** A wait is under way: the code must be neither compared nor counted. */
@@ -391,7 +403,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
       })
       .returning({ failures: codeFailure.failures, nextTryAt: codeFailure.nextTryAt });
 
-    if (row) return { allowed: true, waitStarted: row.failures >= free };
+    if (row) return { allowed: true, waitSet: row.failures >= free };
 
     const [waiting] = await db
       .select({ nextTryAt: codeFailure.nextTryAt })

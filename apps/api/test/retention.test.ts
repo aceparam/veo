@@ -16,6 +16,7 @@ import {
   LIMIT_RETENTION_MS,
   LIMIT_WINDOW_MS,
   LONGEST_WRONG_CODE_WAIT_MS,
+  WRONG_CODE_WAIT_ROUNDING_MS,
   WRONG_CODE_WINDOW_MS,
 } from '../src/modules/rate-limits/index.ts';
 import {
@@ -104,6 +105,7 @@ describe('how far ahead of its 24 hours a code or a count is deleted', () => {
       limitWindowMs: LIMIT_WINDOW_MS,
       wrongCodeWindowMs: WRONG_CODE_WINDOW_MS,
       longestWrongCodeWaitMs: LONGEST_WRONG_CODE_WAIT_MS,
+      wrongCodeWaitRoundingMs: WRONG_CODE_WAIT_ROUNDING_MS,
     };
     // Were a code to be kept for a shorter time than the purge looks ahead,
     // or to work for longer than what is left, the service would not start.
@@ -127,13 +129,15 @@ describe('how far ahead of its 24 hours a code or a count is deleted', () => {
   });
 
   it('is never so far ahead that a count of wrong codes, or a wait begun in it, would go', () => {
-    // Decision 2 of harden-sign-in: a window of 11 hours and a longest wait
-    // of one hour, which together just fit in the 12 hours before the purge.
-    expect(WRONG_CODE_WINDOW_MS).toBe(11 * HOUR);
+    // Decision 2 of harden-sign-in: a window of 11 hours less a minute, a
+    // longest wait of one hour, and the minute a wait's end is rounded up
+    // by, which together just fit in the 12 hours before the purge.
+    expect(WRONG_CODE_WINDOW_MS).toBe(11 * HOUR - MINUTE);
     expect(LONGEST_WRONG_CODE_WAIT_MS).toBe(HOUR);
-    expect(WRONG_CODE_WINDOW_MS + LONGEST_WRONG_CODE_WAIT_MS).toBeLessThanOrEqual(
-      LIMIT_RETENTION_MS - PURGE_HEADROOM_MS,
-    );
+    expect(WRONG_CODE_WAIT_ROUNDING_MS).toBe(MINUTE);
+    expect(
+      WRONG_CODE_WINDOW_MS + LONGEST_WRONG_CODE_WAIT_MS + WRONG_CODE_WAIT_ROUNDING_MS,
+    ).toBeLessThanOrEqual(LIMIT_RETENTION_MS - PURGE_HEADROOM_MS);
     const periods = {
       headroomMs: PURGE_HEADROOM_MS,
       codeRetentionMs: CODE_RETENTION_MS,
@@ -142,8 +146,17 @@ describe('how far ahead of its 24 hours a code or a count is deleted', () => {
       limitWindowMs: LIMIT_WINDOW_MS,
       wrongCodeWindowMs: WRONG_CODE_WINDOW_MS,
       longestWrongCodeWaitMs: LONGEST_WRONG_CODE_WAIT_MS,
+      wrongCodeWaitRoundingMs: WRONG_CODE_WAIT_ROUNDING_MS,
     };
-    expect(earlyPurgeProblem({ ...periods, wrongCodeWindowMs: 11 * HOUR + 1 })).toContain(
+    expect(earlyPurgeProblem(periods)).toBeNull();
+    expect(earlyPurgeProblem({ ...periods, wrongCodeWindowMs: 11 * HOUR - MINUTE + 1 })).toContain(
+      'A count of wrong codes would be deleted',
+    );
+    // A window of a whole 11 hours leaves no room for the minute of rounding.
+    expect(earlyPurgeProblem({ ...periods, wrongCodeWindowMs: 11 * HOUR })).toContain(
+      'A count of wrong codes would be deleted',
+    );
+    expect(earlyPurgeProblem({ ...periods, wrongCodeWaitRoundingMs: MINUTE + 1 })).toContain(
       'A count of wrong codes would be deleted',
     );
     expect(earlyPurgeProblem({ ...periods, longestWrongCodeWaitMs: HOUR + 1 })).toContain(
@@ -165,11 +178,62 @@ describe('a count of wrong codes', () => {
   }
 
   it('is removed 12 hours after it began, by when it began, which is well within its 24, and not before', async () => {
-    await storeCount(T0, after(WRONG_CODE_WINDOW_MS - MINUTE + LONGEST_WRONG_CODE_WAIT_MS));
+    await storeCount(T0, after(WRONG_CODE_WINDOW_MS + LONGEST_WRONG_CODE_WAIT_MS));
     expect(await purgeStaleData(db, after(12 * HOUR - 1))).toEqual(NOTHING);
     expect(await count('code_failure')).toBe(1);
     expect(await purgeStaleData(db, after(12 * HOUR))).toEqual({ ...NOTHING, wrongCodeCounts: 1 });
     expect(await count('code_failure')).toBe(0);
+  });
+
+  it('outlives the longest wait set at the last moment of its window, rounded up, and no more', async () => {
+    // The worst case: the count begins 2 ms past a whole minute, so the
+    // last moment of its window is 1 ms past one, and a wait set then is
+    // rounded up by all but a millisecond of a minute.
+    const start = after(2);
+    const clock = createTestClock(start);
+    const limiter = createRateLimiter({
+      db,
+      clock: clock.now,
+      sizes: defaultLimitSizes,
+      networkOrigin: testNetworkOrigin,
+      key: TEST_SIGN_IN_CODE_KEY,
+    });
+    const email = 'someone-trying-codes@example.com';
+    // Eight wrong codes at the start of the window, each wait cut short.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      expect(await limiter.countWrongCode('sign_in', email)).toMatchObject({ allowed: true });
+      await db.execute(sql`update code_failure set next_try_at = null`);
+    }
+    // The ninth, a millisecond before the window is over, sets the longest wait.
+    clock.set(new Date(start.getTime() + WRONG_CODE_WINDOW_MS - 1));
+    expect(await limiter.countWrongCode('sign_in', email)).toEqual({
+      allowed: true,
+      waitSet: true,
+    });
+    const rows = await db.execute<{ next_try_at: string }>(
+      sql`select next_try_at from code_failure`,
+    );
+    const nextTryAt = new Date(String(rows.rows[0]?.next_try_at));
+    expect(nextTryAt.getTime() - clock.now().getTime()).toBe(
+      LONGEST_WRONG_CODE_WAIT_MS + WRONG_CODE_WAIT_ROUNDING_MS - 1,
+    );
+    // It ends 2 ms before the purge may first remove the row, which is 12
+    // hours after the count began. With a window of a whole 11 hours it
+    // would end a minute after.
+    const removable = new Date(start.getTime() + 12 * HOUR);
+    expect(nextTryAt.toISOString()).toBe(after(12 * HOUR).toISOString());
+    expect(nextTryAt.getTime()).toBeLessThanOrEqual(removable.getTime());
+
+    // While the wait holds, the row stays.
+    clock.set(new Date(nextTryAt.getTime() - 1));
+    expect(await purgeStaleData(db, clock.now())).toEqual(NOTHING);
+    expect(await limiter.countWrongCode('sign_in', email)).toEqual({
+      allowed: false,
+      retryAfterSeconds: 1,
+    });
+    // It is still there a moment before it may be removed, after the wait.
+    expect(await purgeStaleData(db, new Date(removable.getTime() - 1))).toEqual(NOTHING);
+    expect(await purgeStaleData(db, removable)).toEqual({ ...NOTHING, wrongCodeCounts: 1 });
   });
 
   it('is removed by data:purge too, which says how many', async () => {

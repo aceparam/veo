@@ -42,7 +42,7 @@ sent to their email.
   wording say eight. For compatibility, the API still accepts a six-digit
   shape (`/v1` changes additively only) but never issues one, so a six-digit
   code is always refused. `GET /v1/config` gains the code length, additively.
-- **Growing waits.** After three wrong codes for one address within 11 hours,
+- **Growing waits.** After three wrong codes for one address within 11 hours less a minute,
   each further attempt for that address must wait: 1 minute, then twice as
   long after each further wrong code, at most an hour. A correct code clears
   the count.

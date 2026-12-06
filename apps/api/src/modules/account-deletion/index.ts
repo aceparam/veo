@@ -146,8 +146,8 @@ export function createDeleteAccountHandler(options: DeleteAccountOptions): Signe
     const wrongCodes = await options.limiter.countWrongCode('delete_account', email);
     if (!wrongCodes.allowed) return sendTooManyRequests(c, wrongCodes.retryAfterSeconds);
     const refuseWrong = () => {
-      if (wrongCodes.waitStarted) {
-        options.logger.info('wrong_code_wait_started', {
+      if (wrongCodes.waitSet) {
+        options.logger.info('wrong_code_wait_set', {
           route: DELETE_ROUTE,
           group: 'delete_account',
         });
