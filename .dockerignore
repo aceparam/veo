@@ -29,6 +29,8 @@
 !apps/member/app.config.ts
 !apps/member/tsconfig.json
 !apps/member/src
+# The web favicon, which app.json names (`web.favicon`).
+!apps/member/assets/favicon.png
 # Only the demo's fixed values, which app.config.ts reads. The demo's screens
 # and its in-browser API stay out, so an image can never hold the demo.
 !apps/member/demo/settings.ts

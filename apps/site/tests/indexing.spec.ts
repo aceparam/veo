@@ -86,6 +86,13 @@ test('every route in the build is indexable only if it is listed as public', asy
     }
 
     expect(status, `${route} status`).toBe(200);
+    if (/\.[a-z0-9]+$/.test(route)) {
+      // A file the framework serves from a route, such as the icon: not a
+      // page, so it carries no instruction of its own. The deployment's web
+      // server sends `X-Robots-Tag` with every answer, files included.
+      expect(response?.headers()['content-type'], `${route} is not a page`).not.toMatch(/html/);
+      continue;
+    }
     const instructions = await robotsInstructions(page);
     if (publicRoutes.includes(route)) {
       expect(instructions, `${route} is listed as public`).toEqual(['index, follow']);
