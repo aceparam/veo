@@ -1,5 +1,6 @@
 export type { Catalogue, Catalogues, Locale, MessageKey } from './catalogues.ts';
 export { catalogues, fallbackLocale } from './catalogues.ts';
+export { isDraftVersion } from './draft-version.ts';
 export { en } from './en.ts';
 export type { ProductNameProblem } from './product-name.ts';
 export {

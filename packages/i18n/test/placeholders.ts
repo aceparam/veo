@@ -27,6 +27,7 @@ export const messagePlaceholders: Partial<Record<MessageKey, readonly string[]>>
   'member.code.validity': ['minutes'],
   'member.account.joined': ['date'],
   'member.account.agreements.when': ['date', 'version'],
+  'member.account.agreements.whenDraft': ['date', 'version'],
   'member.account.contact': ['contactAddress'],
   'member.account.agreements.profileWhen': ['date', 'terms', 'privacyNotice'],
   'member.profile.error.tooLong': ['max'],

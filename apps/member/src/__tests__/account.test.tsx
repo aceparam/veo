@@ -76,6 +76,37 @@ describe(`the account screen on ${testPlatform}`, () => {
     expect(when('terms')).toHaveTextContent('On February 3, 2027. Version terms-2.');
   });
 
+  it('says of a draft version that it is a draft that has not been published, and of the others what it always did', async () => {
+    const api = stubApi();
+    api.on(
+      'GET /v1/account',
+      answers.json(200, {
+        ...memberAccount,
+        agreements: {
+          age18OrOver: { version: 'age-1', acceptedAt: '2026-12-01T09:30:00.000Z' },
+          emailUse: { version: 'draft-8', acceptedAt: '2026-12-01T09:30:00.000Z' },
+          terms: { version: 'draft-3', acceptedAt: '2026-12-01T09:30:00.000Z' },
+        },
+      }),
+    );
+    await openAccount(api);
+
+    const when = (kind: string) =>
+      within(screen.getByTestId(`agreement-${kind}`)).getByText(/^On /);
+    expect(when('terms')).toHaveTextContent(
+      'On December 1, 2026. Version draft-3, a draft that has not been published.',
+    );
+    expect(when('emailUse')).toHaveTextContent(
+      t('member.account.agreements.whenDraft', {
+        date: 'December 1, 2026',
+        version: 'draft-8',
+      }),
+    );
+    // A published version is worded as before, with nothing about drafts.
+    expect(when('age18OrOver')).toHaveTextContent('On December 1, 2026. Version age-1.');
+    expect(when('age18OrOver')).not.toHaveTextContent(/draft/);
+  });
+
   it('says how to reach us, and how to ask for a copy of what we hold, with the contact address', async () => {
     await openAccount(stubApi());
 

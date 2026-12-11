@@ -1,5 +1,6 @@
 import type { NoticeAddition } from '../facts/types.ts';
 import type { DocumentMessageKey } from './catalogues.ts';
+import { isDraftVersion } from '../draft-version.ts';
 import { statedNumbers } from './stated-numbers.ts';
 
 /**
@@ -23,8 +24,8 @@ import { statedNumbers } from './stated-numbers.ts';
  * this file, in the same build that renders the pages
  * (deploy/tools/settings.mjs), so nobody types them; a value typed all the
  * same must be the one here, or the build stops. This file imports nothing
- * but the numbers the documents promise, so a tool can read it wherever it
- * is.
+ * but the numbers the documents promise and the one-line test of a draft
+ * (`../draft-version.ts`), so a tool can read it wherever it is.
  *
  * WHEN THE TEXT CHANGES, THE VERSION IS RAISED. Each entry below carries a
  * fingerprint of everything its text is made of: the entries of the message
@@ -274,9 +275,7 @@ export const documentHistory = {
 export const PROFILES_ON: boolean = false;
 
 /** Whether a version is a draft: its label begins with `draft`. */
-export function isDraftVersion(version: string): boolean {
-  return version.startsWith('draft');
-}
+export { isDraftVersion };
 
 /**
  * Whether any of the three is at a draft: the terms, the privacy notice, or
