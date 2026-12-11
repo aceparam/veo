@@ -9,12 +9,13 @@
     "platforms": ["android", "ios", "web"],
     "web": {
       "bundler": "metro",
-      "output": "static"
+      "output": "static",
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       ["expo-router", { "sitemap": false }],
       "expo-localization",
-      ["expo-secure-store", { "faceIDPermission": false }]
+      ["expo-secure-store", { "faceIDPermission": false, "configureAndroidBackup": true }]
     ]
   }
 }
