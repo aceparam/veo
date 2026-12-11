@@ -191,6 +191,9 @@ export const en = {
     'You agreed that {productName} may use your email address to create your account, to sign you in and to send you essential messages about your account.',
   'member.account.agreements.terms': 'You accepted the terms.',
   'member.account.agreements.when': 'On {date}. Version {version}.',
+  // The same, when the version agreed to is a draft: it was never in force.
+  'member.account.agreements.whenDraft':
+    'On {date}. Version {version}, a draft that has not been published.',
   // The agreement to show a profile, while the member has one.
   'member.account.agreements.profileShownToMembers':
     'You agreed that every signed-in member may see your profile.',

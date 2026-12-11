@@ -1,5 +1,6 @@
 import type { AccountResponse } from '@app/contract';
 import { agreementKinds, FEATURE_PROFILES } from '@app/contract';
+import { isDraftVersion } from '@app/i18n';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -70,10 +71,16 @@ export function AccountScreen({ account }: AccountScreenProps) {
         <View key={kind} style={styles.pair} testID={`agreement-${kind}`}>
           <AppText>{t(agreementWording[kind])}</AppText>
           <AppText>
-            {t('member.account.agreements.when', {
-              date: formatDate(account.agreements[kind].acceptedAt),
-              version: account.agreements[kind].version,
-            })}
+            {/* A draft was never in force, so it is not shown as if it were. */}
+            {t(
+              isDraftVersion(account.agreements[kind].version)
+                ? 'member.account.agreements.whenDraft'
+                : 'member.account.agreements.when',
+              {
+                date: formatDate(account.agreements[kind].acceptedAt),
+                version: account.agreements[kind].version,
+              },
+            )}
           </AppText>
         </View>
       ))}

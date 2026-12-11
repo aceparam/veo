@@ -146,6 +146,25 @@ takes care of sending it.
 which stores nothing, so that module is not in the web bundle. A browser test
 checks that.
 
+On Android, "never copied to another device" rests on expo-secure-store's
+backup rules: `app.json` asks for them (`configureAndroidBackup: true`), and
+they leave its store out of the cloud backup (`fullBackupContent` up to
+Android 11, `dataExtractionRules` from 12) and out of a transfer from one
+device to another. `android:allowBackup="false"` alone would not do: from
+Android 12 it stops the cloud backup but not that transfer.
+`src/__tests__/android-backup.test.ts` runs the plugin on a manifest and
+fails if the rules are no longer applied or no longer leave the store out.
+A generated native project was looked at once (2026-12-11); no device has
+run it.
+
+## The favicon
+
+The web app's favicon is `assets/favicon.png`, which `app.json` names
+(`web.favicon`) and the image build is allowed to read (`.dockerignore`).
+It is drawn from the public site's icon, `apps/site/src/app/icon.svg`: two
+overlapping circles, no letters and no name. After changing the SVG, run
+`node scripts/render-favicon.mjs` in this directory and commit both.
+
 ## Layout
 
 ```

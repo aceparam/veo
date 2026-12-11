@@ -21,8 +21,11 @@ export interface SessionTokenStore {
 const KEY = 'session-token';
 
 const options: SecureStore.SecureStoreOptions = {
-  // Readable only while the device is unlocked, and never copied to another
-  // device through a backup.
+  // iOS: readable only while the device is unlocked, and never copied to
+  // another device through a backup. Android: expo-secure-store's backup
+  // rules, which app.json asks for (`configureAndroidBackup`), leave its
+  // store out of the cloud backup and of a transfer to a new device;
+  // src/__tests__/android-backup.test.ts guards that.
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
 

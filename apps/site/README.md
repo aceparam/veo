@@ -57,6 +57,7 @@ while `dev` is running.
 | `src/app/layout.tsx`                 | The frame around every page: page language, the "do not index" default, styles. |
 | `src/app/page.tsx`                   | The landing page, served at `/`.                                                |
 | `src/app/not-found.tsx`              | The page for any address the site does not serve, sent with status 404.         |
+| `src/app/icon.svg`                   | The icon every page links to: two overlapping circles, no letters.              |
 | `src/app/terms/`, `src/app/privacy/` | The terms and the privacy notice, each one line that renders the document.      |
 | `src/components/DocumentPage.tsx`    | The reading layout both documents share.                                        |
 | `src/documents.ts`                   | How this build presents the documents: published, or as drafts.                 |

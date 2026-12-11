@@ -287,6 +287,51 @@ export const signInScreens: readonly ScreenState[] = [
     announcement: t('member.account.title'),
   },
   {
+    // Every version the pilot holds today is a draft: the screen says so,
+    // and does not present a draft as if it were in force.
+    name: 'account, with draft versions',
+    testId: 'account-screen',
+    signedIn: true,
+    arrange: (api) =>
+      api.on(
+        'GET /v1/account',
+        answers.json(200, {
+          ...memberAccount,
+          agreements: {
+            age18OrOver: {
+              version: 'draft-1',
+              acceptedAt: memberAccount.agreements.age18OrOver.acceptedAt,
+            },
+            emailUse: {
+              version: 'draft-8',
+              acceptedAt: memberAccount.agreements.emailUse.acceptedAt,
+            },
+            terms: { version: 'draft-3', acceptedAt: memberAccount.agreements.terms.acceptedAt },
+          },
+        }),
+      ),
+    path: '/account',
+    text: [
+      t('member.account.title'),
+      t('member.account.email'),
+      email,
+      t('member.account.joined', { date: joined }),
+      t('member.account.agreements.title'),
+      t('member.account.agreements.age18OrOver'),
+      t('member.account.agreements.whenDraft', { date: joined, version: 'draft-1' }),
+      t('member.account.agreements.emailUse'),
+      t('member.account.agreements.whenDraft', { date: joined, version: 'draft-8' }),
+      t('member.account.agreements.terms'),
+      t('member.account.agreements.whenDraft', { date: joined, version: 'draft-3' }),
+      ...documentLinksText,
+      t('member.account.contact', { contactAddress: 'help@example.com' }),
+      t('member.account.home'),
+      t('member.account.signOut'),
+      t('member.account.delete'),
+    ],
+    announcement: t('member.account.title'),
+  },
+  {
     name: 'delete-account',
     testId: 'delete-account-screen',
     signedIn: true,

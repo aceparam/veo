@@ -211,6 +211,29 @@ export const signInScreenCases: readonly ScreenCase[] = [
     values: [email],
   },
   {
+    // Every version the pilot holds today is a draft, and the screen says so.
+    name: 'account, with draft versions',
+    testID: 'account-screen',
+    open: async () => {
+      const api = stubApi();
+      const at = memberAccount.agreements.terms.acceptedAt;
+      api.on(
+        'GET /v1/account',
+        answers.json(200, {
+          ...memberAccount,
+          agreements: {
+            age18OrOver: { version: 'draft-1', acceptedAt: at },
+            emailUse: { version: 'draft-8', acceptedAt: at },
+            terms: { version: 'draft-3', acceptedAt: at },
+          },
+        }),
+      );
+      await renderApp(api, { path: '/account' });
+      await screen.findByTestId('account-screen');
+    },
+    values: [email],
+  },
+  {
     name: 'delete account',
     testID: 'delete-account-screen',
     open: openDeleteAccount,

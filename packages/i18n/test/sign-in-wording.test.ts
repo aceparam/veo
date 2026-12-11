@@ -99,6 +99,7 @@ const screens = {
     'member.account.agreements.emailUse',
     'member.account.agreements.terms',
     'member.account.agreements.when',
+    'member.account.agreements.whenDraft',
     'member.account.contact',
     'member.account.signOut',
     'member.account.delete',

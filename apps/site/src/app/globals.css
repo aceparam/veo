@@ -156,6 +156,14 @@ footer {
   margin: 0;
 }
 
+/* A hanging indent: the number stays in the list's indent, on the entry's
+ * first line, and a heading that wraps continues under its own first word.
+ * A link is otherwise an inline block, which puts the number beside its
+ * last line instead. The 0.5rem above and below still keeps it easy to tap. */
+.contents a {
+  display: block;
+}
+
 .version {
   font-weight: 600;
 }
