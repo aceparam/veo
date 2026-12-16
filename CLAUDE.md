@@ -35,8 +35,9 @@ in `packages/i18n/src/documents/pending/` that nothing served reads. There are
 no other member features. A sixth, `harden-sign-in`, is being applied:
 codes of eight digits, waits that grow after wrong codes (kept in
 `code_failure`, cleared for everyone by `waits:clear-all`), sign-in answers
-not before 500 ms, and privacy notice draft-8 saying what those counts hold
-(the pending profile text is now draft-9). Nothing is deployed except
+not before 500 ms, and privacy notice draft-8 saying what those counts hold.
+A third review of the documents (2026-12-16) made privacy notice draft-9,
+the one now in force as a draft; the pending profile text is now draft-10. Nothing is deployed except
 a non-indexable preview of the public site on GitHub Pages: no server, no
 database and no domain exist yet, and neither the deploy workflow nor the
 monitoring workflow has ever run.

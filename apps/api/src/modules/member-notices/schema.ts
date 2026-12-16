@@ -18,9 +18,11 @@ const time = (name: string) => timestamp(name, { withTimezone: true, mode: 'date
  * `notice` names the notice: its kind, its dates and a fingerprint of the
  * words sent, the same for every member and holding nothing about anyone.
  * Rows are kept while the account exists and deleted with it, as the
- * account is (the inventory item `account`, `whichNoticesWeEmailedYou`):
- * they also show that a member was told of a change, which the terms rely
- * on when they say that keeping an account after a change accepts it.
+ * account is (the inventory item `account`, `whichNoticesWeEmailedYou`).
+ * While the account exists they also show which notices a member was sent,
+ * such as a change, which the terms rely on when they say that keeping an
+ * account after a change accepts it; that proof lasts only as long as the
+ * account, since the closed-account record keeps no notice of a change.
  */
 export const memberNotice = pgTable(
   'member_notice',

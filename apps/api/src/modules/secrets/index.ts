@@ -95,8 +95,12 @@ function utcDate(time: Date): string {
 
 /**
  * The key the limits hash with on the day of `time` (UTC). It is derived
- * from the server secret, never the secret itself, and differs every day, so
- * what was counted yesterday cannot be matched to what is counted today.
+ * from the server secret, never the secret itself, and differs every day.
+ * The hourly limits use only the day's key, so what they counted yesterday
+ * is not matched to what they count today. A count of wrong codes
+ * (`code_failure`) deliberately looks up yesterday's key as well, so that a
+ * count begun before midnight (UTC) goes on after it; the purge deletes it
+ * once it is 12 hours old, so no count outlives the next day.
  */
 export function dailyLimitKey(key: string, time: Date): Buffer {
   return keyed(key, ['rate-limit-key', utcDate(time)]);

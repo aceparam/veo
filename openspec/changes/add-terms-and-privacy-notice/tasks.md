@@ -28,7 +28,7 @@ text.
 - [x] 3.3 Draft the terms as catalogue sections with exactly the sections decision 10 lists; verify by test that the section keys are that list, that only the "your data" section mentions data, and that the rendered terms are at most 1,000 words
 - [x] 3.4 Add each document's version, effective date and change log beside its text, the age declaration's own version, and the fingerprint test over templates, periods and facts that fails with "raise the version"; verify by changing one word, one period and one fact and seeing the message each time, and that changing only the product's name does not trip it
 - [x] 3.5 Add the test that fails on any phrase in decision 9's list in either document; verify by planting each phrase once
-- [ ] 3.6 Have the legal-counsel, privacy-specialist and compliance-officer personas review the drafted text against the specs, the code and the deployment facts; record what each raises in `design.md` and resolve or record every point
+- [x] 3.6 Have the legal-counsel, privacy-specialist and compliance-officer personas review the drafted text against the specs, the code and the deployment facts; record what each raises in `design.md` and resolve or record every point — Three rounds, recorded in `design.md` under `## Review`; the third (2026-12-16) made privacy notice draft-9
 
 ## 4. The pages and the links
 
