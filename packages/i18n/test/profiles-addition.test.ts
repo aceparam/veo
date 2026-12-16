@@ -44,8 +44,8 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex');
  */
 const BEFORE_PROFILES = {
   version: 'draft-9',
-  fingerprint: 'b20bbd7a28fb5fc4ae5c2250877b007f82b5353a347bbd0def08063fca389567',
-  words: 3677,
+  fingerprint: '5d12382368bbf7ff2a79eb90d5b53cd0da69620da0d97ca70b28f0372adfd87d',
+  words: 3673,
 } as const;
 
 const laterItems: InventoryItemId[] = ['profile', 'removedProfile', 'profileHold'];

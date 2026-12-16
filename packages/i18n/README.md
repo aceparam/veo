@@ -559,7 +559,7 @@ under the founder's standing instruction on 2026-12-02): the main part of
 the notice to 1,700, the whole notice to 4,175 and the terms to 1,325. They
 rise when that text is published, not before: the test also holds the
 notice to within a hundred words of its cap, which the notice in force
-(3,677 words, draft-9) is not of 4,175. Until then they are `limits` of the pending
+(3,673 words, draft-9) is not of 4,175. Until then they are `limits` of the pending
 text.
 
 ### Versions

@@ -250,7 +250,7 @@ export const versions = {
   privacyNotice: {
     version: 'draft-10',
     effectiveDate: null,
-    fingerprint: 'a887411582b6cbdd1d0d198fab5bd77dc19d2cb5ccaf2a8a88e48e0d8b8ccdf4',
+    fingerprint: 'c060f92532365e771a066ce74d519eeafb4c065032316b1fac50a24a7377904d',
     kind: 'change',
     whatChanged: entry('site.privacy.changeLog.profiles'),
     agreedWordingChanged: false,
