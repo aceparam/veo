@@ -127,9 +127,7 @@ export const storedColumns = {
   former_member_notice: {
     // A breach notice sent to former members (decided by the founder on
     // 2026-12-01): which notice, and whether it was handed over, kept with
-    // the closed-account record and deleted with it. NEW PERSONAL DATA: the
-    // inventory's closedAccountRecord must hold whichNoticesWeEmailedYou,
-    // which changes the privacy notice, before this map fits it.
+    // the closed-account record and deleted with it.
     notice: { item: 'closedAccountRecord', holds: 'whichNoticesWeEmailedYou' },
     closed_account_id: {
       notPersonalData:

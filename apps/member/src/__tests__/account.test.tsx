@@ -84,7 +84,7 @@ describe(`the account screen on ${testPlatform}`, () => {
         ...memberAccount,
         agreements: {
           age18OrOver: { version: 'age-1', acceptedAt: '2026-12-01T09:30:00.000Z' },
-          emailUse: { version: 'draft-8', acceptedAt: '2026-12-01T09:30:00.000Z' },
+          emailUse: { version: 'draft-9', acceptedAt: '2026-12-01T09:30:00.000Z' },
           terms: { version: 'draft-3', acceptedAt: '2026-12-01T09:30:00.000Z' },
         },
       }),
@@ -99,7 +99,7 @@ describe(`the account screen on ${testPlatform}`, () => {
     expect(when('emailUse')).toHaveTextContent(
       t('member.account.agreements.whenDraft', {
         date: 'December 1, 2026',
-        version: 'draft-8',
+        version: 'draft-9',
       }),
     );
     // A published version is worded as before, with nothing about drafts.

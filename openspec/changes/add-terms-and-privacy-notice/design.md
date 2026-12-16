@@ -986,3 +986,62 @@ Unresolved, visible until settled:
 - Nothing is waiting on a decision. The founder's own tasks (1.2, 1.3, 6.2
   to 6.4) are open, and the questions for a lawyer under Open Questions
   remain open.
+
+### The texts after harden-sign-in: third review of task 3.6
+
+Legal-counsel, privacy-specialist and compliance-officer, 2026-12-16, on
+terms draft-3, privacy notice draft-8 and the runbook, against the specs,
+the code and the facts. None found a blocker in the texts. The privacy
+review confirmed the notice describes `code_failure` truly (a keyed hash of
+the address under the daily key of the day the count began, each count 11
+hours less a minute, purged at 12 hours, `earlyPurgeProblem` guarding it;
+cleared by a correct code or `waits:clear-all`), and that every column is
+mapped and inventoried. Decided by Claude under the founder's instruction of
+2026-12-02 and 2026-12-16, each point and its outcome:
+
+- **The notice contradicted itself on the closed-account record** (legal,
+  privacy): the delete screen gives two reasons, the next paragraph said
+  "We use it only to tell you if something goes wrong". Fixed: the delete
+  screen adds "We will also use it to email you if something goes wrong with
+  your details", and the notice's paragraph now says only that we note which
+  of those emails we sent and never use the record to recognise someone who
+  joins again. The two reviewers proposed different wordings; the privacy
+  one was taken because it puts the use on the screen a member reads before
+  deleting.
+- **"To show you were told of a change" did not fit a breach notice** (left
+  from the second review): now "to show which notices we sent you". The
+  delete screen does not list "which notices we emailed you", because at
+  the moment of deletion the record holds none (both reviewers).
+- **No spec recorded the notice tables** (legal, privacy): added as the
+  `member-account` delta of this change.
+- These make privacy notice draft-9; the pending profiles text becomes
+  draft-10 with the same rewording.
+- **Runbook** (compliance, legal): the CERT-In reporting route is found
+  before the first deploy, not the first invitee, since section 11.1
+  reports an attack on the server even with only the founder's account;
+  many waits after wrong codes are a deliberate attack, reported within six
+  hours; a member kept waiting is told existing sign-ins work, and one who
+  cannot delete because of waits is a deletion request at once; the copy
+  and deletion answers list the wait counts and the used invitation; the
+  journal list names `waits:clear-all`.
+- **Stale code comments** (privacy) corrected; no behaviour changed.
+- **Accepted as notes:** "counts of sign-in attempts" also covers codes for
+  confirming a deletion (reword at the next substantive version); terms
+  draft-3 needs nothing; every draft's new use is absorbed by the first
+  approved version, so no member other than the founder may ever agree to a
+  draft (already enforced by `invite:create`); CERT-In's rules on clock
+  sources and logs kept in India, and whether the 2022 directions and the
+  Act reach an individual, are for the lawyer.
+
+Unresolved, visible until settled:
+
+- **The Act's start dates (task 1.5, founder).** In January 2026 the
+  ministry proposed shortening the 18-month window; one report reads it as
+  making 13 November 2026 the date for everyone. No notification was found,
+  but none was ruled out. If it was notified, "Parts of it do not apply
+  yet" is false and the Board's 72-hour report and the one-year log rule
+  apply now: the notice and runbook section 20.4 change before anyone is
+  invited. A hard gate before the first invitee; the founder also re-checks
+  the vendors' facts (runbook 23.4) for this first approval.
+- Using the closed-account record for a breach email after a member
+  withdrew is on the lawyer's list.

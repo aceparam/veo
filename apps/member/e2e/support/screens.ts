@@ -303,7 +303,7 @@ export const signInScreens: readonly ScreenState[] = [
               acceptedAt: memberAccount.agreements.age18OrOver.acceptedAt,
             },
             emailUse: {
-              version: 'draft-8',
+              version: 'draft-9',
               acceptedAt: memberAccount.agreements.emailUse.acceptedAt,
             },
             terms: { version: 'draft-3', acceptedAt: memberAccount.agreements.terms.acceptedAt },
@@ -320,7 +320,7 @@ export const signInScreens: readonly ScreenState[] = [
       t('member.account.agreements.age18OrOver'),
       t('member.account.agreements.whenDraft', { date: joined, version: 'draft-1' }),
       t('member.account.agreements.emailUse'),
-      t('member.account.agreements.whenDraft', { date: joined, version: 'draft-8' }),
+      t('member.account.agreements.whenDraft', { date: joined, version: 'draft-9' }),
       t('member.account.agreements.terms'),
       t('member.account.agreements.whenDraft', { date: joined, version: 'draft-3' }),
       ...documentLinksText,

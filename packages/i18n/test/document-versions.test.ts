@@ -85,8 +85,9 @@ describe('the version of each thing a person agrees to', () => {
       // asked (the founder's decision of 2026-12-01). The sixth is the text
       // corrected after the second review of 2026-12-01. The seventh tells
       // former members of a breach; the eighth says what a count of wrong
-      // codes holds (harden-sign-in).
-      privacyNotice: 'draft-8',
+      // codes holds (harden-sign-in); the ninth is the text corrected after
+      // the third review of 2026-12-16.
+      privacyNotice: 'draft-9',
       // Its words have not changed.
       ageDeclaration: 'draft-1',
     });
@@ -117,7 +118,7 @@ describe('the version of each thing a person agrees to', () => {
     });
     expect(documentVersionVariables()).toEqual({
       DOCUMENT_TERMS_VERSION: 'draft-3',
-      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-8',
+      DOCUMENT_PRIVACY_NOTICE_VERSION: 'draft-9',
       DOCUMENT_AGE_DECLARATION_VERSION: 'draft-1',
     });
     // The form the deployment's settings accept (deploy/tools/settings.mjs)
@@ -147,14 +148,24 @@ describe('the version of each thing a person agrees to', () => {
               },
             ]
           : []),
-        // The notice's eighth draft: what a count of wrong codes holds; its
-        // seventh: former members told of a breach; its
+        // The notice's ninth draft, after the third review; its eighth: what
+        // a count of wrong codes holds; its seventh: former members told of a breach; its
         // sixth, after the second review; its fifth: the
         // address kept in the list of requests when an account is closed
         // without being asked; and its fourth: which notices were emailed to
         // a member.
         ...(rendered.id === 'privacyNotice'
           ? [
+              {
+                version: 'draft-9',
+                isDraft: true,
+                effectiveDate: null,
+                kind: 'change',
+                whatChanged:
+                  'A draft, corrected after a third review: the record kept after you delete your account may be used to email you if something goes wrong with your details, and the record of notices we email covers every notice, not only changes.',
+                agreedWordingChanged: false,
+                freshAgreementNeeded: false,
+              },
               {
                 version: 'draft-8',
                 isDraft: true,

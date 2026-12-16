@@ -453,12 +453,6 @@ export async function purgeRateLimits(db: Executor, asOf: Date): Promise<number>
 }
 
 /**
- * Deletes counts of wrong codes that, at the moment given, began 24 hours
- * ago or earlier, by `started_at`. Returns how many. As for the other
- * counts, the purge gives a moment 12 hours on, so a row is deleted once it
- * is 12 hours old: after its 11-hour window and any wait begun in it.
- */
-/**
  * Deletes every count of wrong codes, and so ends every wait, for every
  * address and both groups: `waits:clear-all`. Needs no key, because it
  * names no address. Returns how many counts were deleted.
@@ -468,6 +462,12 @@ export async function clearAllWrongCodeCounts(db: Executor): Promise<number> {
   return deleted.length;
 }
 
+/**
+ * Deletes counts of wrong codes that, at the moment given, began 24 hours
+ * ago or earlier, by `started_at`. Returns how many. As for the other
+ * counts, the purge gives a moment 12 hours on, so a row is deleted once it
+ * is 12 hours old: after its 11-hour window and any wait begun in it.
+ */
 export async function purgeWrongCodeCounts(db: Executor, asOf: Date): Promise<number> {
   const cutoff = new Date(asOf.getTime() - LIMIT_RETENTION_MS);
   const deleted = await db

@@ -650,11 +650,11 @@ describe('the privacy notice', () => {
       }
       // Each purpose of each item, in the item's own order.
       expect(records).toContain(
-        'Why: to send you sign-in codes; to send you essential messages about your account; to keep your account safe; to show you were told of a change.',
+        'Why: to send you sign-in codes; to send you essential messages about your account; to keep your account safe; to show which notices we sent you.',
       );
       // The record kept after deletion: what it is evidence of first, the rule that may apply second.
       expect(records).toContain(
-        'Why: to show what you agreed to; because a rule may apply that asks for it; to show you were told of a change.',
+        'Why: to show what you agreed to; because a rule may apply that asks for it; to show which notices we sent you.',
       );
       // The numbers are the contract's and the facts', not the catalogue's.
       expect(records).toContain(
@@ -1319,11 +1319,17 @@ describe('the privacy notice', () => {
 
     it('says who can read the record that is kept, what it is used for and what not: a former member is told if something goes wrong', () => {
       expect(deleting).toContain(
-        'On our side only Asha Example Person can read this record, and only by looking in the database directly.',
+        'On our side only Asha Example Person can read this record, directly in the database.',
       );
       expect(deleting).toContain(
-        'We use it only to tell you if something goes wrong with your details, noting which of those emails we sent, and not to recognise you if you join again.',
+        'We note which of those emails we sent, and do not use it to recognise you if you join again.',
       );
+      // The use besides the two reasons is on the delete screen, which the
+      // notice repeats, so a member reads it before deleting.
+      expect(deleting).toContain(
+        'It cannot be seen in Example Name and cannot be used to sign in. We will also use it to email you if something goes wrong with your details.',
+      );
+      expect(deleting).not.toContain('We use it only');
       expect(after).toContain(
         'Once a lawyer tells us whether the rule applies to this record, we will review its period and change this notice if it changes.',
       );

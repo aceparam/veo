@@ -29,8 +29,8 @@ export const purposes = [
   'keepYouSignedIn',
   'keepAccountSafe',
   'showWhatYouAgreedTo',
-  /** That a member was emailed a notice of a change: the record of which notices were sent. */
-  'showYouWereTold',
+  /** Which notices a member was emailed (a change, a breach, any the documents promise): the record of which were sent. */
+  'showWhichNoticesWeSent',
   'inviteOnlyJoining',
   'stopMisuse',
   /** A rule for online services that may require registration details to be kept; not yet certain it applies. */
@@ -213,7 +213,12 @@ export const inventory = {
       'whichNoticesWeEmailedYou',
     ],
     about: ['members'],
-    purposes: ['sendSignInCodes', 'essentialAccountMessages', 'keepAccountSafe', 'showYouWereTold'],
+    purposes: [
+      'sendSignInCodes',
+      'essentialAccountMessages',
+      'keepAccountSafe',
+      'showWhichNoticesWeSent',
+    ],
     keptWhileAccountExists: true,
     periods: {},
     where: 'database',
@@ -360,7 +365,7 @@ export const inventory = {
       'whichNoticesWeEmailedYou',
     ],
     about: ['members'],
-    purposes: ['showWhatYouAgreedTo', 'ruleThatMayApply', 'showYouWereTold'],
+    purposes: ['showWhatYouAgreedTo', 'ruleThatMayApply', 'showWhichNoticesWeSent'],
     keptWhileAccountExists: false,
     periods: { closedDays: contract('CLOSED_ACCOUNT_RETENTION_DAYS') },
     where: 'database',

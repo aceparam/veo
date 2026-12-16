@@ -250,6 +250,21 @@ export const documentHistory = {
       agreedWordingChanged: false,
       freshAgreementNeeded: false,
     },
+    // After the third review of the text (2026-12-16): the delete screen,
+    // which the notice repeats, says the record kept after deletion may be
+    // used to email a former member if something goes wrong with their
+    // details, and the paragraph after it no longer says "only"; the purpose
+    // of the record of notices emailed is to show which notices were sent,
+    // not only changes. The sentence a person agrees to is unchanged.
+    {
+      version: 'draft-9',
+      effectiveDate: null,
+      fingerprint: '5d12382368bbf7ff2a79eb90d5b53cd0da69620da0d97ca70b28f0372adfd87d',
+      kind: 'change',
+      whatChanged: 'site.privacy.changeLog.thirdReview',
+      agreedWordingChanged: false,
+      freshAgreementNeeded: false,
+    },
   ],
   ageDeclaration: [
     {

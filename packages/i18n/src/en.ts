@@ -314,7 +314,7 @@ export const en = {
   // answered. "It" is the record of `kept`, so this is shown straight after
   // that entry.
   'member.deleteAccount.why':
-    'We keep it for two reasons. First, it lets us show what you agreed to if a question comes up later. Second, Indian rules for online services can require registration details to be kept for this long after an account is closed. We are not yet sure that rule applies to us, so we keep the record to be safe. It cannot be seen in {productName} and cannot be used to sign in.',
+    'We keep it for two reasons. First, it lets us show what you agreed to if a question comes up later. Second, Indian rules for online services can require registration details to be kept for this long after an account is closed. We are not yet sure that rule applies to us, so we keep the record to be safe. It cannot be seen in {productName} and cannot be used to sign in. We will also use it to email you if something goes wrong with your details.',
   // What deleting an account cannot remove at once: copies outside our own
   // database. Shown after the reasons, which are about the record above and
   // not about these. The email service's number comes from the contract,

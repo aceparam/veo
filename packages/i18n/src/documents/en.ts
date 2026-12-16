@@ -147,7 +147,7 @@ export const documentsEn = {
   'site.privacy.deleting.heading': 'When you delete your account',
   // After the delete screen's own paragraphs on what is kept and why.
   'site.privacy.deleting.record':
-    'On our side only {responsibleName} can read this record, and only by looking in the database directly. We use it only to tell you if something goes wrong with your details, noting which of those emails we sent, and not to recognise you if you join again.',
+    'On our side only {responsibleName} can read this record, directly in the database. We note which of those emails we sent, and do not use it to recognise you if you join again.',
 
   'site.privacy.yourChoices.heading': 'Your choices',
   'site.privacy.yourChoices.copy': 'To get a copy of what we hold about you, write to us.',
@@ -198,6 +198,8 @@ export const documentsEn = {
     'A draft that also tells you if something goes wrong with your details after you delete your account, while we keep its record.',
   'site.privacy.changeLog.wrongCodes':
     'A draft that also says what we keep when a wrong code is entered: when the count began and when the next try is allowed.',
+  'site.privacy.changeLog.thirdReview':
+    'A draft, corrected after a third review: the record kept after you delete your account may be used to email you if something goes wrong with your details, and the record of notices we email covers every notice, not only changes.',
 
   // The sign-up screen's own entries follow each of these, word for word:
   // the sentence a person agrees to, and the declaration of age. The short
@@ -256,7 +258,7 @@ export const documentsEn = {
   'site.privacy.purpose.keepYouSignedIn': 'to keep you signed in',
   'site.privacy.purpose.keepAccountSafe': 'to keep your account safe',
   'site.privacy.purpose.showWhatYouAgreedTo': 'to show what you agreed to',
-  'site.privacy.purpose.showYouWereTold': 'to show you were told of a change',
+  'site.privacy.purpose.showWhichNoticesWeSent': 'to show which notices we sent you',
   'site.privacy.purpose.inviteOnlyJoining': 'so that only invited people can join',
   'site.privacy.purpose.stopMisuse': 'to stop misuse',
   'site.privacy.purpose.ruleThatMayApply': 'because a rule may apply that asks for it',

@@ -223,7 +223,7 @@ export const signInScreenCases: readonly ScreenCase[] = [
           ...memberAccount,
           agreements: {
             age18OrOver: { version: 'draft-1', acceptedAt: at },
-            emailUse: { version: 'draft-8', acceptedAt: at },
+            emailUse: { version: 'draft-9', acceptedAt: at },
             terms: { version: 'draft-3', acceptedAt: at },
           },
         }),
