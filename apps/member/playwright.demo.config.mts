@@ -44,6 +44,21 @@ export default defineConfig({
         ...chromium,
       },
     },
+    {
+      // The founder's iPhone, by its size: an iPhone 13's screen, 390 by 664
+      // CSS pixels of page, with a touch screen, in Chromium, since this
+      // machine cannot run WebKit. Safari itself is not tested here.
+      name: 'iphone-13-size',
+      use: {
+        userAgent: devices['iPhone 13'].userAgent,
+        deviceScaleFactor: devices['iPhone 13'].deviceScaleFactor,
+        isMobile: true,
+        hasTouch: true,
+        defaultBrowserType: 'chromium',
+        viewport: devices['iPhone 13'].viewport,
+        ...chromium,
+      },
+    },
     { name: 'chromium', use: { ...devices['Desktop Chrome'], ...chromium } },
   ],
   webServer: {

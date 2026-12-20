@@ -15,6 +15,12 @@ export const DEMO_API_BASE_URL = 'https://api.demo.invalid';
 /** The address people are told to write to. A placeholder, as in `.env.example`. */
 export const DEMO_CONTACT_EMAIL = 'help@example.com';
 
+/**
+ * The address of the sample account the index's states start from. Made up,
+ * under example.com, a name kept for examples.
+ */
+export const DEMO_SAMPLE_EMAIL = 'sample.member@example.com';
+
 /** Within how many working days the placeholder address would answer. */
 export const DEMO_CONTACT_REPLY_DAYS = 2;
 

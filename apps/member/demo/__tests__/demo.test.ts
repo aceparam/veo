@@ -2,17 +2,21 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { SIGN_IN_CODE_LENGTH } from '@app/contract';
+import { demoEn } from '@app/i18n/demo';
 
 import { createDemoApi, DEMO_STORAGE_KEY } from '../fakeApi';
 import type { DemoStorage } from '../fakeApi';
+import { sampleMembers, sampleOwnProfile } from '../sampleData';
 import {
   DEMO_API_BASE_URL,
   DEMO_CODE,
   DEMO_DOCUMENT_VERSIONS,
   DEMO_INVITATION_CODE,
+  DEMO_SAMPLE_EMAIL,
   DEMO_USED_INVITATION_CODE,
   siteBasePathProblem,
 } from '../settings';
+import { DEMO_STATE_PARAMETER, demoStateGroups, demoStateHref, demoStates } from '../states';
 
 // The clickable demo's stand-in for the API (`../fakeApi.ts`). The browser
 // test (`../e2e/demo.spec.ts`) taps through the whole journey on the built
@@ -34,10 +38,11 @@ function memoryStorage(): DemoStorage & { readonly items: Map<string, string> } 
   };
 }
 
-function demo(storage: DemoStorage | null = null) {
+function demo(storage: DemoStorage | null = null, state: string | null = null) {
   const api = createDemoApi({
     documentsBaseUrl: 'https://host.example/site',
     storage,
+    state,
     delayMs: 0,
     now: () => new Date('2026-12-05T10:00:00.000Z'),
   });
@@ -240,6 +245,7 @@ describe('the demo’s stand-in for the API', () => {
     expect(JSON.parse(kept)).toEqual({
       account: expect.objectContaining({ email: 'asha@example.com' }) as unknown,
       signedIn: true,
+      profiles: null,
     });
     expect(kept).not.toContain(DEMO_CODE);
 
@@ -273,6 +279,233 @@ describe('the demo’s stand-in for the API', () => {
     const answer = api.fetch(`${DEMO_API_BASE_URL}/v1/config`, { signal: controller.signal });
     controller.abort();
     await expect(answer).rejects.toThrow('abandoned');
+  });
+});
+
+describe('the states the start page’s index opens the demo in', () => {
+  /** The demo opened in a state, as from a link of the index. */
+  const opened = (state: string, storage: DemoStorage | null = null) => demo(storage, state);
+
+  it('each have a unique id, a heading, a name and a line of description', () => {
+    const ids = demoStates.map((state) => state.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const state of demoStates) {
+      expect(demoStateGroups).toContain(state.group);
+      const words = demoEn as Record<string, string>;
+      expect([state.id, typeof words[`demo.state.${state.id}.label`]]).toEqual([
+        state.id,
+        'string',
+      ]);
+      expect([state.id, typeof words[`demo.state.${state.id}.about`]]).toEqual([
+        state.id,
+        'string',
+      ]);
+    }
+    for (const group of demoStateGroups) {
+      expect(demoStates.some((state) => state.group === group)).toBe(true);
+    }
+  });
+
+  it('are linked with the state in the query, before an invitation’s fragment', () => {
+    const [start] = demoStates;
+    expect(start && demoStateHref('/site/demo/app', start)).toBe(
+      `/site/demo/app/invitation?${DEMO_STATE_PARAMETER}=start#${DEMO_INVITATION_CODE}`,
+    );
+    const home = demoStates.find((state) => state.id === 'home');
+    expect(home && demoStateHref('/site/demo/app', home)).toBe('/site/demo/app/?state=home');
+  });
+
+  it('replace what the tab kept, and an unknown state changes nothing', async () => {
+    const storage = memoryStorage();
+    await signedUp(storage);
+    const { call } = opened('signed-out', storage);
+    expect((await call('GET', '/v1/account')).status).toBe(401);
+    expect(JSON.parse(storage.items.get(DEMO_STORAGE_KEY) ?? '')).toMatchObject({
+      account: { email: DEMO_SAMPLE_EMAIL },
+      signedIn: false,
+    });
+
+    const again = opened('no-such-state', storage);
+    expect(again.api.startStep()).toBeNull();
+    expect((await again.call('GET', '/v1/account')).status).toBe(401);
+  });
+
+  it('start the journey afresh, with nobody signed up', async () => {
+    const storage = memoryStorage();
+    await signedUp(storage);
+    const { call } = opened('start', storage);
+    const check = await call('POST', '/v1/invitations/check', {
+      invitationCode: DEMO_INVITATION_CODE,
+    });
+    expect(check.status).toBe(200);
+    expect(storage.items.has(DEMO_STORAGE_KEY)).toBe(false);
+  });
+
+  it('sign the sample account in, or leave it signed out with a code for it', async () => {
+    const home = opened('home');
+    expect((await home.call('GET', '/v1/account')).body.email).toBe(DEMO_SAMPLE_EMAIL);
+    expect(home.api.profilesPreview()).toBe(false);
+
+    const signedOut = opened('signed-out');
+    expect((await signedOut.call('GET', '/v1/account')).status).toBe(401);
+    await signedOut.call('POST', '/v1/sign-in/codes', { email: DEMO_SAMPLE_EMAIL });
+    expect(signedOut.api.notice()).toEqual({ kind: 'code', code: DEMO_CODE });
+
+    const code = opened('code-after-sign-in');
+    expect(code.api.startStep()).toBe('codeAfterSignIn');
+    expect(code.api.notice()).toEqual({ kind: 'code', code: DEMO_CODE });
+    const session = await code.call('POST', '/v1/sign-in/sessions', {
+      email: DEMO_SAMPLE_EMAIL,
+      code: DEMO_CODE,
+    });
+    expect(session.status).toBe(200);
+  });
+
+  it('wait for the code of a sign-up, which then creates the sample account', async () => {
+    const { api, call } = opened('code-after-sign-up');
+    expect(api.startStep()).toBe('codeAfterSignUp');
+    expect((await call('GET', '/v1/account')).status).toBe(401);
+    await call('POST', '/v1/sign-in/sessions', { email: DEMO_SAMPLE_EMAIL, code: DEMO_CODE });
+    const account = await call('GET', '/v1/account');
+    expect(account.body).toMatchObject({
+      email: DEMO_SAMPLE_EMAIL,
+      agreements: { terms: { version: DEMO_DOCUMENT_VERSIONS.terms } },
+    });
+  });
+
+  it('wait for the code of a deletion, which then deletes the account', async () => {
+    const { api, call } = opened('delete-account-code');
+    expect(api.startStep()).toBe('deleteAccountCode');
+    expect((await call('DELETE', '/v1/account', { code: DEMO_CODE })).status).toBe(200);
+    expect((await call('GET', '/v1/account')).status).toBe(401);
+    expect(opened('account-deleted').api.startStep()).toBe('accountDeleted');
+  });
+
+  it('fail the configuration once, then serve it, for the cannot-connect screen', async () => {
+    const { call } = opened('cannot-connect');
+    expect((await call('GET', '/v1/config')).status).toBe(500);
+    expect((await call('GET', '/v1/config')).status).toBe(200);
+  });
+
+  it('serve no documents, so sign-up cannot be offered', async () => {
+    const { body } = await opened('sign-up-unavailable').call('GET', '/v1/config');
+    expect(body.documents).toBeUndefined();
+  });
+
+  it('show the update screen of an installed app first', () => {
+    expect(opened('update-required').api.startStep()).toBe('updateRequired');
+  });
+});
+
+describe('the profiles preview, in the demo only', () => {
+  const preview = (state = 'members', storage: DemoStorage | null = null) => demo(storage, state);
+
+  it('switches profiles on and says so, for its states only', async () => {
+    const { api, call } = preview();
+    expect(api.profilesPreview()).toBe(true);
+    expect((await call('GET', '/v1/config')).body.featureFlags).toEqual({ profiles: true });
+    for (const state of demoStates) {
+      expect([state.id, demo(null, state.id).api.profilesPreview()]).toEqual([
+        state.id,
+        state.group === 'profiles',
+      ]);
+    }
+  });
+
+  it('lists the sample members by name, without their role, and shows each in full', async () => {
+    const { call } = preview();
+    const { body } = await call('GET', '/v1/members');
+    const members = body.members as { id: string; displayName: string; role?: string }[];
+    expect(members.map((member) => member.displayName)).toEqual(
+      [...sampleMembers, sampleOwnProfile].map((profile) => profile.displayName).sort(),
+    );
+    expect(members.every((member) => member.role === undefined)).toBe(true);
+    const [first] = sampleMembers;
+    expect((await call('GET', `/v1/members/${first?.id ?? ''}`)).body).toEqual(first);
+    expect((await call('GET', '/v1/members/sample-gone')).body.code).toBe('not_found');
+  });
+
+  it('has no member before anyone has a profile', async () => {
+    const { body } = await preview('members-none').call('GET', '/v1/members');
+    expect(body.members).toEqual([]);
+  });
+
+  it('asks for the agreement and a name before the first save, then records the agreement', async () => {
+    const { call } = preview('profile-new');
+    expect((await call('GET', '/v1/profile')).body).toEqual({ profile: null });
+
+    const refused = await call('PUT', '/v1/profile', { role: 'Analyst' });
+    expect(refused.body.code).toBe('invalid_request');
+    expect((refused.body.fields as { field: string }[]).map(({ field }) => field)).toEqual([
+      'agreement',
+      'displayName',
+    ]);
+
+    const agreement = {
+      terms: DEMO_DOCUMENT_VERSIONS.terms,
+      privacyNotice: DEMO_DOCUMENT_VERSIONS.privacyNotice,
+    };
+    const saved = await call('PUT', '/v1/profile', {
+      displayName: '  Sample Member D ',
+      formerEmployer: '',
+      agreement,
+    });
+    expect(saved).toEqual({
+      status: 200,
+      body: { id: sampleOwnProfile.id, displayName: 'Sample Member D' },
+    });
+    const account = await call('GET', '/v1/account');
+    expect(account.body.agreements).toMatchObject({
+      profileShownToMembers: { ...agreement, acceptedAt: '2026-12-05T10:00:00.000Z' },
+    });
+  });
+
+  it('changes and clears fields of a saved profile, and refuses text the rules do not allow', async () => {
+    const { call } = preview('profile-edit');
+    const saved = await call('PUT', '/v1/profile', { role: 'Lead analyst', yearLeft: null });
+    expect(saved.body).toEqual({
+      id: sampleOwnProfile.id,
+      displayName: sampleOwnProfile.displayName,
+      formerEmployer: sampleOwnProfile.formerEmployer,
+      role: 'Lead analyst',
+    });
+    const refused = await call('PUT', '/v1/profile', { displayName: '!!!' });
+    expect(refused.body.fields).toEqual([
+      { field: 'displayName', message: expect.any(String) as unknown },
+    ]);
+    expect((await call('PUT', '/v1/profile', { yearLeft: 2999 })).body.code).toBe(
+      'invalid_request',
+    );
+  });
+
+  it('asks for the agreement again when it was given to earlier documents', async () => {
+    const { call } = preview('profile-agreement-again');
+    const refused = await call('PUT', '/v1/profile', { role: 'Analyst' });
+    expect(refused.body.fields).toEqual([
+      { field: 'agreement', message: expect.any(String) as unknown },
+    ]);
+  });
+
+  it('deletes the own profile and the agreement with it', async () => {
+    const storage = memoryStorage();
+    const { call } = preview('profiles-account', storage);
+    expect((await call('GET', '/v1/account')).body.agreements).toHaveProperty(
+      'profileShownToMembers',
+    );
+    expect((await call('DELETE', '/v1/profile')).status).toBe(200);
+    expect((await call('GET', '/v1/profile')).body).toEqual({ profile: null });
+    expect((await call('GET', '/v1/account')).body.agreements).not.toHaveProperty(
+      'profileShownToMembers',
+    );
+    // Kept in the tab, so a reload stays in the preview.
+    expect(demo(storage).api.profilesPreview()).toBe(true);
+  });
+
+  it('holds only invented sample people and example companies', () => {
+    for (const profile of [...sampleMembers, sampleOwnProfile]) {
+      expect(profile.displayName).toMatch(/\bSample\b/);
+      if (profile.formerEmployer !== undefined) expect(profile.formerEmployer).toMatch(/^Example /);
+    }
   });
 });
 
