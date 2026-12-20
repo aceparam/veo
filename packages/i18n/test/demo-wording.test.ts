@@ -7,8 +7,10 @@ import { createTranslator, en } from '../src/index.ts';
 // of its own so that the member app's normal export carries none of it.
 
 describe('the demo wording', () => {
-  it('says on every screen that nothing is saved and no email is sent', () => {
-    expect(demoEn['demo.banner']).toBe('Demo — nothing is saved, no email is sent');
+  it('says on every screen that it is a demo with sample data, and that nothing is kept or emailed', () => {
+    expect(demoEn['demo.banner']).toBe(
+      'Demo with sample data — nothing is sent or kept, and no email is sent',
+    );
   });
 
   it('shows the code on the screen instead of in an email', () => {

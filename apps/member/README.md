@@ -315,7 +315,7 @@ Run from the repository root, after `pnpm install` and after creating `.env`.
 | `pnpm --filter @app/member test:one-origin`          | Runs the same journey in a browser through the production arrangement: both container images, on one origin over HTTPS. |
 | `pnpm --filter @app/member measure:web`              | Measures the web export against the web performance budget. Reports; never fails on size.                               |
 | `pnpm --filter @app/member build:demo`               | Builds the clickable demo for the Pages preview into `build/demo-pages`. See "The demo on the Pages preview".           |
-| `pnpm --filter @app/member test:demo`                | Builds the demo, then taps through it in a browser at phone and desktop size.                                           |
+| `pnpm --filter @app/member test:demo`                | Builds the demo, then taps through it in a browser at phone, iPhone 13 and desktop size.                                |
 | `pnpm --filter @app/member typecheck`                | Type-checks the app and its tests.                                                                                      |
 | `pnpm exec eslint apps/member --max-warnings 0`      | Lints the app.                                                                                                          |
 | `pnpm exec prettier --check apps/member`             | Checks formatting.                                                                                                      |
@@ -704,25 +704,60 @@ this app at `<prefix>/demo/`: on GitHub Pages,
 with every call answered inside the page. No server, no database and no
 email are involved.
 
-| Address                 | What it is                                                                                                                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<prefix>/demo/`        | A plain start page, with no script: what the demo is, "Start the demo" (an invitation link), an invitation that is not valid, the sign-in screen, and the way back to the site. |
-| `<prefix>/demo/app/...` | The app, at its usual addresses under that prefix: `invitation#demo-invitation`, `account`, `delete-account` and the rest.                                                      |
+| Address                 | What it is                                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<prefix>/demo/`        | A plain start page, with no script: what the demo is, "Start the demo" (an invitation link), the screen index, and the public site's landing, terms and privacy pages. |
+| `<prefix>/demo/app/...` | The app, at its usual addresses under that prefix: `invitation#demo-invitation`, `account`, `delete-account` and the rest.                                             |
 
 What it does:
 
-- **Every screen has a band above it**: "Demo — nothing is saved, no email
-  is sent". Where the real service emails a code, the band says it instead,
-  "Demo code: 123456", and screen readers are told. For a sign-in from an
+- **Every screen has a band above it**: "Demo with sample data — nothing is
+  sent or kept, and no email is sent". While the profiles preview is on it
+  adds "Preview: profiles are switched off in the pilot". Where the real
+  service emails a code, the band says it instead, "Demo code: 12345678", and screen readers are told. For a sign-in from an
   address that has no account, the band says that no code would arrive, as
   none would.
 - **The stand-in for the API** (`demo/fakeApi.ts`) behaves as the contract
   says the API does, as the browser tests' stub does: the invitation works
   while the demo holds no account; sign-up records the three agreements at
-  the versions it served; 123456 is the one code that works, and every other
+  the versions it served; 12345678 is the one code that works, and every other
   gets the app's one refusal; sign-out, sign-in again and account deletion
-  work; profiles are off. Requests are checked against the contract's own
+  work; profiles are off, except in the preview below. Requests are checked against the contract's own
   schemas.
+- **The screen index** on the start page links to every screen and state
+  the app has on web (`demo/states.ts`), each with a line saying what it
+  shows, under four headings: joining and signing in (sign-up from a valid
+  invitation, typing an invitation code, an invitation no longer valid,
+  sign-up unavailable, the code after sign-up, sign-in, the code after
+  sign-in); signed in with the sample account (home, account, deleting the
+  account and its code, account deleted); when the app cannot carry on
+  (cannot connect, update required); and "Preview — switched off in the
+  pilot" (below). A link carries `?state=<id>`. `demo/demoApi.ts` reads it
+  once, only when the page was opened from a link (not on a reload or on
+  coming back), and the stand-in starts from it, replacing what the tab
+  kept: the sample account `sample.member@example.com` signed in or not, a
+  code waiting, the configuration refused once (cannot connect, and Try
+  again works) or naming no documents (sign-up unavailable). Screens the
+  app reaches only by a step inside a flow (the two code screens, the
+  deletion code, account deleted) or never on web (update required, shown
+  as Android's) are shown first by `demo/DemoStepScreen.tsx`, the app's own
+  screens wired as their flows wire them; going back or finishing hands
+  over to the routes. One member's profile has no page of its own on a
+  static host, so those states open the members list and go on to the
+  profile inside the app (`open` in `states.ts`). Directory addresses end
+  in `/`, since a static host's redirect would drop the query.
+- **The profiles preview.** Profiles stay switched off in the pilot
+  (`PROFILES_ON`); nothing here changes that or the guards on it. Only in
+  the demo, a state of the preview makes the stand-in's configuration say
+  `profiles: true` and answers every profile route from sample data held in
+  the tab (`demo/sampleData.ts`): four invented members marked "Sample", at
+  "Example" companies, and an own profile; saving with the contract's text
+  rules and the agreement at the demo's versions, deleting, the members
+  list and one profile, and an agreement given to earlier versions so that
+  Save asks for it again. The app has no rule of its own tying profiles to
+  published documents, so nothing in `src/` changed for this. Reporting is
+  the app's own `mailto:` link to the placeholder `help@example.com`; the
+  demo sends nothing.
 - **Nothing leaves the page.** The stand-in never calls `fetch`, and refuses
   any address but the demo's API, which is under `.invalid` and never
   resolves. Each page also carries a content security policy, made from the
@@ -767,7 +802,13 @@ How it is kept out of everything else:
 `pnpm --filter @app/member test:demo` builds the demo for the prefix in
 `SITE_BASE_PATH` (`/preview` when unset, as the site's `build:preview`),
 serves `build/demo-pages` the way GitHub Pages does (`scripts/serve-demo.mjs`)
-and runs `demo/e2e/demo.spec.ts` at phone and desktop size: the start page;
+and runs `demo/e2e/demo.spec.ts` at phone size, at an iPhone 13's size (390
+by 664, in Chromium: WebKit is not run here) and at desktop size: the start
+page and its index (every link, its line, tap targets of 44 pixels, no
+sideways scroll, no text under 16 pixels); every state of the index opening
+its screen, with the preview label exactly on the preview's; journeys on
+from the step screens, cannot-connect's Try again, creating a profile and
+the agreement asked again;
 the whole journey from the invitation link through sign-up, a wrong code,
 home, the account, a reload, sign-out, an address with no account, sign-in
 again and deletion, with the automated accessibility check and the width of

@@ -32,12 +32,12 @@ import {
   DEMO_CONTACT_EMAIL,
   DEMO_CONTACT_REPLY_DAYS,
   DEMO_DIRECTORY,
-  DEMO_INVITATION_CODE,
+  DEMO_SAMPLE_EMAIL,
   DEMO_SITE_BASE_PATH_SETTING,
-  DEMO_USED_INVITATION_CODE,
   demoAppPath,
   siteBasePathProblem,
 } from '../demo/settings.ts';
+import { demoStateById, demoStateGroups, demoStateHref, demoStates } from '../demo/states.ts';
 
 const MEMBER_DIRECTORY = path.join(import.meta.dirname, '..');
 export const DEMO_OUTPUT_DIRECTORY = path.join(MEMBER_DIRECTORY, 'build', 'demo-pages');
@@ -75,29 +75,74 @@ function pagesIn(directory) {
     .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
-/** The start page at <prefix>/demo/: plain HTML, no script, wording from @app/i18n/demo. */
+/**
+ * The start page at <prefix>/demo/: plain HTML, no script, wording from
+ * @app/i18n/demo. What the demo is, "Start the demo", and the screen index:
+ * a link to every state in demo/states.ts, each with a line saying what it
+ * shows, grouped under headings, the profiles preview last. Then the
+ * public site's pages. Laid out for a phone first: one column, tap targets
+ * at least 44 CSS pixels high, and the notch and home bar of an iPhone
+ * kept clear (`viewport-fit=cover` with the safe-area insets).
+ */
 function startPage(siteBasePath) {
   const app = demoAppPath(siteBasePath);
-  const t = (key) => escapeHtml(demoEn[key]);
+  const values = { email: DEMO_SAMPLE_EMAIL, contactAddress: DEMO_CONTACT_EMAIL };
+  const t = (key) => {
+    const message = demoEn[key];
+    if (message === undefined) throw new Error(`The demo's wording has no "${key}".`);
+    return escapeHtml(
+      message.replaceAll(/\{(\w+)\}/g, (_all, name) => values[name] ?? `{${name}}`),
+    );
+  };
   const link = (href, key) => `<a href="${escapeHtml(href)}">${t(key)}</a>`;
+  const start = demoStateById('start');
+  if (start === undefined) throw new Error('demo/states.ts has no "start" state.');
+
+  const entry = (state) => `<li id="state-${state.id}">
+<a href="${escapeHtml(demoStateHref(app, state))}">${t(`demo.state.${state.id}.label`)}</a>
+<span class="about">${t(`demo.state.${state.id}.about`)}</span>
+</li>`;
+  const group = (name) => {
+    const entries = demoStates.filter((state) => state.group === name).map(entry);
+    const about = name === 'profiles' ? `\n<p>${t('demo.start.group.profiles.about')}</p>` : '';
+    return `<section aria-labelledby="group-${name}" class="group${name === 'profiles' ? ' preview' : ''}">
+<h3 id="group-${name}">${t(`demo.start.group.${name}`)}</h3>${about}
+<ul class="index">
+${entries.join('\n')}
+</ul>
+</section>`;
+  };
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 ${ROBOTS}
 <title>${t('demo.start.pageTitle')}</title>
 <style>
-body { margin: 0; font-family: system-ui, sans-serif; font-size: 1.125rem; line-height: 1.55; color: #1F2933; background: #FFFFFF; }
-.banner { background: #0B5CAD; color: #FFFFFF; font-weight: 600; padding: 0.5rem 1rem; }
-main { max-width: 35rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; font-size: 1.125rem; line-height: 1.55; color: #1F2933; background: #FFFFFF; overflow-wrap: break-word; }
+.banner { background: #0B5CAD; color: #FFFFFF; font-weight: 600; padding: max(0.5rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left)); }
+main { max-width: 40rem; margin: 0 auto; padding: 1.5rem max(1rem, env(safe-area-inset-right)) max(3rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
 h1 { font-size: 1.75rem; line-height: 1.3; margin: 0 0 1rem; }
+h2 { font-size: 1.375rem; line-height: 1.3; margin: 2.5rem 0 0.5rem; }
+h3 { font-size: 1.125rem; line-height: 1.3; margin: 2rem 0 0.25rem; }
 a { color: #0B5CAD; }
-a.start { display: inline-block; margin: 0.5rem 0; padding: 0.75rem 1.25rem; min-height: 1.5rem; background: #0B5CAD; color: #FFFFFF; font-weight: 600; text-decoration: none; border-radius: 0.5rem; }
+a.start { display: inline-flex; align-items: center; min-height: 2.75rem; margin: 0.5rem 0; padding: 0.625rem 1.25rem; background: #0B5CAD; color: #FFFFFF; font-weight: 600; text-decoration: none; border-radius: 0.5rem; }
 a:focus-visible { outline: 3px solid #1F2933; outline-offset: 3px; }
 ul { padding-left: 1.25rem; }
 li { margin: 0.75rem 0; }
+ul.index { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+ul.index li { margin: 0; padding: 0.375rem 0; border-top: 1px solid #D5DBE1; }
+ul.index a, ul.site a { display: flex; align-items: center; min-height: 2.75rem; font-weight: 600; }
+ul.site { list-style: none; padding: 0; }
+ul.site li { margin: 0; }
+.about { display: block; color: #3E4C59; font-size: 1rem; padding-bottom: 0.25rem; }
+.preview { border-left: 4px solid #8A5A00; padding-left: 0.75rem; }
+.preview h3 { margin-top: 1.5rem; }
 </style>
 </head>
 <body>
@@ -105,12 +150,16 @@ li { margin: 0.75rem 0; }
 <main>
 <h1>${t('demo.start.title')}</h1>
 <p>${t('demo.start.intro')}</p>
-<p><a class="start" href="${escapeHtml(`${app}/invitation#${DEMO_INVITATION_CODE}`)}">${t('demo.start.begin')}</a><br/>${t('demo.start.beginHint')}</p>
+<p><a class="start" href="${escapeHtml(demoStateHref(app, start))}">${t('demo.start.begin')}</a><br/>${t('demo.start.beginHint')}</p>
 <p>${t('demo.start.addresses')}</p>
-<ul>
-<li>${link(`${app}/invitation#${DEMO_USED_INVITATION_CODE}`, 'demo.start.notValid')}</li>
-<li>${link(`${app}/`, 'demo.start.signIn')}</li>
+<h2 id="index">${t('demo.start.index.title')}</h2>
+<p>${t('demo.start.index.intro')}</p>
+${demoStateGroups.map(group).join('\n')}
+<h2>${t('demo.start.site.title')}</h2>
+<ul class="site">
 <li>${link(`${siteBasePath}/`, 'demo.start.preview')}</li>
+<li>${link(`${siteBasePath}/terms`, 'demo.start.terms')}</li>
+<li>${link(`${siteBasePath}/privacy`, 'demo.start.privacy')}</li>
 </ul>
 </main>
 </body>
